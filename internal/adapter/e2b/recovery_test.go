@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -170,7 +169,7 @@ func TestProjectSandboxRecovery(t *testing.T) {
 			}))
 			defer server.Close()
 
-			store := openStore(t, filepath.Join(t.TempDir(), "shinona.db"))
+			store := openStore(t)
 			config := Config{APIKey: "test-key", Template: "base", BaseURL: server.URL, ProxyURL: server.URL, APIVersion: "v1", WorkDirectory: "/workspace"}
 			client := server.Client()
 			if tc.cloud {
@@ -250,7 +249,7 @@ func TestProjectSandboxRecovery(t *testing.T) {
 
 func TestProjectRecoveryStopsAtCyclicSnapshotCursor(t *testing.T) {
 	const previousID = "previous-box"
-	database := openStore(t, ":memory:")
+	database := openStore(t)
 	spec := sandbox.Spec{RunID: "recover", OwnerID: "owner", ProjectID: "project", Policy: sandbox.Shared}
 	seedWorkspaceOwner(t, database, spec.OwnerID, spec.ProjectID)
 	var requested []string

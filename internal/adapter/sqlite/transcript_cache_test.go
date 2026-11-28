@@ -1,18 +1,18 @@
 package sqlite
 
 import (
-	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/OXeu/shinona/internal/dbtest"
 	"github.com/OXeu/shinona/internal/run"
 	"github.com/OXeu/shinona/internal/timing"
 )
 
 func TestLatestTranscriptCacheTracksPersistedHeadAndSummary(t *testing.T) {
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "latest-transcript.db")
+	path := dbtest.DSNNamed(t, "latest-transcript")
 	reader, err := Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)

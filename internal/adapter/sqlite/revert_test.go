@@ -3,17 +3,17 @@ package sqlite
 import (
 	"errors"
 	"fmt"
-	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/OXeu/shinona/internal/dbtest"
 	"github.com/OXeu/shinona/internal/run"
 )
 
 func TestConcurrentTurnEditsKeepAdmissionAndHistoryChecksAtomic(t *testing.T) {
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "turn-edits.db")
+	path := dbtest.DSNNamed(t, "turn-edits")
 	var stores []*ConversationStore
 	for range 2 {
 		repo, err := Open(ctx, path)
@@ -92,7 +92,7 @@ func TestConcurrentTurnEditsKeepAdmissionAndHistoryChecksAtomic(t *testing.T) {
 
 func TestRevertTurnRestoresDraftAndRemovesLaterTurnsFromContext(t *testing.T) {
 	ctx := t.Context()
-	repo, err := Open(ctx, ":memory:")
+	repo, err := Open(ctx, dbtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}

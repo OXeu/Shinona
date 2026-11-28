@@ -2,9 +2,9 @@ package sqlite
 
 import (
 	"errors"
-	"path/filepath"
 	"testing"
 
+	"github.com/OXeu/shinona/internal/dbtest"
 	"github.com/OXeu/shinona/internal/run"
 	"github.com/OXeu/shinona/internal/sandbox"
 	"github.com/OXeu/shinona/internal/settings"
@@ -12,7 +12,7 @@ import (
 
 func TestProjectSandboxSettingsKeepLegacyE2BProvider(t *testing.T) {
 	ctx := t.Context()
-	filename := filepath.Join(t.TempDir(), "projects.db")
+	filename := dbtest.DSNNamed(t, "projects")
 	repo := openSchemaFixture(t, filename, 1)
 	seedAccounts(t, repo, "owner")
 	project := run.Project{ID: "project", OwnerID: "owner", Name: "Project"}
@@ -49,7 +49,7 @@ func TestProjectSandboxSettingsKeepLegacyE2BProvider(t *testing.T) {
 
 func TestConcurrentProjectSandboxBindingReturnsTheSameProvider(t *testing.T) {
 	ctx := t.Context()
-	repo, err := Open(ctx, filepath.Join(t.TempDir(), "projects.db"))
+	repo, err := Open(ctx, dbtest.DSNNamed(t, "projects"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,9 +83,10 @@ func TestConcurrentProjectSandboxBindingReturnsTheSameProvider(t *testing.T) {
 }
 
 func TestMigratesProjectSSHBindingsAndEnforcesOwnership(t *testing.T) {
+	dbtest.SkipUnlessSQLite(t, "the fixture builds a legacy SQLite schema")
 	const previousVersion = 10
 	ctx := t.Context()
-	filename := filepath.Join(t.TempDir(), "ssh-bindings.db")
+	filename := dbtest.DSNNamed(t, "ssh-bindings")
 	old := openSchemaFixture(t, filename, previousVersion)
 	seedAccounts(t, old, "alice", "bob")
 	server := settings.SSHServer{SSHServerInfo: settings.SSHServerInfo{ID: "host", Name: "Build host"}}

@@ -16,6 +16,7 @@ import (
 	"github.com/OXeu/shinona/internal/adapter/demo"
 	"github.com/OXeu/shinona/internal/adapter/sqlite"
 	"github.com/OXeu/shinona/internal/auth"
+	"github.com/OXeu/shinona/internal/dbtest"
 	"github.com/OXeu/shinona/internal/run"
 )
 
@@ -74,7 +75,7 @@ func TestPiDeliversSteeringBatchesAcrossModelRequests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	repo, err := sqlite.Open(lifetime, ":memory:")
+	repo, err := sqlite.Open(lifetime, dbtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}

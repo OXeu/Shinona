@@ -2,19 +2,19 @@ package sqlite
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"gorm.io/gorm"
 
+	"github.com/OXeu/shinona/internal/dbtest"
 	"github.com/OXeu/shinona/internal/run"
 )
 
 func TestSessionListSnapshotKeepsProjectsAndSessionsOnOneRevision(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	repo, err := Open(ctx, filepath.Join(t.TempDir(), "shinona.db"))
+	repo, err := Open(ctx, dbtest.DSNNamed(t, "shinona"))
 	if err != nil {
 		t.Fatal(err)
 	}

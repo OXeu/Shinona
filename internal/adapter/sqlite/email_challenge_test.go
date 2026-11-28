@@ -2,17 +2,17 @@ package sqlite
 
 import (
 	"errors"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/OXeu/shinona/internal/auth"
+	"github.com/OXeu/shinona/internal/dbtest"
 )
 
 func TestEmailChallengeAttemptLimitSurvivesConcurrentWrites(t *testing.T) {
 	ctx := t.Context()
-	repo, err := Open(ctx, filepath.Join(t.TempDir(), "email.db"))
+	repo, err := Open(ctx, dbtest.DSNNamed(t, "email"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -22,6 +21,7 @@ import (
 	"github.com/OXeu/shinona/internal/adapter/sessiontransfer/sessionpb"
 	"github.com/OXeu/shinona/internal/adapter/sqlite"
 	"github.com/OXeu/shinona/internal/auth"
+	"github.com/OXeu/shinona/internal/dbtest"
 	"github.com/OXeu/shinona/internal/run"
 	"github.com/OXeu/shinona/internal/sandbox"
 )
@@ -146,11 +146,12 @@ func TestLiveCancelsSubscriptionSetupOnDisconnect(t *testing.T) {
 }
 
 func TestLiveSubscriptionStreamsDeltasAndReconcilesAfterReconnect(t *testing.T) {
-	t.Run("memory", func(t *testing.T) {
-		testLiveSubscription(t, ":memory:")
+	t.Run("isolated", func(t *testing.T) {
+		testLiveSubscription(t, dbtest.DSNNamed(t, "live"))
 	})
-	t.Run("file", func(t *testing.T) {
-		testLiveSubscription(t, filepath.Join(t.TempDir(), "live.db"))
+	t.Run("memory", func(t *testing.T) {
+		dbtest.SkipUnlessSQLite(t, "in-memory storage is SQLite specific")
+		testLiveSubscription(t, ":memory:")
 	})
 }
 

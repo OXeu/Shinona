@@ -17,7 +17,7 @@ import (
 
 func TestReconnectingWithNewTimeoutUpdatesActiveRenewals(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		store := openStore(t, ":memory:")
+		store := openStore(t)
 		seedWorkspaceOwner(t, store, "owner", "project")
 		var windows []int
 		client := &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
@@ -106,7 +106,7 @@ func TestReconnectingWithNewTimeoutUpdatesActiveRenewals(t *testing.T) {
 
 func TestProjectReadsOverlapEachOtherAndRenewal(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		store := openStore(t, ":memory:")
+		store := openStore(t)
 		seedWorkspaceOwner(t, store, "owner", "project")
 		renewing, finishRenewal := make(chan struct{}, 1), make(chan struct{})
 		connecting, finishConnect := make(chan struct{}, 2), make(chan struct{})

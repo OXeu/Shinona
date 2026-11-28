@@ -14,6 +14,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/OXeu/shinona/internal/auth"
+	"github.com/OXeu/shinona/internal/dbtest"
 	"github.com/OXeu/shinona/internal/run"
 	"github.com/OXeu/shinona/internal/sandbox"
 )
@@ -29,6 +30,7 @@ func seedAccounts(t testing.TB, repo *Database, owners ...string) {
 }
 
 func TestFileDatabaseReadsCommittedDataWhileWriting(t *testing.T) {
+	dbtest.SkipUnlessSQLite(t, "the writer pool and WAL snapshots are SQLite specific")
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	const maxReaders = 3
@@ -96,6 +98,7 @@ func TestFileDatabaseReadsCommittedDataWhileWriting(t *testing.T) {
 }
 
 func TestMemoryDatabaseKeepsOneSharedConnection(t *testing.T) {
+	dbtest.SkipUnlessSQLite(t, "shared in-memory databases are SQLite specific")
 	for _, dsn := range []string{":memory:", "file::memory:", "file:configured-memory?mode=memory"} {
 		t.Run(dsn, func(t *testing.T) {
 			config := DefaultConfig()
@@ -126,6 +129,7 @@ func TestMemoryDatabaseKeepsOneSharedConnection(t *testing.T) {
 }
 
 func TestMemoryDatabaseSurvivesCanceledTransaction(t *testing.T) {
+	dbtest.SkipUnlessSQLite(t, "shared in-memory databases are SQLite specific")
 	for _, dsn := range []string{":memory:", "file::memory:", "file:configured-memory?mode=memory"} {
 		t.Run(dsn, func(t *testing.T) {
 			ctx, stop := context.WithTimeout(t.Context(), 2*time.Second)
@@ -165,6 +169,7 @@ func TestMemoryDatabaseSurvivesCanceledTransaction(t *testing.T) {
 }
 
 func TestMemoryDatabaseLifetimeAndIsolation(t *testing.T) {
+	dbtest.SkipUnlessSQLite(t, "in-memory DSNs are SQLite specific")
 	for _, fixture := range []struct {
 		dsn    string
 		shared bool
@@ -215,7 +220,7 @@ func TestMemoryDatabaseLifetimeAndIsolation(t *testing.T) {
 
 func TestSessionCacheObservesOtherRepositoryWrites(t *testing.T) {
 	ctx := t.Context()
-	filename := filepath.Join(t.TempDir(), "shinona.db")
+	filename := dbtest.DSNNamed(t, "shinona")
 	open := func() *Database {
 		t.Helper()
 		repo, err := Open(ctx, filename)
@@ -303,7 +308,7 @@ func TestSessionCacheInvalidatesOnlyTheAffectedAccountOrSession(t *testing.T) {
 
 func TestHistoryScopesEarlierTurnsAndSkipsCancelledQueueItems(t *testing.T) {
 	ctx := t.Context()
-	repo, err := Open(ctx, ":memory:")
+	repo, err := Open(ctx, dbtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -340,7 +345,7 @@ func TestHistoryScopesEarlierTurnsAndSkipsCancelledQueueItems(t *testing.T) {
 
 func TestDelayedCompletionPreservesNewerSessionActivity(t *testing.T) {
 	ctx := t.Context()
-	repo, err := Open(ctx, ":memory:")
+	repo, err := Open(ctx, dbtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -379,7 +384,7 @@ func TestDelayedCompletionPreservesNewerSessionActivity(t *testing.T) {
 
 func TestRetryCopiesStoredAttachmentsInSQLite(t *testing.T) {
 	ctx := t.Context()
-	repo, err := Open(ctx, filepath.Join(t.TempDir(), "retry.db"))
+	repo, err := Open(ctx, dbtest.DSNNamed(t, "retry"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -438,8 +443,9 @@ func TestRetryCopiesStoredAttachmentsInSQLite(t *testing.T) {
 }
 
 func TestClaimNextSkipsWriterWhenNothingCanRun(t *testing.T) {
+	dbtest.SkipUnlessSQLite(t, "the read pool probe is SQLite specific")
 	ctx := t.Context()
-	repo, err := Open(ctx, filepath.Join(t.TempDir(), "queue.db"))
+	repo, err := Open(ctx, dbtest.DSNNamed(t, "queue"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -482,8 +488,9 @@ func TestClaimNextSkipsWriterWhenNothingCanRun(t *testing.T) {
 }
 
 func TestClaimNextRechecksEligibilityAfterRead(t *testing.T) {
+	dbtest.SkipUnlessSQLite(t, "the read pool probe is SQLite specific")
 	ctx := t.Context()
-	repo, err := Open(ctx, filepath.Join(t.TempDir(), "queue-race.db"))
+	repo, err := Open(ctx, dbtest.DSNNamed(t, "queue-race"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -547,7 +554,7 @@ func TestClaimNextRechecksEligibilityAfterRead(t *testing.T) {
 
 func TestClaimNextDefersAttachmentReads(t *testing.T) {
 	ctx := t.Context()
-	repo, err := Open(ctx, filepath.Join(t.TempDir(), "claim.db"))
+	repo, err := Open(ctx, dbtest.DSNNamed(t, "claim"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -605,7 +612,7 @@ func TestClaimNextDefersAttachmentReads(t *testing.T) {
 
 func TestRecoverInterruptedTurns(t *testing.T) {
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "interrupted.db")
+	path := dbtest.DSNNamed(t, "interrupted")
 	repo, err := Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
@@ -681,7 +688,7 @@ func TestRecoverInterruptedTurns(t *testing.T) {
 
 func TestHistoryReleasesSnapshotBeforeLoadingAttachments(t *testing.T) {
 	ctx := t.Context()
-	repo, err := Open(ctx, filepath.Join(t.TempDir(), "history.db"))
+	repo, err := Open(ctx, dbtest.DSNNamed(t, "history"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -737,7 +744,7 @@ func TestHistoryReleasesSnapshotBeforeLoadingAttachments(t *testing.T) {
 
 func TestHistoryStartsAtLatestEligibleCompaction(t *testing.T) {
 	ctx := t.Context()
-	repo, err := Open(ctx, ":memory:")
+	repo, err := Open(ctx, dbtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -784,7 +791,7 @@ func TestHistoryStartsAtLatestEligibleCompaction(t *testing.T) {
 
 func TestLegacyRunsStayPrivateAndCanBeAdopted(t *testing.T) {
 	ctx := t.Context()
-	filename := filepath.Join(t.TempDir(), "shinona.db")
+	filename := dbtest.DSNNamed(t, "shinona")
 	old, err := sql.Open("sqlite3", filename)
 	if err != nil {
 		t.Fatal(err)
@@ -863,6 +870,7 @@ func TestLegacyRunsStayPrivateAndCanBeAdopted(t *testing.T) {
 }
 
 func TestOpenMigratesSessionAndQueueIndexes(t *testing.T) {
+	dbtest.SkipUnlessSQLite(t, "the test inspects SQLite index definitions")
 	ctx := t.Context()
 	filename := filepath.Join(t.TempDir(), "shinona.db")
 	old := openSchemaFixture(t, filename, 1)
@@ -964,7 +972,7 @@ func TestOpenMigratesSessionAndQueueIndexes(t *testing.T) {
 
 func TestSessionActionsAndUnreadTransitions(t *testing.T) {
 	ctx := t.Context()
-	repo, err := Open(ctx, ":memory:")
+	repo, err := Open(ctx, dbtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}

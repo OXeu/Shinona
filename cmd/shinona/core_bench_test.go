@@ -36,6 +36,7 @@ import (
 	"github.com/OXeu/shinona/internal/adapter/sessiontransfer/sessionpb"
 	"github.com/OXeu/shinona/internal/adapter/sqlite"
 	"github.com/OXeu/shinona/internal/auth"
+	"github.com/OXeu/shinona/internal/dbtest"
 	"github.com/OXeu/shinona/internal/run"
 	"github.com/OXeu/shinona/internal/sandbox"
 )
@@ -86,6 +87,7 @@ type benchmarkAPI struct {
 
 func benchmarkRepository(b testing.TB) *sqlite.Database {
 	b.Helper()
+	dbtest.SkipUnlessSQLite(b, "the benchmark harness measures SQLite WAL and disk layout")
 	return openBenchmarkDatabase(b, filepath.Join(b.TempDir(), "benchmark.db"))
 }
 

@@ -8,10 +8,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/OXeu/shinona/internal/dbtest"
 	"github.com/OXeu/shinona/internal/settings"
 )
 
 func TestSettingsMigrationPreservesOverridesAndMCPAuthentication(t *testing.T) {
+	dbtest.SkipUnlessSQLite(t, "migration fixtures build legacy SQLite settings tables")
 	ctx := t.Context()
 	filename := filepath.Join(t.TempDir(), "v6.db")
 	old := openSchemaFixture(t, filename, 6)
@@ -115,6 +117,7 @@ func TestSettingsMigrationPreservesOverridesAndMCPAuthentication(t *testing.T) {
 }
 
 func TestSettingsMigrationRollsBackMalformedLegacyMCP(t *testing.T) {
+	dbtest.SkipUnlessSQLite(t, "migration fixtures build legacy SQLite settings tables")
 	ctx := t.Context()
 	repo := openSchemaFixture(t, filepath.Join(t.TempDir(), "v6.db"), 6)
 	seedAccounts(t, repo, "owner")

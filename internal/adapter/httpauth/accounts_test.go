@@ -20,6 +20,7 @@ import (
 	"github.com/OXeu/shinona/internal/adapter/httpauth"
 	"github.com/OXeu/shinona/internal/adapter/sqlite"
 	"github.com/OXeu/shinona/internal/auth"
+	"github.com/OXeu/shinona/internal/dbtest"
 )
 
 type verificationMail struct{ auth.EmailVerification }
@@ -50,7 +51,7 @@ func (h *blockingHasher) Match(value string, hash []byte) bool {
 
 func accountFixture(t *testing.T, mailer auth.VerificationMailer) (*sqlite.Database, *auth.Service, *http.ServeMux) {
 	t.Helper()
-	repo, err := sqlite.Open(t.Context(), ":memory:")
+	repo, err := sqlite.Open(t.Context(), dbtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}

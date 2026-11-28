@@ -8,10 +8,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/OXeu/shinona/internal/dbtest"
 	"github.com/OXeu/shinona/internal/run"
 )
 
 func TestWALReplacementWriterDisablesAutoCheckpoint(t *testing.T) {
+	dbtest.SkipUnlessSQLite(t, "WAL maintenance is a SQLite storage feature")
 	ctx := t.Context()
 	repo, err := Open(ctx, filepath.Join(t.TempDir(), "replacement.db"))
 	if err != nil {
@@ -39,6 +41,7 @@ func TestWALReplacementWriterDisablesAutoCheckpoint(t *testing.T) {
 }
 
 func TestWALMaintenanceReusesLogWithoutWriterAutoCheckpoint(t *testing.T) {
+	dbtest.SkipUnlessSQLite(t, "WAL maintenance is a SQLite storage feature")
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "checkpoint.db")
 	repo, err := Open(ctx, path)
@@ -86,11 +89,13 @@ func TestWALMaintenanceReusesLogWithoutWriterAutoCheckpoint(t *testing.T) {
 }
 
 func TestWALMaintenanceTruncatesIdleLogBelowWarningThreshold(t *testing.T) {
+	dbtest.SkipUnlessSQLite(t, "WAL maintenance is a SQLite storage feature")
 	const pages = 1024
 	testWALMaintenanceTruncatesAfterReaderReleases(t, pages)
 }
 
 func TestWALMaintenanceTruncatesLargeLogAfterReaderReleases(t *testing.T) {
+	dbtest.SkipUnlessSQLite(t, "WAL maintenance is a SQLite storage feature")
 	testWALMaintenanceTruncatesAfterReaderReleases(t, walLargeLogPages+64)
 }
 
@@ -156,6 +161,7 @@ func testWALMaintenanceTruncatesAfterReaderReleases(t *testing.T, pages int) {
 }
 
 func TestWALMaintenanceTruncatesReusedLargeLog(t *testing.T) {
+	dbtest.SkipUnlessSQLite(t, "WAL maintenance is a SQLite storage feature")
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "reused checkpoint.db")
 	filename := (&url.URL{Scheme: "file", Path: filepath.ToSlash(path)}).String()

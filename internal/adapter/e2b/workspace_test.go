@@ -163,7 +163,7 @@ func TestWorkspaceUsesSDKForFilesCommandsAndTerminal(t *testing.T) {
 	}))
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
-	store := openStore(t, ":memory:")
+	store := openStore(t)
 	seedWorkspaceOwner(t, store, "fixture", "")
 	const cleanupTimeout = 2 * time.Second
 	cleanupDeadlines := make(chan time.Time, 4)
@@ -290,7 +290,7 @@ func TestTerminalCancellationDoesNotWaitForEnvdResponse(t *testing.T) {
 		}
 		return response, nil
 	})}
-	store := openStore(t, ":memory:")
+	store := openStore(t)
 	seedWorkspaceOwner(t, store, "fixture", "")
 	provider, err := New(Config{APIKey: "team-key", APIVersion: "v2", BaseURL: "https://fixture.test",
 		ProxyURL: "https://fixture.test/envd", WorkspaceUser: "user", WorkDirectory: "/workspace"}, client, store.E2B)
