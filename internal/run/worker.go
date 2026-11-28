@@ -18,7 +18,7 @@ import (
 const (
 	completionWriteTimeout   = 10 * time.Second
 	queueInterval            = 5 * time.Second
-	DefaultWorkerConcurrency = 4
+	DefaultWorkerConcurrency = 64
 	FailureInterrupted       = "interrupted"
 )
 
@@ -26,7 +26,7 @@ var errWorkspaceSetup = errors.New("could not prepare the sandbox")
 var errClaimedProjectChanged = errors.New("the conversation moved after this turn was claimed")
 
 // Worker dispatches a bounded number of turns. Claims preserve ordering within
-// each session and avoid filling execution slots with the same workspace.
+// each session. Sessions run at the same time, including sessions of one project.
 type Worker struct {
 	repo        WorkerRepository
 	projects    ProjectSandboxRepository
@@ -265,7 +265,10 @@ func (w *Worker) run(ctx, cleanup context.Context, active *activeTurn) (Result, 
 	defer cancelStartup()
 	item := active.item
 	spec := sandbox.Spec{OwnerID: item.OwnerID, SessionID: item.SessionID, ProjectID: item.ProjectID, Policy: sandbox.Shared}
-	release, err := w.controls.leases.Acquire(startup, spec.ProjectKey(), false)
+	// Sessions take the project gate as a shared holder so that sessions of one
+	// project run at the same time. Changing the project sandbox still takes it
+	// exclusively.
+	release, err := w.controls.leases.Acquire(startup, spec.ProjectKey(), true)
 	if err != nil {
 		return Result{}, fmt.Errorf("lock workspace project: %w", err)
 	}

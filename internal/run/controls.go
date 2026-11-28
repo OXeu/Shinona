@@ -17,7 +17,7 @@ type Controls struct {
 	claiming     chan struct{}
 	leases       keylock.Locks[sandbox.ProjectKey]
 	active       map[sessionKey]*activeTurn
-	liveProjects map[sandbox.ProjectKey]*liveWorkspace
+	liveProjects map[sandbox.ProjectKey][]*liveWorkspace
 	watchers     map[sessionKey]map[*SessionWatch]struct{}
 	wakeOnce     sync.Once
 	wake         chan struct{}

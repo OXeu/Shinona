@@ -235,7 +235,7 @@ Firefox displays phase durations in the Network Timings panel in a secure contex
 | [internal/adapter](../internal/adapter) | Gin REST, HTTP auth, OIDC, GORM/SQLite, sky-valley/pi, E2B, and the E2B data-plane client. |
 | [web/src](../web/src) | Vue Router, Pinia, REST clients, UI components, and Ding notifications. |
 
-The API uses one Go process and one worker pool. A turn begins with one user submission and can include multiple model requests and tool calls. Each conversation can have up to eight pending turns, including one running turn. A running turn can receive up to 16 steering messages. `SHINONA_AGENT_WORKERS` sets how many turns a worker runs at once and accepts 1-64. Sessions run in parallel across projects, and only the order of turns within one conversation is preserved. The queue survives restart and interrupted runs become failed.
+The API uses one Go process and one worker pool. A turn begins with one user submission and can include multiple model requests and tool calls. Each conversation can have up to eight pending turns, including one running turn. A running turn can receive up to 16 steering messages. `SHINONA_AGENT_WORKERS` sets how many turns a worker runs at once, defaults to 64, and accepts 1-64. Sessions run in parallel across projects, and only the order of turns within one conversation is preserved. The queue survives restart and interrupted runs become failed.
 
 Shinona shows current activity and completed steps as Pi runs. The completed steps remain available in the conversation. Preview text and tool output can use up to 8 KiB each, and tool input can use up to 4 KiB.
 

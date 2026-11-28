@@ -470,13 +470,15 @@ func TestClaimNextSkipsWriterWhenNothingCanRun(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	t.Run("busy project", assertIdle)
+	// A turn of another session does not wait for the running session, even
+	// when both sessions use the default project.
+	if claim, err := repo.Conversations.ClaimNext(ctx, now); err != nil || claim == nil || claim.ID != "waiting" {
+		t.Fatalf("the waiting session was blocked by the running session: %+v, %v", claim, err)
+	}
 	if err := repo.Conversations.Complete(ctx, "running", run.Completion{Status: run.Succeeded, UpdatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
-	if claim, err := repo.Conversations.ClaimNext(ctx, now); err != nil || claim == nil || claim.ID != "waiting" {
-		t.Fatalf("the turn should be eligible when its project becomes available: %+v, %v", claim, err)
-	}
+	t.Run("idle after every turn is claimed", assertIdle)
 }
 
 func TestClaimNextRechecksEligibilityAfterRead(t *testing.T) {
@@ -519,8 +521,8 @@ func TestClaimNextRechecksEligibilityAfterRead(t *testing.T) {
 		turn, err := repo.Conversations.ClaimNext(limit, now)
 		result <- claimResult{turn, err}
 	}()
-	// Let the read see the queued turns while the writer still has an
-	// uncommitted change that makes their workspace busy.
+	// The read probe sees two queued turns in independent sessions, so it sends
+	// the claim to the writer. The writer then waits for the open transaction.
 	tick := time.NewTicker(time.Millisecond)
 	defer tick.Stop()
 	for writer.Stats().WaitCount == before {
@@ -536,8 +538,10 @@ func TestClaimNextRechecksEligibilityAfterRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := <-result
-	if got.err != nil || got.turn != nil {
-		t.Fatalf("claimed a turn while its workspace was busy: %+v, %v", got.turn, got.err)
+	// The first turn is still open in its own session, so the claim selects the
+	// second session. Independent sessions never wait for each other.
+	if got.err != nil || got.turn == nil || got.turn.ID != "second" {
+		t.Fatalf("expected the independent session to be claimable: %+v, %v", got.turn, got.err)
 	}
 }
 
@@ -939,7 +943,6 @@ func TestOpenMigratesSessionAndQueueIndexes(t *testing.T) {
 	for _, expected := range []string{
 		"USING INDEX idx_runs_queue",
 		"SEARCH earlier USING COVERING INDEX idx_runs_session_status_sequence (session_id=? AND status=? AND sequence<?)",
-		"SEARCH executing USING COVERING INDEX idx_runs_executing_project",
 	} {
 		if !slices.ContainsFunc(plan, func(step planStep) bool { return strings.Contains(step.Detail, expected) }) {
 			t.Errorf("expected %s in the queued turn query plan: %+v", expected, plan)

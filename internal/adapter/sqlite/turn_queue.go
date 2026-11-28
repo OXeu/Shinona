@@ -45,7 +45,7 @@ func (row) TableName() string { return "runs" }
 
 func (r *ConversationStore) ClaimNext(ctx context.Context, now time.Time) (*run.Run, error) {
 	if r.read != r.db {
-		// An idle queue or a queue with every project busy can skip the writer.
+		// An idle queue or a queue with only blocked sessions can skip the writer.
 		// Only the atomic update selects a turn and checks its session order.
 		var available bool
 		probe := timing.Start(ctx, "sqlite")
@@ -72,30 +72,24 @@ func (r *ConversationStore) ClaimNext(ctx context.Context, now time.Time) (*run.
 	return &item, nil
 }
 
-// The project lookup in the probe is needed only when an executing turn
-// exists for the candidate's owner. The status predicate uses its partial index.
-const projectClaimConflict = `SELECT 1 FROM runs AS executing
-	JOIN agent_sessions AS active_session ON active_session.id = executing.session_id
-		AND active_session.owner_id = executing.owner_id
-	WHERE executing.status = 'RUNNING' AND executing.owner_id = candidate.owner_id`
-
+// A candidate waits only for an earlier turn of its own session. Turns of
+// different sessions, in one project or in different projects, do not wait.
 const queuedProjectProbe = `SELECT EXISTS (
 	SELECT 1 FROM runs AS candidate
 	WHERE candidate.status = 'QUEUED' AND candidate.owner_id <> '' AND candidate.session_id <> ''
-	AND NOT EXISTS (` + projectClaimConflict + ` AND active_session.project_id = (
-		SELECT project_id FROM agent_sessions WHERE id = candidate.session_id
-	))
+	AND NOT EXISTS (
+		SELECT 1 FROM runs AS earlier WHERE earlier.session_id = candidate.session_id
+		AND earlier.sequence < candidate.sequence AND earlier.status IN ('QUEUED', 'RUNNING')
+	)
 )`
 
 func eligibleTurns(db *gorm.DB) *gorm.DB {
 	return db.Table("runs AS candidate").Select("candidate.id").
-		Joins("JOIN agent_sessions AS workspace ON workspace.id = candidate.session_id AND workspace.owner_id = candidate.owner_id").
 		Where("candidate.status = ? AND candidate.owner_id <> '' AND candidate.session_id <> ''", run.Queued).
 		Where(`NOT EXISTS (
 			SELECT 1 FROM runs AS earlier WHERE earlier.session_id = candidate.session_id
 			AND earlier.sequence < candidate.sequence AND earlier.status IN ?
-		)`, []run.Status{run.Queued, run.Running}).
-		Where("NOT EXISTS (" + projectClaimConflict + " AND active_session.project_id = workspace.project_id)")
+		)`, []run.Status{run.Queued, run.Running})
 }
 
 func (r *ConversationStore) Complete(ctx context.Context, id string, completion run.Completion) error {
