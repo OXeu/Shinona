@@ -16,6 +16,24 @@ The style lint rejects `outline-offset` in CSS and Vue styles and checks JavaScr
 
 Use `t` from `web/src/shared/i18n` for interface text, accessibility labels, and toast messages. Add new keys to all three catalogs and use named placeholders for variable text. Use the locale-aware time formatter in session views. The HTTP API returns stable error codes for the front end to translate. Catalog tests check for missing keys and inconsistent placeholders.
 
+## Database engine tests
+
+Tests that need a database ask `internal/dbtest` for an isolated one. Never pass `":memory:"` or a `t.TempDir()` path to a store constructor. Select the engine with `SHINONA_TEST_DATABASE`, which accepts `sqlite` and defaults to it.
+
+```go
+repo, err := Open(ctx, dbtest.DSN(t))
+```
+
+`dbtest.DSN` returns the same database on every call in one test, so a test can close and reopen it. `dbtest.DSNNamed` returns a separate database for a second name in the same test. A subtest gets its own database.
+
+Call `dbtest.SkipUnlessSQLite` with a reason when a test asserts SQLite behavior: WAL layout, in-memory DSNs, read pool probes, index definitions, or a fixture that builds a legacy schema. Every other test must pass on each engine.
+
+```sh
+SHINONA_TEST_DATABASE=sqlite go test -race ./cmd/... ./internal/...
+```
+
+The MySQL provider joins the registry when the MySQL store lands. Until then a MySQL run skips the database tests and keeps the rest.
+
 ## Checks
 
 Use `.js` and `.ts` for JavaScript and TypeScript source files. The lint command checks filenames across the repository and skips Git metadata, installed dependencies, temporary files in `.tmp/`, and generated output in `bin/` and `web/dist/`. Vue components use `.vue`.
