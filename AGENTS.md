@@ -17,3 +17,11 @@
 - Preserve readable names, useful comments and spacing, error handling, input validation, type and redaction boundaries, concurrency safeguards, timeouts, and test assertions. Avoid packing statements onto one line or replacing clear control flow to improve a metric.
 - Apply the Rule of Three before introducing shared abstractions for similar code. Look for at least three cases with the same responsibility that need to change together. Avoid using boolean mode flags or reflection to combine different behaviors.
 - For dedicated redundancy refactors, keep behavior equivalent and explain the redundancy removed in each change. Run the tests, Go race checks, and lint checks in [Contributing](CONTRIBUTING.md). Have an independent review agent compare the diff for swallowed errors, weakened checks, reduced readability, and abstractions that increase coupling.
+
+## Sandboxes and concurrency
+
+- A project is one machine. In Shinona that machine is a sandbox: an E2B sandbox, or a Docker container that the SSH provider creates on a Linux host. It is one workspace with one filesystem and one process table.
+- The default project is also a project. It keeps its sessions the same way a named project does.
+- Many sessions and many agents can use one project at the same time. Do not serialize sessions that share a project.
+- Concurrency belongs to the tasks, not to the sandbox. When a sandbox can serve several tasks at the same time, let it do so.
+- Keep a lock only to protect one operation that cannot overlap: provisioning a connection, or changing a project sandbox. Do not hold a lock for the length of a turn.
