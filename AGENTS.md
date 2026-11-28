@@ -29,3 +29,16 @@
 - Many sessions and many agents can use one project at the same time. Do not serialize sessions that share a project.
 - Concurrency belongs to the tasks, not to the sandbox. When a sandbox can serve several tasks at the same time, let it do so.
 - Keep a lock only to protect one operation that cannot overlap: provisioning a connection, or changing a project sandbox. Do not hold a lock for the length of a turn.
+
+## Bug fix workflow
+
+Follow these steps in order for a bug fix. Do not change code in the first step.
+
+1. Write the documentation and the test cases first. The documentation states the intended behavior. The test cases state that behavior and fail on the current code.
+2. Commit the documentation and test changes together, push the branch, and open a pull request.
+3. Ask the user to review the pull request. Do not start the code change before the user approves it.
+4. If the user rejects the review, fold every later documentation and test change into one commit with `git commit --amend`. Keep one commit for the documentation and tests.
+5. After the user approves, implement the code in a new commit.
+6. Do not change the documentation and test commit after the approval. Put code changes and any follow-up work in new commits.
+
+A test change that is necessary because an existing test asserts the old behavior belongs to the code commit, and you must state that change when you ask for review.
