@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -41,9 +42,9 @@ func (c *Controls) publishWorkspace(active *activeTurn, ws sandbox.Workspace, pr
 	if projectID != nil {
 		key.ProjectID = *projectID
 		if c.liveProjects == nil {
-			c.liveProjects = make(map[sandbox.ProjectKey]*liveWorkspace)
+			c.liveProjects = make(map[sandbox.ProjectKey][]*liveWorkspace)
 		}
-		c.liveProjects[key] = lease
+		c.liveProjects[key] = append(c.liveProjects[key], lease)
 	}
 	c.mu.Unlock()
 
@@ -51,13 +52,24 @@ func (c *Controls) publishWorkspace(active *activeTurn, ws sandbox.Workspace, pr
 		c.mu.Lock()
 		active.workspace = nil
 		if projectID != nil {
-			delete(c.liveProjects, key)
+			c.removeLiveLocked(key, lease)
 		}
 		c.mu.Unlock()
 		cancel()
 		// Drain borrowed readers before the worker closes the provider's lease.
 		lease.readers.Wait()
 	}
+}
+
+// removeLiveLocked drops one lease. Sessions of one project each publish
+// their own lease under the same key.
+func (c *Controls) removeLiveLocked(key sandbox.ProjectKey, lease *liveWorkspace) {
+	remaining := slices.DeleteFunc(c.liveProjects[key], func(entry *liveWorkspace) bool { return entry == lease })
+	if len(remaining) == 0 {
+		delete(c.liveProjects, key)
+		return
+	}
+	c.liveProjects[key] = remaining
 }
 
 func (s *Service) borrowWorkspace(ctx context.Context, owner, id string) (*liveWorkspace, error) {
@@ -82,12 +94,16 @@ func (s *Service) borrowWorkspace(ctx context.Context, owner, id string) (*liveW
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	live := c.liveProjects[sandbox.ProjectKey{OwnerID: owner, ProjectID: projectID}]
-	if live == nil || live.ctx.Err() != nil {
-		return nil, nil
+	// Sessions of one project publish several leases. Borrow any lease that
+	// is still active.
+	for _, candidate := range c.liveProjects[sandbox.ProjectKey{OwnerID: owner, ProjectID: projectID}] {
+		if candidate.ctx.Err() != nil {
+			continue
+		}
+		candidate.readers.Add(1)
+		return candidate, nil
 	}
-	live.readers.Add(1)
-	return live, nil
+	return nil, nil
 }
 
 // InspectWorkspace can borrow a live lease for the same project. Between

@@ -57,7 +57,7 @@ func (r schedulingTestRepository) ClaimNext(ctx context.Context, now time.Time) 
 	return item, err
 }
 
-func TestWorkerWakesAndRunsIndependentWorkspaces(t *testing.T) {
+func TestWorkerRunsIndependentSessionsWithoutWaiting(t *testing.T) {
 	agent := benchmarkSteeringAgent{input: make(chan run.Input, 4), release: make(chan struct{})}
 	a := newCoreBenchmarkAPI(t, agent)
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
@@ -113,20 +113,20 @@ func TestWorkerWakesAndRunsIndependentWorkspaces(t *testing.T) {
 		t.Fatalf("unexpected first turn: %s", start)
 	}
 	submit(a.owner, a.session(t, ""), "same project")
-	submit(a.owner, a.session(t, project.ID), "independent project")
-	submit(account.ID, other.ID, "independent account")
-	left, right := waitStart(), waitStart()
-	first, second := left, right
-	if first > second {
-		first, second = second, first
+	submit(a.owner, a.session(t, project.ID), "named project")
+	submit(account.ID, other.ID, "other account")
+	// Every session starts while the first turn still runs, including the
+	// session that shares the default project with the first turn.
+	started := map[string]bool{}
+	for range 3 {
+		started[waitStart()] = true
 	}
-	if first != "independent account" || second != "independent project" {
-		t.Fatalf("the busy workspace competed with eligible work: %q, %q", left, right)
+	for _, want := range []string{"same project", "named project", "other account"} {
+		if !started[want] {
+			t.Fatalf("session %q waited for another session: %+v", want, started)
+		}
 	}
 	close(agent.release)
-	if start := waitStart(); start != "same project" {
-		t.Fatalf("unexpected turn after release: %s", start)
-	}
 }
 
 func (r benchmarkSchedulingRepository) Complete(ctx context.Context, id string, completion run.Completion) error {

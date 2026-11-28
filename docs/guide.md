@@ -108,6 +108,12 @@ An administrator can permanently delete another account from the same menu. This
 
 ## Sandboxes
 
+A project is one machine. In Shinona that machine is a sandbox: an E2B sandbox, or a Docker container that the SSH provider creates on a Linux host. Think of it as one workspace with one filesystem and one process table.
+
+Many sessions can use one project at the same time. Each session runs its own agent, and several agents can work in the same workspace together. This is normal use. A sandbox is a computer, and a computer runs several tasks at once.
+
+Concurrency belongs to the tasks, not to the sandbox. Do not serialize sessions that share a project. When the sandbox can serve several tasks at the same time, let it do so. When you start several agent tasks on one machine through a terminal, they also run at the same time.
+
 Shinona bounds workspace requests independently of the sandbox's idle lifetime. `SHINONA_WORKSPACE_OPERATION_TIMEOUT_SECONDS` controls workspace reads, edits, status checks, and terminal registration (default 15, range 1–600). `SHINONA_PROJECT_SANDBOX_TIMEOUT_SECONDS` controls project sandbox lifecycle requests, terminal startup through PTY open, and agent startup through sandbox acquisition (default 120, range 1–900).
 
 `SHINONA_WORKSPACE_CLEANUP_TIMEOUT_SECONDS` controls the time allowed to release each workspace or terminal resource (default 5, range 1–60). E2B uses it to stop interrupted commands and PTYs, discard newly created sandboxes that a project did not retain, and clear bindings after remote sandbox deletion. SSH uses it to close an unresponsive transport after command or terminal cancellation. Restart Shinona to apply startup changes.
@@ -229,7 +235,7 @@ Firefox displays phase durations in the Network Timings panel in a secure contex
 | [internal/adapter](../internal/adapter) | Gin REST, HTTP auth, OIDC, GORM/SQLite, sky-valley/pi, E2B, and the E2B data-plane client. |
 | [web/src](../web/src) | Vue Router, Pinia, REST clients, UI components, and Ding notifications. |
 
-The API uses one Go process and one worker. A turn begins with one user submission and can include multiple model requests and tool calls. Each conversation can have up to eight pending turns, including one running turn. A running turn can receive up to 16 steering messages. The queue survives restart and interrupted runs become failed.
+The API uses one Go process and one worker pool. A turn begins with one user submission and can include multiple model requests and tool calls. Each conversation can have up to eight pending turns, including one running turn. A running turn can receive up to 16 steering messages. `SHINONA_AGENT_WORKERS` sets how many turns a worker runs at once, defaults to 64, and accepts 1-64. Sessions run in parallel across projects, and only the order of turns within one conversation is preserved. The queue survives restart and interrupted runs become failed.
 
 Shinona shows current activity and completed steps as Pi runs. The completed steps remain available in the conversation. Preview text and tool output can use up to 8 KiB each, and tool input can use up to 4 KiB.
 
