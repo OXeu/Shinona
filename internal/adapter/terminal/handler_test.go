@@ -16,6 +16,7 @@ import (
 	"github.com/OXeu/shinona/internal/adapter/sqlite"
 	"github.com/OXeu/shinona/internal/adapter/terminal"
 	"github.com/OXeu/shinona/internal/auth"
+	"github.com/OXeu/shinona/internal/dbtest"
 	"github.com/OXeu/shinona/internal/run"
 	"github.com/OXeu/shinona/internal/sandbox"
 )
@@ -24,7 +25,7 @@ func TestTerminalSocketReplaysBeforeRunningAndJoinsInputOnShutdown(t *testing.T)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	const owner, session = "owner", "session"
-	db, err := sqlite.Open(ctx, ":memory:")
+	db, err := sqlite.Open(ctx, dbtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}

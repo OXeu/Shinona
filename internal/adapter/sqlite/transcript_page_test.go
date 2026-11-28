@@ -3,18 +3,18 @@ package sqlite
 import (
 	"errors"
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/OXeu/shinona/internal/dbtest"
 	"github.com/OXeu/shinona/internal/run"
 )
 
 func TestLegacyLiveSyncRejectsOversizedUnknownTurns(t *testing.T) {
 	ctx := t.Context()
-	repo, err := Open(ctx, filepath.Join(t.TempDir(), "legacy-live.db"))
+	repo, err := Open(ctx, dbtest.DSNNamed(t, "legacy-live"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func TestLegacyLiveSyncRejectsOversizedUnknownTurns(t *testing.T) {
 
 func TestTranscriptPageAndLiveSyncShareTheByteBudget(t *testing.T) {
 	ctx := t.Context()
-	repo, err := Open(ctx, ":memory:")
+	repo, err := Open(ctx, dbtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestTranscriptPageAndLiveSyncShareTheByteBudget(t *testing.T) {
 
 func TestTranscriptUpdateReadsChangedTurnsAndKeepsPageMetadata(t *testing.T) {
 	ctx := t.Context()
-	repo, err := Open(ctx, ":memory:")
+	repo, err := Open(ctx, dbtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +184,7 @@ func TestTranscriptUpdateReadsChangedTurnsAndKeepsPageMetadata(t *testing.T) {
 
 func TestTranscriptPageSequence(t *testing.T) {
 	ctx := t.Context()
-	repo, err := Open(ctx, ":memory:")
+	repo, err := Open(ctx, dbtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}

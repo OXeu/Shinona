@@ -22,6 +22,7 @@ import (
 	"github.com/OXeu/shinona/internal/adapter/pigo"
 	"github.com/OXeu/shinona/internal/adapter/sqlite"
 	"github.com/OXeu/shinona/internal/auth"
+	"github.com/OXeu/shinona/internal/dbtest"
 	"github.com/OXeu/shinona/internal/run"
 	"github.com/OXeu/shinona/internal/sandbox"
 )
@@ -33,7 +34,7 @@ type controlledAgent struct {
 
 func openComposerRepository(t *testing.T, ctx context.Context) *sqlite.Database {
 	t.Helper()
-	repository, err := sqlite.Open(ctx, ":memory:")
+	repository, err := sqlite.Open(ctx, dbtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}

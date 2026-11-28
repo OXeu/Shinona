@@ -17,6 +17,7 @@ import (
 	"github.com/OXeu/shinona/internal/adapter/rest"
 	"github.com/OXeu/shinona/internal/adapter/sqlite"
 	"github.com/OXeu/shinona/internal/auth"
+	"github.com/OXeu/shinona/internal/dbtest"
 	"github.com/OXeu/shinona/internal/run"
 	"github.com/OXeu/shinona/internal/sandbox"
 	"github.com/OXeu/shinona/internal/settings"
@@ -40,7 +41,7 @@ func (repo *pausedRuntimeSettingsCommit) SaveSettingOverrides(ctx context.Contex
 func TestInstanceSettingsRebaseWhileEarlierCommitAwaitsPublication(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	db, err := sqlite.Open(ctx, ":memory:")
+	db, err := sqlite.Open(ctx, dbtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +104,7 @@ func TestDotEnvFallbackAndSavedOverrides(t *testing.T) {
 	if defaults[settings.E2BTemplate] != "dotenv-template" || defaults[settings.E2BDomain] != "process.example" {
 		t.Fatalf("unexpected startup values: template %q, domain %q", defaults[settings.E2BTemplate], defaults[settings.E2BDomain])
 	}
-	repository, err := sqlite.Open(t.Context(), filepath.Join(t.TempDir(), "settings.db"))
+	repository, err := sqlite.Open(t.Context(), dbtest.DSNNamed(t, "settings"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +144,7 @@ func TestDotEnvFallbackAndSavedOverrides(t *testing.T) {
 
 func TestRuntimeSettingsAuthorizeRedactAndSwitchProviders(t *testing.T) {
 	ctx := t.Context()
-	repository, err := sqlite.Open(ctx, ":memory:")
+	repository, err := sqlite.Open(ctx, dbtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}

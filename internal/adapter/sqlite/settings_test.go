@@ -5,12 +5,13 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/OXeu/shinona/internal/dbtest"
 	"github.com/OXeu/shinona/internal/settings"
 )
 
 func TestInstanceOverrideRevisionAndValuesCommitTogether(t *testing.T) {
 	ctx := t.Context()
-	repo, err := Open(ctx, ":memory:")
+	repo, err := Open(ctx, dbtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +44,7 @@ func TestInstanceOverrideRevisionAndValuesCommitTogether(t *testing.T) {
 
 func TestSaveModelSettingsRollsBackConfigWhenSecretWriteFails(t *testing.T) {
 	ctx := t.Context()
-	repo, err := Open(ctx, ":memory:")
+	repo, err := Open(ctx, dbtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +75,7 @@ func TestSaveModelSettingsRollsBackConfigWhenSecretWriteFails(t *testing.T) {
 
 func TestSaveMCPConfigRollsBackCredentialsWhenGrantDeletionFails(t *testing.T) {
 	ctx := t.Context()
-	repo, err := Open(ctx, ":memory:")
+	repo, err := Open(ctx, dbtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}

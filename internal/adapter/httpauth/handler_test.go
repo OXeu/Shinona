@@ -27,6 +27,7 @@ import (
 	"github.com/OXeu/shinona/internal/adapter/password"
 	"github.com/OXeu/shinona/internal/adapter/sqlite"
 	"github.com/OXeu/shinona/internal/auth"
+	"github.com/OXeu/shinona/internal/dbtest"
 )
 
 const tokenAvatar = "https://images.example.test/token.webp"
@@ -39,7 +40,7 @@ func TestPasswordAndOAuthSignIn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	repo, err := sqlite.Open(t.Context(), ":memory:")
+	repo, err := sqlite.Open(t.Context(), dbtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}

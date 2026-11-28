@@ -4,13 +4,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/OXeu/shinona/internal/dbtest"
 	"github.com/OXeu/shinona/internal/run"
 	"github.com/OXeu/shinona/internal/settings"
 )
 
 func TestDeleteAccountClearsOwnedRowsAndRejectsLateWrites(t *testing.T) {
 	ctx := t.Context()
-	repo, err := Open(ctx, ":memory:")
+	repo, err := Open(ctx, dbtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -26,6 +26,7 @@ import (
 	"github.com/OXeu/shinona/internal/adapter/sessiontransfer/sessionpb"
 	"github.com/OXeu/shinona/internal/adapter/sqlite"
 	"github.com/OXeu/shinona/internal/auth"
+	"github.com/OXeu/shinona/internal/dbtest"
 	"github.com/OXeu/shinona/internal/run"
 	"github.com/OXeu/shinona/internal/sandbox"
 	"github.com/OXeu/shinona/internal/timing"
@@ -44,7 +45,7 @@ func restFixture(t *testing.T) (*sqlite.Database, *gin.Engine) {
 
 func restFixtureWithConfig(t *testing.T, config Config) (*sqlite.Database, *gin.Engine) {
 	t.Helper()
-	repo, err := sqlite.Open(t.Context(), ":memory:")
+	repo, err := sqlite.Open(t.Context(), dbtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}

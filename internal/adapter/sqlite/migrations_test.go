@@ -12,6 +12,7 @@ import (
 	"github.com/sky-valley/pi/ai"
 
 	"github.com/OXeu/shinona/internal/auth"
+	"github.com/OXeu/shinona/internal/dbtest"
 	"github.com/OXeu/shinona/internal/run"
 )
 
@@ -41,6 +42,7 @@ func markUnversioned(t *testing.T, repo *Database) {
 }
 
 func TestMigratesIndexForEarlierStartedTurns(t *testing.T) {
+	dbtest.SkipUnlessSQLite(t, "migration fixtures build legacy SQLite schemas")
 	const previousVersion = 13
 	const index = "idx_runs_started_session_sequence"
 	ctx := t.Context()
@@ -77,6 +79,7 @@ func TestMigratesIndexForEarlierStartedTurns(t *testing.T) {
 }
 
 func TestMigratesTranscriptIndexesAndRevisionTriggers(t *testing.T) {
+	dbtest.SkipUnlessSQLite(t, "migration fixtures build legacy SQLite schemas")
 	const previousVersion = 14
 	path := filepath.Join(t.TempDir(), "transcript-indexes.db")
 	old := openSchemaFixture(t, path, previousVersion)
@@ -142,6 +145,7 @@ func TestMigratesTranscriptIndexesAndRevisionTriggers(t *testing.T) {
 }
 
 func TestSessionListRevisionMigrationReplacesLegacyUpdateTrigger(t *testing.T) {
+	dbtest.SkipUnlessSQLite(t, "migration fixtures build legacy SQLite schemas")
 	const previousVersion = 8
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "session-list.db")
@@ -196,6 +200,7 @@ func TestSessionListRevisionMigrationReplacesLegacyUpdateTrigger(t *testing.T) {
 }
 
 func TestMigratesAuthenticationTimeFromLegacyExpiry(t *testing.T) {
+	dbtest.SkipUnlessSQLite(t, "migration fixtures build legacy SQLite schemas")
 	ctx := t.Context()
 	filename := filepath.Join(t.TempDir(), "legacy.db")
 	old := openSchemaFixture(t, filename, 3)
@@ -230,6 +235,7 @@ func TestMigratesAuthenticationTimeFromLegacyExpiry(t *testing.T) {
 }
 
 func TestMigratesInlineAttachmentsWithoutChangingHistory(t *testing.T) {
+	dbtest.SkipUnlessSQLite(t, "migration fixtures build legacy SQLite schemas")
 	ctx := t.Context()
 	filename := filepath.Join(t.TempDir(), "legacy.db")
 	old := openSchemaFixture(t, filename, 2)
@@ -281,6 +287,7 @@ func TestMigratesInlineAttachmentsWithoutChangingHistory(t *testing.T) {
 }
 
 func TestMigratesLegacyThinkingSignaturesBeforeReplay(t *testing.T) {
+	dbtest.SkipUnlessSQLite(t, "migration fixtures build legacy SQLite schemas")
 	const previousVersion = 9
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "legacy-reasoning.db")
@@ -358,6 +365,7 @@ func TestMigratesLegacyThinkingSignaturesBeforeReplay(t *testing.T) {
 }
 
 func TestOwnershipMigrationKeepsValidDataAndRemovesLegacyGuards(t *testing.T) {
+	dbtest.SkipUnlessSQLite(t, "migration fixtures build legacy SQLite schemas")
 	ctx := t.Context()
 	repo := openSchemaFixture(t, filepath.Join(t.TempDir(), "v5.db"), 5)
 	seedAccounts(t, repo, "owner", "other")
@@ -441,6 +449,7 @@ func TestOwnershipMigrationKeepsValidDataAndRemovesLegacyGuards(t *testing.T) {
 }
 
 func TestOwnershipMigrationRollsBackInvalidReferences(t *testing.T) {
+	dbtest.SkipUnlessSQLite(t, "migration fixtures build legacy SQLite schemas")
 	ctx := t.Context()
 	repo := openSchemaFixture(t, filepath.Join(t.TempDir(), "v5.db"), 5)
 	seedAccounts(t, repo, "owner", "other")
@@ -475,6 +484,7 @@ func TestOwnershipMigrationRollsBackInvalidReferences(t *testing.T) {
 }
 
 func TestOwnershipMigrationRunsOnceOnConcurrentOpen(t *testing.T) {
+	dbtest.SkipUnlessSQLite(t, "migration fixtures build legacy SQLite schemas")
 	filename := filepath.Join(t.TempDir(), "v5.db")
 	old := openSchemaFixture(t, filename, 5)
 	seedAccounts(t, old, "owner")

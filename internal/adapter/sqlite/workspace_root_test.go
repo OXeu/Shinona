@@ -2,10 +2,10 @@ package sqlite
 
 import (
 	"errors"
-	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/OXeu/shinona/internal/dbtest"
 	"github.com/OXeu/shinona/internal/run"
 )
 
@@ -20,7 +20,7 @@ func newSession(t *testing.T, repo *Database, owner, id string) {
 
 func TestRemoveProjectKeepsPendingTurnsOutOfTheDefaultWorkspace(t *testing.T) {
 	ctx := t.Context()
-	repo, err := Open(ctx, ":memory:")
+	repo, err := Open(ctx, dbtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestRemoveProjectKeepsPendingTurnsOutOfTheDefaultWorkspace(t *testing.T) {
 
 func TestWorkspaceRootDefaultsToTheProjectWorkspace(t *testing.T) {
 	ctx := t.Context()
-	repo, err := Open(ctx, ":memory:")
+	repo, err := Open(ctx, dbtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestWorkspaceRootDefaultsToTheProjectWorkspace(t *testing.T) {
 
 func TestWorkspaceRootRoundTripsAndResets(t *testing.T) {
 	ctx := t.Context()
-	repo, err := Open(ctx, ":memory:")
+	repo, err := Open(ctx, dbtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +139,7 @@ func TestWorkspaceRootRoundTripsAndResets(t *testing.T) {
 
 func TestWorkspaceRootIsSharedOnlyWithinTheOwnersProject(t *testing.T) {
 	ctx := t.Context()
-	repo, err := Open(ctx, ":memory:")
+	repo, err := Open(ctx, dbtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +234,7 @@ func TestWorkspaceRootIsSharedOnlyWithinTheOwnersProject(t *testing.T) {
 
 func TestWorkspaceRootRejectsUnknownSessions(t *testing.T) {
 	ctx := t.Context()
-	repo, err := Open(ctx, ":memory:")
+	repo, err := Open(ctx, dbtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,8 +259,9 @@ func TestWorkspaceRootRejectsUnknownSessions(t *testing.T) {
 }
 
 func TestWorkspaceRootMigratesLegacyPreferencesOnce(t *testing.T) {
+	dbtest.SkipUnlessSQLite(t, "the fixture builds a legacy SQLite schema")
 	ctx := t.Context()
-	filename := filepath.Join(t.TempDir(), "workspace.db")
+	filename := dbtest.DSNNamed(t, "workspace")
 	open := func() *Database {
 		t.Helper()
 		repo, err := Open(ctx, filename)

@@ -60,7 +60,7 @@ func TestProjectLifecycleUsesProjectTemplateAndTimeout(t *testing.T) {
 	})
 	server := httptest.NewServer(mux)
 	defer server.Close()
-	store := openStore(t, ":memory:")
+	store := openStore(t)
 	seedWorkspaceOwner(t, store, "owner", "project")
 	provider, err := New(Config{
 		APIKey: "fixture", BaseURL: server.URL, ProxyURL: server.URL,
@@ -118,7 +118,7 @@ func TestDestroyProjectRetriesBindingCleanupAfterRemoteDeletion(t *testing.T) {
 	const owner, project, id = "owner", "project", "retained-box"
 	const endpoint = "https://e2b.example.test"
 	const cleanupTimeout = 100 * time.Millisecond
-	database := openStore(t, ":memory:")
+	database := openStore(t)
 	seedWorkspaceOwner(t, database, owner, project)
 	ctx := t.Context()
 	if saved, err := database.E2B.SaveE2BSandbox(ctx, owner, project, endpoint, "", id, []byte("{}")); err != nil || !saved {
@@ -196,7 +196,7 @@ func TestDestroyProjectReconcilesAmbiguousDeletion(t *testing.T) {
 		{name: "credentials rejected", deleteStatus: http.StatusUnauthorized},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			database := openStore(t, ":memory:")
+			database := openStore(t)
 			seedWorkspaceOwner(t, database, owner, project)
 			ctx := t.Context()
 			if saved, err := database.E2B.SaveE2BSandbox(ctx, owner, project, endpoint, "", id, []byte("{}")); err != nil || !saved {

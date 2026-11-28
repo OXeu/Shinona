@@ -2,18 +2,18 @@ package sqlite
 
 import (
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/OXeu/shinona/internal/dbtest"
 	"github.com/OXeu/shinona/internal/run"
 )
 
 func TestTranscriptStreamBatchesLargeTurnsByBytes(t *testing.T) {
 	ctx := t.Context()
-	repo, err := Open(ctx, filepath.Join(t.TempDir(), "large-stream.db"))
+	repo, err := Open(ctx, dbtest.DSNNamed(t, "large-stream"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestTranscriptStreamBatchesLargeTurnsByBytes(t *testing.T) {
 
 func TestTranscriptStreamReadsOrderedBatchesFromOneSnapshot(t *testing.T) {
 	ctx := t.Context()
-	repo, err := Open(ctx, filepath.Join(t.TempDir(), "stream.db"))
+	repo, err := Open(ctx, dbtest.DSNNamed(t, "stream"))
 	if err != nil {
 		t.Fatal(err)
 	}

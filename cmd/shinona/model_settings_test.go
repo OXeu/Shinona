@@ -20,13 +20,14 @@ import (
 	"github.com/OXeu/shinona/internal/adapter/rest"
 	"github.com/OXeu/shinona/internal/adapter/sqlite"
 	"github.com/OXeu/shinona/internal/auth"
+	"github.com/OXeu/shinona/internal/dbtest"
 	"github.com/OXeu/shinona/internal/run"
 	"github.com/OXeu/shinona/internal/settings"
 )
 
 func settingsTestApp(t *testing.T, legacy settings.Values) (*runtime, *sqlite.Database, func(string, string, string, any) string) {
 	t.Helper()
-	repo, err := sqlite.Open(t.Context(), ":memory:")
+	repo, err := sqlite.Open(t.Context(), dbtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,10 +1,10 @@
 package sqlite
 
 import (
-	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/OXeu/shinona/internal/dbtest"
 	"github.com/OXeu/shinona/internal/run"
 )
 
@@ -21,7 +21,7 @@ func TestClaimNextDoesNotSerializeSessionsInOneProject(t *testing.T) {
 	} {
 		t.Run(project.name, func(t *testing.T) {
 			ctx := t.Context()
-			repo, err := Open(ctx, filepath.Join(t.TempDir(), "queue.db"))
+			repo, err := Open(ctx, dbtest.DSNNamed(t, "queue"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -64,7 +64,7 @@ func TestClaimNextDoesNotSerializeSessionsInOneProject(t *testing.T) {
 // other sessions in the same project.
 func TestClaimNextKeepsTurnOrderWithinOneSessionOnly(t *testing.T) {
 	ctx := t.Context()
-	repo, err := Open(ctx, filepath.Join(t.TempDir(), "queue-order.db"))
+	repo, err := Open(ctx, dbtest.DSNNamed(t, "queue-order"))
 	if err != nil {
 		t.Fatal(err)
 	}

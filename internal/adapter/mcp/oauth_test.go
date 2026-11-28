@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -21,12 +20,13 @@ import (
 
 	"github.com/OXeu/shinona/internal/adapter/sqlite"
 	"github.com/OXeu/shinona/internal/auth"
+	"github.com/OXeu/shinona/internal/dbtest"
 	"github.com/OXeu/shinona/internal/settings"
 )
 
 func TestOAuthToolAccessAndRefresh(t *testing.T) {
 	ctx := t.Context()
-	store, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "shinona.db"))
+	store, err := sqlite.Open(ctx, dbtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +228,7 @@ func TestOAuthRefreshDuringCallerOrGrantChanges(t *testing.T) {
 		t.Run(scenario, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			store, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "shinona.db"))
+			store, err := sqlite.Open(ctx, dbtest.DSN(t))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -353,7 +353,7 @@ func TestOAuthRefreshDuringCallerOrGrantChanges(t *testing.T) {
 
 func TestMCPRefreshPersistsRotatedTokenAfterRequestEnds(t *testing.T) {
 	ctx := t.Context()
-	store, err := sqlite.Open(ctx, ":memory:")
+	store, err := sqlite.Open(ctx, dbtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -453,7 +453,7 @@ func TestOAuthStartWaitsForServerChanges(t *testing.T) {
 }
 
 func TestDisconnectCancelsPendingOAuthRequests(t *testing.T) {
-	store, err := sqlite.Open(t.Context(), filepath.Join(t.TempDir(), "shinona.db"))
+	store, err := sqlite.Open(t.Context(), dbtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}

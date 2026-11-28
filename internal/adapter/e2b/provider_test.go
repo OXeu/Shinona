@@ -9,13 +9,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/OXeu/shinona/internal/adapter/sqlite"
 	"github.com/OXeu/shinona/internal/auth"
+	"github.com/OXeu/shinona/internal/dbtest"
 	"github.com/OXeu/shinona/internal/run"
 	"github.com/OXeu/shinona/internal/sandbox"
 )
@@ -58,7 +58,7 @@ func TestProviderSettlesCreatedSandboxWhenProjectBindingChanges(t *testing.T) {
 			})
 			server := httptest.NewServer(mux)
 			t.Cleanup(server.Close)
-			store := openStore(t, ":memory:")
+			store := openStore(t)
 			seedWorkspaceOwner(t, store, "owner", "project")
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
@@ -227,8 +227,8 @@ func TestProviderReconnectsProjectSandboxAfterRestart(t *testing.T) {
 	})}
 
 	ctx := t.Context()
-	database := filepath.Join(t.TempDir(), "shinona.db")
-	repo := openStore(t, database)
+	database := dbtest.DSN(t)
+	repo := openStoreAt(t, database)
 	config := Config{APIKey: "cloud-key", Template: "base", BaseURL: "https://api.e2b.app"}
 	provider, err := New(config, dataClient, repo.E2B)
 	if err != nil {
@@ -249,7 +249,7 @@ func TestProviderReconnectsProjectSandboxAfterRestart(t *testing.T) {
 	if err := repo.Close(); err != nil {
 		t.Fatal(err)
 	}
-	provider, err = New(config, dataClient, openStore(t, database).E2B)
+	provider, err = New(config, dataClient, openStoreAt(t, database).E2B)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,9 +279,14 @@ func TestProviderReconnectsProjectSandboxAfterRestart(t *testing.T) {
 	}
 }
 
-func openStore(t *testing.T, database string) *sqlite.Database {
+func openStore(t *testing.T) *sqlite.Database {
 	t.Helper()
-	store, err := sqlite.Open(t.Context(), database)
+	return openStoreAt(t, dbtest.DSN(t))
+}
+
+func openStoreAt(t *testing.T, dsn string) *sqlite.Database {
+	t.Helper()
+	store, err := sqlite.Open(t.Context(), dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -360,7 +365,7 @@ func TestSelfHostedUsesReturnedTrafficToken(t *testing.T) {
 	defer proxy.Close()
 	t.Setenv("E2B_DEBUG", "")
 
-	store := openStore(t, ":memory:")
+	store := openStore(t)
 	seedWorkspaceOwner(t, store, "alice", "")
 	provider, err := New(Config{APIKey: "self-hosted-key", BaseURL: api.URL, ProxyURL: proxy.URL,
 		WorkspaceUser: "developer", WorkDirectory: "/work"}, proxy.Client(), store.E2B)
@@ -430,7 +435,7 @@ func TestProjectWorkspaceOverridesFollowCurrentSettings(t *testing.T) {
 	})
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
-	store := openStore(t, ":memory:")
+	store := openStore(t)
 	seedWorkspaceOwner(t, store, "owner", "project")
 	config := Config{APIKey: "fixture", BaseURL: server.URL, ProxyURL: server.URL, APIVersion: "v1"}
 	newProvider := func(user, dir string) *Provider {
@@ -530,7 +535,7 @@ func TestUncredentialedSandboxIsDeleted(t *testing.T) {
 	defer server.Close()
 	t.Setenv("E2B_DEBUG", "")
 
-	provider, err := New(Config{APIKey: "fixture", BaseURL: server.URL}, server.Client(), openStore(t, ":memory:").E2B)
+	provider, err := New(Config{APIKey: "fixture", BaseURL: server.URL}, server.Client(), openStore(t).E2B)
 	if err != nil {
 		t.Fatal(err)
 	}
