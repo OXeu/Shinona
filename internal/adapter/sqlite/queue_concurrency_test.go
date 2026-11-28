@@ -36,7 +36,7 @@ func TestClaimNextDoesNotSerializeSessionsInOneProject(t *testing.T) {
 			createSessionInProject(t, repo, "owner", "second", project.id)
 			now := time.Now().UTC()
 			for _, id := range []string{"first", "second"} {
-				item := run.Run{ID: id, OwnerID: "owner", SessionID: id, Sequence: 1, Status: run.Queued, CreatedAt: now, UpdatedAt: now}
+				item := run.Run{ID: id, OwnerID: "owner", SessionID: id, ProjectID: project.id, Sequence: 1, Status: run.Queued, CreatedAt: now, UpdatedAt: now}
 				if _, err := repo.Conversations.Enqueue(ctx, item, "", false); err != nil {
 					t.Fatal(err)
 				}
