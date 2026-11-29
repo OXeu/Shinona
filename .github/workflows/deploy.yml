@@ -29,21 +29,30 @@ jobs:
           mkdir -p .tmp
           printf '%s=%s\n' TMPDIR "$PWD/.tmp" TMP "$PWD/.tmp" TEMP "$PWD/.tmp" >> "$GITHUB_ENV"
       - name: Check the deployment settings
+        if: github.event_name != 'pull_request'
         run: |
           test -n "$TENCENT_REGISTRY"
           test -n "$TENCENT_NAMESPACE"
+      - name: Name the image
+        id: name
+        run: |
+          image="${TENCENT_REGISTRY}/${TENCENT_NAMESPACE}/shinona"
+          if [ -z "$TENCENT_REGISTRY" ]; then
+            image="shinona"
+          fi
+          echo "value=$image" >> "$GITHUB_OUTPUT"
       - name: Build the image
         run: |
           docker build \
             --file .github/scf/Dockerfile \
-            --tag "$TENCENT_REGISTRY/$TENCENT_NAMESPACE/shinona:$GITHUB_SHA" \
-            --tag "$TENCENT_REGISTRY/$TENCENT_NAMESPACE/shinona:latest" \
+            --tag "${{ steps.name.outputs.value }}:$GITHUB_SHA" \
+            --tag "${{ steps.name.outputs.value }}:latest" \
             .
       - name: Verify the image starts and reports ready
         run: |
           docker run --detach --name shinona-probe --network host \
             --env SHINONA_DATABASE=/data/probe.db \
-            "$TENCENT_REGISTRY/$TENCENT_NAMESPACE/shinona:$GITHUB_SHA"
+            "${{ steps.name.outputs.value }}:$GITHUB_SHA"
           status=failed
           for attempt in $(seq 1 40); do
             if curl --silent --output /dev/null http://127.0.0.1:8780/api/v1/mode; then
@@ -65,10 +74,11 @@ jobs:
           test -n "$TENCENT_SECRET_KEY"
           printf '%s' "$TENCENT_SECRET_KEY" | docker login \
             --username "$TENCENT_SECRET_ID" --password-stdin "$TENCENT_REGISTRY"
-          docker push "$TENCENT_REGISTRY/$TENCENT_NAMESPACE/shinona:$GITHUB_SHA"
-          docker push "$TENCENT_REGISTRY/$TENCENT_NAMESPACE/shinona:latest"
-      - id: image
-        run: echo "value=$TENCENT_REGISTRY/$TENCENT_NAMESPACE/shinona:$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          docker push "${{ steps.name.outputs.value }}:$GITHUB_SHA"
+          docker push "${{ steps.name.outputs.value }}:latest"
+      - name: Record the image
+        id: image
+        run: echo "value=${{ steps.name.outputs.value }}:$GITHUB_SHA" >> "$GITHUB_OUTPUT"
 
   deploy:
     needs: build
@@ -78,6 +88,8 @@ jobs:
     env:
       TENCENT_SECRET_ID: ${{ secrets.TENCENT_SECRET_ID }}
       TENCENT_SECRET_KEY: ${{ secrets.TENCENT_SECRET_KEY }}
+      TENCENT_REGISTRY: ${{ vars.TENCENT_REGISTRY }}
+      TENCENT_NAMESPACE: ${{ vars.TENCENT_NAMESPACE }}
       SCF_REGION: ${{ vars.SCF_REGION }}
       SCF_FUNCTION_NAME: ${{ vars.SCF_FUNCTION_NAME }}
       SCF_IMAGE: ${{ needs.build.outputs.image }}
@@ -86,13 +98,17 @@ jobs:
         run: |
           test -n "$TENCENT_SECRET_ID"
           test -n "$TENCENT_SECRET_KEY"
+          test -n "$TENCENT_REGISTRY"
+          test -n "$TENCENT_NAMESPACE"
           test -n "$SCF_REGION"
           test -n "$SCF_FUNCTION_NAME"
+          test -n "$SCF_IMAGE"
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - name: Install the Tencent client
         run: |
+          mkdir -p .tmp
           python -m venv .tmp/scf-venv
           .tmp/scf-venv/bin/pip install --disable-pip-version-check "tencentcloud-sdk-python-scf==3.1.100"
       - name: Deploy the function
