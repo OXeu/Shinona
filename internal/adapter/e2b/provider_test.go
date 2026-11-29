@@ -184,24 +184,22 @@ func TestProviderReconnectsProjectSandboxAfterRestart(t *testing.T) {
 		if connected.Load() > 0 {
 			token = "resumed-token"
 		}
-		if r.Header.Get("Authorization") != "" || r.URL.Query().Get("username") != "" {
-			t.Error("new workspaces must inherit the template user")
+		user, _, _ := r.BasicAuth()
+		if user != "root" {
+			t.Error("new workspaces must run as root")
 		}
 		if r.Header.Get("X-Access-Token") != token || r.Header.Get("E2b-Traffic-Access-Token") != "traffic-token" ||
 			r.Header.Get("X-API-Key") != "" ||
-			r.Header.Get("E2b-Sandbox-Id") != "test-box" || r.URL.Query().Get("path") != "/home/workbench/hello.txt" {
+			r.Header.Get("E2b-Sandbox-Id") != "test-box" || r.URL.Query().Get("path") != "/root/hello.txt" {
 			t.Error("unexpected envd data-plane request")
 		}
 		_, _ = io.WriteString(w, "hello")
 	})
 	mux.HandleFunc("POST /process.Process/Start", func(w http.ResponseWriter, r *http.Request) {
-		request := readStart(t, r)
-		if request.Process.Cmd != "sh" || request.Process.Cwd != "" || r.Header.Get("Authorization") != "" {
-			t.Error("directory discovery must use the template user and directory")
-		}
+		t.Error("the root workspace must not need directory discovery")
 		discovered.Add(1)
 		beginProcess(t, w)
-		processOutput(t, w, "stdout", "/home/workbench\n")
+		processOutput(t, w, "stdout", "/root\n")
 		finishProcess(t, w, 0)
 	})
 	mux.HandleFunc("DELETE /sandboxes/test-box", func(w http.ResponseWriter, _ *http.Request) {
@@ -274,7 +272,7 @@ func TestProviderReconnectsProjectSandboxAfterRestart(t *testing.T) {
 	if err := workspace.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if created.Load() != 1 || connected.Load() != 1 || discovered.Load() != 1 {
+	if created.Load() != 1 || connected.Load() != 1 || discovered.Load() != 0 {
 		t.Fatalf("created %d, reconnected %d, resolved directory %d", created.Load(), connected.Load(), discovered.Load())
 	}
 }
@@ -473,10 +471,10 @@ func TestProjectWorkspaceOverridesFollowCurrentSettings(t *testing.T) {
 		read(ws, want)
 	}
 	reconnect(spec, "analyst", "", "analyst:/home/analyst/file.txt")
-	reconnect(spec, "", "", ":/srv/template/file.txt")
-	reconnect(spec, "", "/temporary", ":/temporary/file.txt")
-	reconnect(spec, "", "", ":/srv/template/file.txt")
-	if count := discoveries.Load(); count != 2 {
+	reconnect(spec, "", "", "root:/root/file.txt")
+	reconnect(spec, "", "/temporary", "root:/temporary/file.txt")
+	reconnect(spec, "", "", "root:/root/file.txt")
+	if count := discoveries.Load(); count != 1 {
 		t.Fatalf("got %d working directory probes, want one per user", count)
 	}
 	legacySpec := sandbox.Spec{OwnerID: spec.OwnerID, Policy: sandbox.Shared}
@@ -487,8 +485,8 @@ func TestProjectWorkspaceOverridesFollowCurrentSettings(t *testing.T) {
 	reconnect(legacySpec, "", "", "root:/root/file.txt")
 	reconnect(legacySpec, "analyst", "/custom", "analyst:/custom/file.txt")
 	reconnect(legacySpec, "", "", "root:/root/file.txt")
-	if count := discoveries.Load(); count != 2 {
-		t.Fatalf("legacy root and explicit directories should need no discovery, got %d probes", count)
+	if count := discoveries.Load(); count != 1 {
+		t.Fatalf("root and explicit directories should need no discovery, got %d probes", count)
 	}
 	// Records written before execution settings were tracked may contain the
 	// old override as the effective location. Reconnect using the template.
@@ -500,10 +498,10 @@ func TestProjectWorkspaceOverridesFollowCurrentSettings(t *testing.T) {
 	if err := store.E2B.UpdateE2BCredentials(ctx, spec.OwnerID, spec.ProjectID, provider.endpoint, "fixture-box", encoded); err != nil {
 		t.Fatal(err)
 	}
-	reconnect(spec, "", "", ":/srv/template/file.txt")
-	reconnect(spec, "", "", ":/srv/template/file.txt")
-	if count := discoveries.Load(); count != 3 {
-		t.Fatalf("an older record should rediscover its template directory once, got %d total probes", count)
+	reconnect(spec, "", "", "root:/root/file.txt")
+	reconnect(spec, "", "", "root:/root/file.txt")
+	if count := discoveries.Load(); count != 1 {
+		t.Fatalf("an older record should use the root default without discovery, got %d total probes", count)
 	}
 	old.WorkspaceUser, old.WorkDirectory = "root", "/root"
 	encoded, err = json.Marshal(old)
@@ -513,9 +511,9 @@ func TestProjectWorkspaceOverridesFollowCurrentSettings(t *testing.T) {
 	if err := store.E2B.UpdateE2BCredentials(ctx, spec.OwnerID, spec.ProjectID, provider.endpoint, "fixture-box", encoded); err != nil {
 		t.Fatal(err)
 	}
-	reconnect(spec, "", "", ":/srv/template/file.txt")
-	if count := discoveries.Load(); count != 4 {
-		t.Fatalf("clearing an old root override should probe the template, got %d total probes", count)
+	reconnect(spec, "", "", "root:/root/file.txt")
+	if count := discoveries.Load(); count != 1 {
+		t.Fatalf("clearing an old root override should use the root default, got %d total probes", count)
 	}
 }
 

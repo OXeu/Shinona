@@ -307,7 +307,7 @@ func (p *Provider) reconnectProject(ctx context.Context, spec sandbox.Spec, proj
 	}
 	tokens := boxCredentials(box, project.tokens)
 	tokens.Timeout = p.config.Timeout
-	workspace, tokens, err := p.dataPlane(ctx, box, tokens, true)
+	workspace, tokens, err := p.dataPlane(ctx, box, tokens)
 	if err != nil {
 		return nil, err
 	}
@@ -362,7 +362,7 @@ func (p *Provider) createProject(ctx context.Context, spec sandbox.Spec, previou
 		tokens.WorkspaceUser, tokens.WorkDirectory = previous.tokens.WorkspaceUser, previous.tokens.WorkDirectory
 		tokens.Execution = previous.tokens.Execution
 	}
-	workspace, tokens, err := p.dataPlane(ctx, box, boxCredentials(box, tokens), snapshot != "")
+	workspace, tokens, err := p.dataPlane(ctx, box, boxCredentials(box, tokens))
 	if err != nil {
 		return p.reconcileCreatedProject(ctx, spec, box, err)
 	}
