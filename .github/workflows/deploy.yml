@@ -106,6 +106,8 @@ jobs:
       SCF_FUNCTION_NAME: ${{ vars.SCF_FUNCTION_NAME }}
       SCF_VPC_ID: ${{ vars.SCF_VPC_ID }}
       SCF_SUBNET_ID: ${{ vars.SCF_SUBNET_ID }}
+      SCF_COS_BUCKET: ${{ vars.SCF_COS_BUCKET }}
+      SCF_COS_REGION: ${{ vars.SCF_COS_REGION }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -126,6 +128,7 @@ jobs:
           test -n "$SCF_FUNCTION_NAME"
           test -n "$SCF_VPC_ID"
           test -n "$SCF_SUBNET_ID"
+          test -n "$SCF_COS_BUCKET"
           test -s .tmp/shinona.zip
           test -f .github/scf/deploy.py
       - uses: actions/setup-python@v6
@@ -134,7 +137,8 @@ jobs:
       - name: Install the Tencent client
         run: |
           python -m venv .tmp/scf-venv
-          .tmp/scf-venv/bin/pip install --disable-pip-version-check "tencentcloud-sdk-python-scf==3.1.100"
+          .tmp/scf-venv/bin/pip install --disable-pip-version-check \
+            "tencentcloud-sdk-python-scf==3.1.100" "cos-python-sdk-v5==1.9.38"
       - name: Deploy the function
         env:
           SCF_RUNTIME_ENV: ${{ secrets.SCF_RUNTIME_ENV }}

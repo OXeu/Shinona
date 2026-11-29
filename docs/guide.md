@@ -259,7 +259,9 @@ Shinona uses the [Apache License 2.0](../LICENSE). See [Contributing](../CONTRIB
 
 `.github/workflows/deploy.yml` builds a static binary and sends it to a Tencent function. It runs on a push to `main`, and only when `SCF_DEPLOY_ENABLED` is `true`. A pull request builds the archive, checks it, and uploads it without touching a function.
 
-The function does not need SQLite, so the deployment builds with `-tags nosqlite`. That tag drops the cgo driver, so `CGO_ENABLED=0` produces a static binary of about 43 MB and the archive of about 15 MB fits the 50 MB limit. A normal `go build` and `go test` keep SQLite.
+The function does not need SQLite, so the deployment builds with `-tags nosqlite`. That tag drops the cgo driver, so `CGO_ENABLED=0` produces a static binary of about 43 MB. A normal `go build` and `go test` keep SQLite.
+
+The archive is about 15 MB. `UpdateFunctionConfiguration` accepts at most 10 MiB in one request, and a base64 field grows by a third, so the archive cannot travel inside the request. The deploy step uploads it to a COS bucket and refers to it by name. The object key carries the archive digest, so a new archive never reuses an object that an older function version reads.
 
 The function keeps its data in MySQL. An instance owns one process, and a container file system does not outlive the instance, so a local file would lose every table on a cold start.
 
@@ -272,6 +274,8 @@ Set these repository variables:
 | `SCF_FUNCTION_NAME` | Existing function to update |
 | `SCF_VPC_ID` | VPC that reaches the MySQL instance |
 | `SCF_SUBNET_ID` | Subnet in that VPC |
+| `SCF_COS_BUCKET` | COS bucket that holds the archive, without the app ID |
+| `SCF_COS_REGION` | COS region; the function region is used when empty |
 
 Set these repository secrets:
 
