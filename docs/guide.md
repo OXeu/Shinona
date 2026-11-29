@@ -257,9 +257,11 @@ Shinona uses the [Apache License 2.0](../LICENSE). See [Contributing](../CONTRIB
 
 ## Deploy
 
-`.github/workflows/deploy.yml` builds a container image and publishes it to the Tencent registry, then points the function at that image. It runs on a push to `main`, and only when `SCF_DEPLOY_ENABLED` is `true`.
+`.github/workflows/deploy.yml` builds a container image, publishes it to the Tencent registry, and points the function at that image. It runs on a push to `main`, and only when `SCF_DEPLOY_ENABLED` is `true`. A pull request only builds the image and starts it against a MySQL service container, so a broken image fails before it reaches a function.
 
 The image route exists because the SQLite driver uses cgo. A static binary cannot link it, so the function receives an image instead of an archive with a `scf_bootstrap`.
+
+The function keeps its data in MySQL. An instance owns one process, and a container file system does not outlive the instance, so a local file would lose every table on a cold start.
 
 Set these repository variables:
 
@@ -270,6 +272,8 @@ Set these repository variables:
 | `SCF_DEPLOY_ENABLED` | `true` lets a push to `main` deploy |
 | `SCF_REGION` | Function region, such as `ap-guangzhou` |
 | `SCF_FUNCTION_NAME` | Existing function to update |
+| `SCF_VPC_ID` | VPC that reaches the MySQL instance |
+| `SCF_SUBNET_ID` | Subnet in that VPC |
 
 Set these repository secrets:
 
@@ -279,6 +283,8 @@ Set these repository secrets:
 | `TENCENT_SECRET_KEY` | Credential secret |
 | `SCF_RUNTIME_ENV` | Environment of the function, one `KEY=VALUE` per line |
 
-The function reads `SHINONA_ADDR`, `SHINONA_DATABASE`, and `SHINONA_WEB_ORIGIN` from `SCF_RUNTIME_ENV`. Keep `SHINONA_ADDR` on a loopback address: the server refuses anything else and expects the front end on the same host.
+`SCF_RUNTIME_ENV` must set `SHINONA_DATABASE` to a MySQL URL, such as `mysql://user:password@host:3306/shinona`, and `SHINONA_WEB_ORIGIN` to the browser origin. The deploy step refuses the change when either is missing, and when the database is not a MySQL URL.
 
-The database lives at `/data/shinona.db` inside the function. A function instance owns one process, so a new instance starts from an empty file.
+The MySQL account needs the right to create databases and tables, because the function creates its schema on the first start. The database has to be reachable from `SCF_VPC_ID`, so give the function the same VPC and subnet as the database or a peering path to it.
+
+The server refuses to listen on anything but a loopback address. The platform reaches only a port bound to the instance, so the image runs a forwarder: `socat` listens on `SHINONA_PORT` and passes traffic to `SHINONA_ADDR`. `SHINONA_PORT` defaults to `9000`, which is the port a web function expects. Keep `SHINONA_ADDR` on loopback.

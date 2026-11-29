@@ -22,6 +22,21 @@ jobs:
       TENCENT_REGISTRY: ${{ vars.TENCENT_REGISTRY }}
       TENCENT_NAMESPACE: ${{ vars.TENCENT_NAMESPACE }}
       SCF_DEPLOY_ENABLED: ${{ vars.SCF_DEPLOY_ENABLED }}
+      PROBE_DATABASE: mysql://root:root@127.0.0.1:3306/probe
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: probe
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping --host=127.0.0.1 --user=root --password=root"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+          --health-start-period=30s
     steps:
       - uses: actions/checkout@v6
       - name: Prepare workspace temporary directory
@@ -48,14 +63,15 @@ jobs:
             --tag "${{ steps.name.outputs.value }}:$GITHUB_SHA" \
             --tag "${{ steps.name.outputs.value }}:latest" \
             .
-      - name: Verify the image starts and reports ready
+      - name: Verify the image starts against MySQL and reports ready
         run: |
           docker run --detach --name shinona-probe --network host \
-            --env SHINONA_DATABASE=/data/probe.db \
+            --env SHINONA_DATABASE="$PROBE_DATABASE" \
+            --env SHINONA_PORT=9000 \
             "${{ steps.name.outputs.value }}:$GITHUB_SHA"
           status=failed
           for attempt in $(seq 1 40); do
-            if curl --silent --output /dev/null http://127.0.0.1:8780/api/v1/mode; then
+            if curl --silent --output /dev/null http://127.0.0.1:9000/api/v1/mode; then
               status=ready
               break
             fi
@@ -93,6 +109,8 @@ jobs:
       SCF_REGION: ${{ vars.SCF_REGION }}
       SCF_FUNCTION_NAME: ${{ vars.SCF_FUNCTION_NAME }}
       SCF_IMAGE: ${{ needs.build.outputs.image }}
+      SCF_VPC_ID: ${{ vars.SCF_VPC_ID }}
+      SCF_SUBNET_ID: ${{ vars.SCF_SUBNET_ID }}
     steps:
       - name: Check the deployment credentials
         run: |
@@ -103,6 +121,8 @@ jobs:
           test -n "$SCF_REGION"
           test -n "$SCF_FUNCTION_NAME"
           test -n "$SCF_IMAGE"
+          test -n "$SCF_VPC_ID"
+          test -n "$SCF_SUBNET_ID"
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'

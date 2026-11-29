@@ -81,11 +81,11 @@ func serve(ctx context.Context, logger *slog.Logger, environment environment) er
 
 	repository, err := openDatabase(ctx, environment)
 	if err != nil {
-		return fmt.Errorf("open SQLite database: %w", err)
+		return fmt.Errorf("open database: %w", err)
 	}
 	defer func() {
 		if err := repository.Close(); err != nil {
-			logger.Error("close SQLite database", "error", err)
+			logger.Error("close database", "error", err)
 		}
 	}()
 
