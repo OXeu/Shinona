@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Point the Tencent function at a published image and wait for it to settle."""
+"""Point the Tencent function at a published archive and wait for it to settle."""
 
+import base64
 import json
 import os
 import sys
@@ -13,13 +14,12 @@ from tencentcloud.scf.v20180416 import scf_client, models
 
 REGION = os.environ["SCF_REGION"]
 FUNCTION = os.environ["SCF_FUNCTION_NAME"]
-IMAGE = os.environ["SCF_IMAGE"]
+ARCHIVE = os.environ["SCF_ARCHIVE"]
 VPC_ID = os.environ["SCF_VPC_ID"]
 SUBNET_ID = os.environ["SCF_SUBNET_ID"]
 ENVIRONMENT_FILE = os.path.join(os.environ.get("TMPDIR", ".tmp"), "runtime.env")
 SETTLE_SECONDS = 300
 POLL_SECONDS = 10
-IMAGE_PORT = 9000
 
 # The function keeps its data in MySQL, so a runtime environment without a
 # MySQL URL would deploy a function that cannot open the store.
@@ -52,17 +52,14 @@ def runtime_environment():
     return settings
 
 
-def image_config():
-    config = models.ImageConfig()
-    config.ImageType = "personal"
-    config.ImageUri = IMAGE
-    config.ImagePort = IMAGE_PORT
-    return config
+def archive_bytes():
+    with open(ARCHIVE, "rb") as handle:
+        return base64.b64encode(handle.read()).decode("ascii")
 
 
 def update(scf, settings):
     code = models.Code()
-    code.ImageConfig = image_config()
+    code.ZipFile = archive_bytes()
     variables = []
     for key, value in settings.items():
         variable = models.Variable()
@@ -76,13 +73,13 @@ def update(scf, settings):
     vpc.SubnetId = SUBNET_ID
     request = models.UpdateFunctionConfigurationRequest()
     request.FunctionName = FUNCTION
-    request.Runtime = "CustomImage"
-    request.Handler = ""
+    request.Runtime = "CustomRuntime"
+    request.Handler = "scf_bootstrap"
     request.Code = code
     request.Environment = environment
     request.VpcConfig = vpc
     response = scf.UpdateFunctionConfiguration(request)
-    print(f"updated {FUNCTION} to {IMAGE} in {VPC_ID}/{SUBNET_ID}: {response.RequestId}")
+    print(f"updated {FUNCTION} from {ARCHIVE} in {VPC_ID}/{SUBNET_ID}: {response.RequestId}")
 
 
 def settle(scf):
@@ -103,10 +100,12 @@ def settle(scf):
 
 def main():
     settings = runtime_environment()
+    if not os.path.exists(ARCHIVE):
+        sys.exit(f"SCF_ARCHIVE does not exist: {ARCHIVE}")
     scf = client()
     update(scf, settings)
     settle(scf)
-    print(json.dumps({"function": FUNCTION, "image": IMAGE, "region": REGION, "vpc": VPC_ID}))
+    print(json.dumps({"function": FUNCTION, "archive": ARCHIVE, "region": REGION, "vpc": VPC_ID}))
 
 
 if __name__ == "__main__":

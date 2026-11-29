@@ -1,7 +1,8 @@
+//go:build !nosqlite
+
 package main
 
 import (
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -13,14 +14,6 @@ func TestEnvironmentEmptyVariableOverridesDotEnv(t *testing.T) {
 	t.Setenv(key, "")
 	if value, ok := values.lookup(key); value != "" || !ok {
 		t.Fatalf("explicit empty override = %q, %t", value, ok)
-	}
-}
-
-func unsetTestEnv(t *testing.T, key string) {
-	t.Helper()
-	t.Setenv(key, "")
-	if err := os.Unsetenv(key); err != nil {
-		t.Fatal(err)
 	}
 }
 

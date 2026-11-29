@@ -17,10 +17,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     outputs:
-      image: ${{ steps.image.outputs.value }}
+      archive: ${{ steps.archive.outputs.value }}
     env:
-      TENCENT_REGISTRY: ${{ vars.TENCENT_REGISTRY }}
-      TENCENT_NAMESPACE: ${{ vars.TENCENT_NAMESPACE }}
       SCF_DEPLOY_ENABLED: ${{ vars.SCF_DEPLOY_ENABLED }}
       PROBE_DATABASE: mysql://root:root@127.0.0.1:3306/probe
     services:
@@ -39,62 +37,62 @@ jobs:
           --health-start-period=30s
     steps:
       - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
       - name: Prepare workspace temporary directory
         run: |
           mkdir -p .tmp
           printf '%s=%s\n' TMPDIR "$PWD/.tmp" TMP "$PWD/.tmp" TEMP "$PWD/.tmp" >> "$GITHUB_ENV"
-      - name: Check the deployment settings
-        if: github.event_name != 'pull_request'
+      - name: Build the static binary
         run: |
-          test -n "$TENCENT_REGISTRY"
-          test -n "$TENCENT_NAMESPACE"
-      - name: Name the image
-        id: name
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
+            -tags nosqlite -trimpath -ldflags "-s -w" \
+            -o .tmp/scf/shinona ./cmd/shinona
+      - name: Check that the binary has no dynamic library
         run: |
-          image="${TENCENT_REGISTRY}/${TENCENT_NAMESPACE}/shinona"
-          if [ -z "$TENCENT_REGISTRY" ]; then
-            image="shinona"
+          if ldd .tmp/scf/shinona 2>/dev/null | grep -q "=>"; then
+            ldd .tmp/scf/shinona
+            echo "the binary still needs a shared library"
+            exit 1
           fi
-          echo "value=$image" >> "$GITHUB_OUTPUT"
-      - name: Build the image
+      - name: Check that the binary refuses a SQLite path
         run: |
-          docker build \
-            --file .github/scf/Dockerfile \
-            --tag "${{ steps.name.outputs.value }}:$GITHUB_SHA" \
-            --tag "${{ steps.name.outputs.value }}:latest" \
-            .
-      - name: Verify the image starts against MySQL and reports ready
+          if SHINONA_DATABASE=.tmp/probe.db SHINONA_ADDR=127.0.0.1:8780 .tmp/scf/shinona; then
+            echo "a build without the sqlite tag opened a SQLite file"
+            exit 1
+          fi
+      - name: Start the binary against MySQL
         run: |
-          docker run --detach --name shinona-probe --network host \
-            --env SHINONA_DATABASE="$PROBE_DATABASE" \
-            --env SHINONA_WEB_ORIGIN=http://127.0.0.1:9000 \
-            "${{ steps.name.outputs.value }}:$GITHUB_SHA"
+          SHINONA_DATABASE="$PROBE_DATABASE" SHINONA_ADDR=0.0.0.0:9000 \
+            .tmp/scf/shinona > .tmp/scf.log 2>&1 &
           status=failed
           for attempt in $(seq 1 40); do
             if curl --silent --output /dev/null http://127.0.0.1:9000/api/v1/mode; then
               status=ready
               break
             fi
-            docker logs shinona-probe || true
+            cat .tmp/scf.log || true
             sleep 1
           done
-          docker rm --force shinona-probe
+          cat .tmp/scf.log || true
           test "$status" = ready
-      - name: Push the image
-        if: github.event_name != 'pull_request'
-        env:
-          TENCENT_SECRET_ID: ${{ secrets.TENCENT_SECRET_ID }}
-          TENCENT_SECRET_KEY: ${{ secrets.TENCENT_SECRET_KEY }}
+      - name: Package the archive
+        id: archive
         run: |
-          test -n "$TENCENT_SECRET_ID"
-          test -n "$TENCENT_SECRET_KEY"
-          printf '%s' "$TENCENT_SECRET_KEY" | docker login \
-            --username "$TENCENT_SECRET_ID" --password-stdin "$TENCENT_REGISTRY"
-          docker push "${{ steps.name.outputs.value }}:$GITHUB_SHA"
-          docker push "${{ steps.name.outputs.value }}:latest"
-      - name: Record the image
-        id: image
-        run: echo "value=${{ steps.name.outputs.value }}:$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          cp .github/scf/scf_bootstrap .tmp/scf/scf_bootstrap
+          chmod +x .tmp/scf/scf_bootstrap
+          cd .tmp/scf
+          zip -q -9 ../shinona.zip scf_bootstrap shinona
+          cd ../..
+          size=$(stat --format=%s .tmp/shinona.zip)
+          echo "archive bytes: $size"
+          test "$size" -lt 50000000
+          echo "value=$PWD/.tmp/shinona.zip" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: shinona-scf
+          path: .tmp/shinona.zip
 
   deploy:
     needs: build
@@ -104,36 +102,43 @@ jobs:
     env:
       TENCENT_SECRET_ID: ${{ secrets.TENCENT_SECRET_ID }}
       TENCENT_SECRET_KEY: ${{ secrets.TENCENT_SECRET_KEY }}
-      TENCENT_REGISTRY: ${{ vars.TENCENT_REGISTRY }}
-      TENCENT_NAMESPACE: ${{ vars.TENCENT_NAMESPACE }}
       SCF_REGION: ${{ vars.SCF_REGION }}
       SCF_FUNCTION_NAME: ${{ vars.SCF_FUNCTION_NAME }}
-      SCF_IMAGE: ${{ needs.build.outputs.image }}
+      SCF_ARCHIVE: ${{ needs.build.outputs.archive }}
       SCF_VPC_ID: ${{ vars.SCF_VPC_ID }}
       SCF_SUBNET_ID: ${{ vars.SCF_SUBNET_ID }}
     steps:
+      - name: Prepare workspace temporary directory
+        run: |
+          mkdir -p .tmp
+          printf '%s=%s\n' TMPDIR "$PWD/.tmp" TMP "$PWD/.tmp" TEMP "$PWD/.tmp" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v5
+        with:
+          name: shinona-scf
+          path: .tmp
       - name: Check the deployment credentials
         run: |
           test -n "$TENCENT_SECRET_ID"
           test -n "$TENCENT_SECRET_KEY"
-          test -n "$TENCENT_REGISTRY"
-          test -n "$TENCENT_NAMESPACE"
           test -n "$SCF_REGION"
           test -n "$SCF_FUNCTION_NAME"
-          test -n "$SCF_IMAGE"
           test -n "$SCF_VPC_ID"
           test -n "$SCF_SUBNET_ID"
+          test -s .tmp/shinona.zip
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: .github/scf
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - name: Install the Tencent client
         run: |
-          mkdir -p .tmp
           python -m venv .tmp/scf-venv
           .tmp/scf-venv/bin/pip install --disable-pip-version-check "tencentcloud-sdk-python-scf==3.1.100"
       - name: Deploy the function
         env:
           SCF_RUNTIME_ENV: ${{ secrets.SCF_RUNTIME_ENV }}
+          SCF_ARCHIVE: ${{ github.workspace }}/.tmp/shinona.zip
         run: |
           test -n "$SCF_RUNTIME_ENV"
           umask 077

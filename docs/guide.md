@@ -257,9 +257,9 @@ Shinona uses the [Apache License 2.0](../LICENSE). See [Contributing](../CONTRIB
 
 ## Deploy
 
-`.github/workflows/deploy.yml` builds a container image, publishes it to the Tencent registry, and points the function at that image. It runs on a push to `main`, and only when `SCF_DEPLOY_ENABLED` is `true`. A pull request only builds the image and starts it against a MySQL service container, so a broken image fails before it reaches a function.
+`.github/workflows/deploy.yml` builds a static binary and sends it to a Tencent function. It runs on a push to `main`, and only when `SCF_DEPLOY_ENABLED` is `true`. A pull request builds the archive, checks it, and uploads it without touching a function.
 
-The image route exists because the SQLite driver uses cgo. A static binary cannot link it, so the function receives an image instead of an archive with a `scf_bootstrap`.
+The function does not need SQLite, so the deployment builds with `-tags nosqlite`. That tag drops the cgo driver, so `CGO_ENABLED=0` produces a static binary of about 43 MB and the archive of about 15 MB fits the 50 MB limit. A normal `go build` and `go test` keep SQLite.
 
 The function keeps its data in MySQL. An instance owns one process, and a container file system does not outlive the instance, so a local file would lose every table on a cold start.
 
@@ -267,8 +267,6 @@ Set these repository variables:
 
 | Variable | Meaning |
 | --- | --- |
-| `TENCENT_REGISTRY` | Registry host, such as `ccr.ccs.tencentyun.com` |
-| `TENCENT_NAMESPACE` | Registry namespace that holds the image |
 | `SCF_DEPLOY_ENABLED` | `true` lets a push to `main` deploy |
 | `SCF_REGION` | Function region, such as `ap-guangzhou` |
 | `SCF_FUNCTION_NAME` | Existing function to update |
@@ -279,12 +277,12 @@ Set these repository secrets:
 
 | Secret | Meaning |
 | --- | --- |
-| `TENCENT_SECRET_ID` | Credential for the registry and the function API |
+| `TENCENT_SECRET_ID` | Credential for the function API |
 | `TENCENT_SECRET_KEY` | Credential secret |
 | `SCF_RUNTIME_ENV` | Environment of the function, one `KEY=VALUE` per line |
 
-`SCF_RUNTIME_ENV` must set `SHINONA_DATABASE` to a MySQL URL, such as `mysql://user:password@host:3306/shinona`, and `SHINONA_WEB_ORIGIN` to the browser origin. The deploy step refuses the change when either is missing, and when the database is not a MySQL URL.
+`SCF_RUNTIME_ENV` must set `SHINONA_DATABASE` to a MySQL URL, such as `mysql://user:password@host:3306/shinona`, and `SHINONA_WEB_ORIGIN` to the origin that reaches the function. The deploy step refuses the change when either is missing, and when the database is not a MySQL URL.
 
-The MySQL account needs the right to create databases and tables, because the function creates its schema on the first start. The database has to be reachable from `SCF_VPC_ID`, so give the function the same VPC and subnet as the database or a peering path to it.
+The MySQL account needs the right to create tables, because the function creates its schema on the first start. The database has to be reachable from `SCF_VPC_ID`.
 
-The image listens on `0.0.0.0:9000`, the port a web function expects. `SHINONA_WEB_ORIGIN` must name the origin that reaches the function, because the server rejects a request whose host differs from it; that check blocks DNS rebinding and is not a loopback restriction.
+The function listens on `0.0.0.0:9000`. The server rejects a request whose host differs from `SHINONA_WEB_ORIGIN`, which blocks DNS rebinding.

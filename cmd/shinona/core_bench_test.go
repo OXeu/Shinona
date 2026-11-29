@@ -55,7 +55,7 @@ func BenchmarkCoreAPI(b *testing.B) {
 	b.Run("SessionsList", benchmarkSessionsList)
 	b.Run("SessionsListFiltered", benchmarkSessionsListFiltered)
 	b.Run("SessionListPoll", benchmarkSessionListPoll)
-	b.Run("WorkerScheduling", benchmarkWorkerScheduling)
+	registerWorkerSchedulingBenchmark(b)
 	b.Run("Transcript", benchmarkTranscript)
 	b.Run("TranscriptServer", benchmarkTranscriptServer)
 	b.Run("TranscriptCold", func(b *testing.B) { benchmarkTranscriptCold(b, false) })
@@ -225,11 +225,6 @@ func (a *benchmarkAPI) post(b testing.TB, path string, body []byte, status int) 
 		b.Fatal(err)
 	}
 	return response
-}
-
-func (a *benchmarkAPI) request(ctx context.Context, client *http.Client, method, path string, body []byte, status int) ([]byte, http.Header, error) {
-	response, err := a.measuredRequest(ctx, client, method, path, body, status, nil)
-	return response.body, response.header, err
 }
 
 type benchmarkResponse struct {
