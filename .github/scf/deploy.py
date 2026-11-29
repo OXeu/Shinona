@@ -31,6 +31,8 @@ UPLOAD_PART_MIB = 4
 UPLOAD_THREADS = 4
 UPLOAD_TIMEOUT_SECONDS = 120
 UPLOAD_ATTEMPTS = 4
+UPLOAD_RETRIES_PER_PART = 6
+ACCELERATE_DOMAIN = "cos.accelerate.myqcloud.com"
 
 # The function keeps its data in MySQL, so a runtime environment without a
 # MySQL URL would deploy a function that cannot open the store.
@@ -49,7 +51,8 @@ def client():
 
 
 def cos_client():
-    config = CosConfig(
+    accelerate = os.environ.get("SCF_COS_ACCELERATE", "true").lower() != "false"
+    settings = dict(
         Region=BUCKET_REGION,
         SecretId=os.environ["TENCENT_SECRET_ID"],
         SecretKey=os.environ["TENCENT_SECRET_KEY"],
@@ -57,7 +60,13 @@ def cos_client():
         Timeout=UPLOAD_TIMEOUT_SECONDS,
         KeepAlive=True,
     )
-    return CosS3Client(config)
+    if accelerate:
+        # The runner reaches the bucket across a long path, and the global
+        # acceleration endpoint moves the last hop inside the provider network.
+        settings["Domain"] = ACCELERATE_DOMAIN
+        settings["EnableOldDomain"] = False
+    config = CosConfig(**settings)
+    return CosS3Client(config, retry=UPLOAD_RETRIES_PER_PART)
 
 
 def runtime_environment():
