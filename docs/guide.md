@@ -149,7 +149,7 @@ Each account can configure up to 16 MCP servers. Server URLs must omit embedded 
 
 ### E2B Cloud and self-hosted E2B
 
-Configure the E2B API key in **Settings → Sandbox**. The E2B template defaults to `base`. New workspaces use the template's default user and directory. Set **Workspace user** or **Workspace directory** to override them. These settings also accept startup values from `SHINONA_E2B_WORKSPACE_USER` and `SHINONA_E2B_WORK_DIRECTORY`. Changes take effect on the next connection. Clearing an override restores the default without recreating the sandbox. Older sandboxes opened as `root` in `/root` retain that default for compatibility.
+Configure the E2B API key in **Settings → Sandbox**. The E2B template defaults to `base`. New workspaces run as `root` in `/root`. Set **Workspace user** or **Workspace directory** to override them. These settings also accept startup values from `SHINONA_E2B_WORKSPACE_USER` and `SHINONA_E2B_WORK_DIRECTORY`. Changes take effect on the next connection. Clearing an override restores the `root` default without recreating the sandbox.
 
 Outbound access follows the E2B project or self-hosted network configuration. Shinona requests private ingress to obtain a traffic access token on self-hosted runtimes that issue credentials for private sandbox URLs. [E2B network controls](https://e2b.dev/resources/run-ai-generated-code-safely)
 
@@ -174,7 +174,7 @@ Use a Linux SSH host with `sh`, `base64`, and a user that can run the Docker CLI
 
 User-configured SSH hosts use public network addresses by default. An operator can allow exact private addresses through `SHINONA_TRUSTED_SSH_ADDRESSES`. An operator can also supply an optional shared SSH provider with the startup values in [.env.example](../.env.example).
 
-The SSH provider keeps one container per account and project across runs and SSH connections. It creates new containers with UID and GID 65534, an owned home and workspace, all Linux capabilities dropped, and no-new-privileges enabled. The default limits are 2 CPUs, 4 GiB of memory with no additional swap, and 512 processes. Operators can override these settings for shared and personal SSH providers using the `SHINONA_SSH_CONTAINER_*` startup variables.
+The SSH provider keeps one container per account and project across runs and SSH connections. It creates new containers as UID and GID 0 (root) with an owned home and workspace, all Linux capabilities dropped, and no-new-privileges enabled. The default limits are 2 CPUs, 4 GiB of memory with no additional swap, and 512 processes. Operators can override these settings for shared and personal SSH providers using the `SHINONA_SSH_CONTAINER_*` startup variables.
 
 The default Docker image is `buildpack-deps:bookworm-scm` and the default working directory is `/workspace`. Custom images need `sh`, `sleep`, `setsid`, and standard file utilities. Preloaded workspace files need permissions that let the configured user read or modify them. Include a user entry for the configured UID if tools need to resolve its name. Terminals use Bash when installed and fall back to `sh`. SSH must allow two session channels on a terminal connection so its watchdog can stop jobs in the terminal's process session when the connection closes. The repository panel requires Git.
 

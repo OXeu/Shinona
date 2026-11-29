@@ -234,17 +234,18 @@ func e2bSandboxDefaults(values settings.Values) (run.ProjectSandboxConfig, error
 func sshContainerConfig(e environment) (sshsandbox.ContainerConfig, error) {
 	config := sshsandbox.DefaultContainerConfig()
 	for _, option := range []struct {
-		key   string
-		value *int
-		limit int
+		key     string
+		value   *int
+		minimum int
+		limit   int
 	}{
-		{"SHINONA_SSH_CONTAINER_UID", &config.UID, 1<<31 - 1},
-		{"SHINONA_SSH_CONTAINER_GID", &config.GID, 1<<31 - 1},
-		{"SHINONA_SSH_CONTAINER_CPUS", &config.CPUs, 1024},
-		{"SHINONA_SSH_CONTAINER_MEMORY_MIB", &config.MemoryMiB, 1 << 20},
-		{"SHINONA_SSH_CONTAINER_PIDS", &config.Pids, 1 << 20},
+		{"SHINONA_SSH_CONTAINER_UID", &config.UID, 0, 1<<31 - 1},
+		{"SHINONA_SSH_CONTAINER_GID", &config.GID, 0, 1<<31 - 1},
+		{"SHINONA_SSH_CONTAINER_CPUS", &config.CPUs, 1, 1024},
+		{"SHINONA_SSH_CONTAINER_MEMORY_MIB", &config.MemoryMiB, 1, 1 << 20},
+		{"SHINONA_SSH_CONTAINER_PIDS", &config.Pids, 1, 1 << 20},
 	} {
-		value, err := e.boundedInt(option.key, *option.value, 1, option.limit)
+		value, err := e.boundedInt(option.key, *option.value, option.minimum, option.limit)
 		if err != nil {
 			return config, err
 		}

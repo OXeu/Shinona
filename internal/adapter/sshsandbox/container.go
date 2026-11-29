@@ -30,14 +30,14 @@ type ContainerConfig struct {
 
 func DefaultContainerConfig() ContainerConfig {
 	return ContainerConfig{
-		UID: 65534, GID: 65534, WorkDirectory: "/workspace",
+		UID: 0, GID: 0, WorkDirectory: "/workspace",
 		CPUs: 2, MemoryMiB: 4096, Pids: 512,
 	}
 }
 
 func (c ContainerConfig) Validate() error {
-	if c.UID <= 0 || c.GID <= 0 || c.CPUs <= 0 || c.MemoryMiB < 6 || c.Pids <= 0 {
-		return errors.New("SSH container IDs, CPU and process limits must be positive, and memory must be at least 6 MiB")
+	if c.UID < 0 || c.GID < 0 || c.CPUs <= 0 || c.MemoryMiB < 6 || c.Pids <= 0 {
+		return errors.New("SSH container IDs must not be negative, CPU and process limits must be positive, and memory must be at least 6 MiB")
 	}
 	dir := c.WorkDirectory
 	if !path.IsAbs(dir) || path.Clean(dir) != dir || dir == "/" ||

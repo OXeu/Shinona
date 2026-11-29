@@ -25,9 +25,8 @@ type envdRoute struct {
 // workspaceExecution caches an envd working directory for its resolved user.
 // An explicit directory override does not replace the probed directory.
 type workspaceExecution struct {
-	LegacyRoot bool   `json:",omitempty"`
-	User       string `json:",omitempty"`
-	Directory  string `json:",omitempty"`
+	User      string `json:",omitempty"`
+	Directory string `json:",omitempty"`
 }
 
 type sandboxTransport struct {
@@ -82,7 +81,7 @@ func (t sandboxTransport) RoundTrip(request *http.Request) (*http.Response, erro
 	return t.data.RoundTrip(forward)
 }
 
-func (p *Provider) dataPlane(ctx context.Context, box *sdk.Sandbox, tokens credentials, existing bool) (*projectWorkspace, credentials, error) {
+func (p *Provider) dataPlane(ctx context.Context, box *sdk.Sandbox, tokens credentials) (*projectWorkspace, credentials, error) {
 	if tokens.EnvdToken == "" && tokens.TrafficToken == "" {
 		return nil, tokens, errors.New("E2B returned neither an envd access token nor a private traffic token")
 	}
@@ -107,23 +106,19 @@ func (p *Provider) dataPlane(ctx context.Context, box *sdk.Sandbox, tokens crede
 	execution := workspaceExecution{}
 	if tokens.Execution != nil {
 		execution = *tokens.Execution
-	} else if existing {
-		// Keep the root workspace used by the original E2B adapter. Other
-		// older records contain effective values with no override provenance.
-		execution.LegacyRoot = tokens.WorkspaceUser == "" && tokens.WorkDirectory == ""
 	}
 	user := p.config.WorkspaceUser
-	if user == "" && execution.LegacyRoot {
+	if user == "" {
 		user = "root"
 	}
 	var directory string
 	switch {
 	case p.config.WorkDirectory != "":
 		directory = path.Clean(p.config.WorkDirectory)
-	case execution.LegacyRoot && user == "root":
-		directory = "/root"
 	case execution.User == user:
 		directory = execution.Directory
+	case user == "root":
+		directory = "/root"
 	}
 	ws := &workspace{box: box, user: user, directory: directory,
 		processCleanupTimeout: p.config.CleanupTimeout,
