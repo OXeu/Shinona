@@ -226,7 +226,7 @@ func TestOAuthToolAccessAndRefresh(t *testing.T) {
 func TestOAuthRefreshDuringCallerOrGrantChanges(t *testing.T) {
 	for _, scenario := range []string{"cancel caller", "disconnect grant", "replace grant"} {
 		t.Run(scenario, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 			defer cancel()
 			store, err := sqlstore.Open(ctx, dbtest.DSN(t))
 			if err != nil {

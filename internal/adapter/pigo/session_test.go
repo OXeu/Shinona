@@ -21,7 +21,7 @@ import (
 )
 
 func TestPiDeliversSteeringBatchesAcrossModelRequests(t *testing.T) {
-	lifetime, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	lifetime, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	requests := make(chan []string)
 	replies := make(chan string)

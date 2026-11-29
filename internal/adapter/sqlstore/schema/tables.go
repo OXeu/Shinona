@@ -115,7 +115,7 @@ var Tables = []Table{
 		Columns: []Column{
 			{Name: "owner_id", Kind: KindText, Size: 191, NotNull: true},
 			{Name: "server", Kind: KindText, Size: 191, NotNull: true},
-			{Name: "grant", Kind: KindBlob, NotNull: true},
+			{Name: "grant_value", Kind: KindBlob, NotNull: true},
 		},
 		PrimaryKey:  []string{"owner_id", "server"},
 		ForeignKeys: []ForeignKey{{Columns: []string{"owner_id"}, Table: "users", RefColumns: []string{"id"}, OnDelete: "CASCADE"}},

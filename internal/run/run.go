@@ -159,7 +159,11 @@ func (v TurnVersion) NeedsSync(known map[string]TurnVersion) bool {
 }
 
 func SameInstant(left, right time.Time) bool {
-	return left.Truncate(InstantPrecision).Equal(right.Truncate(InstantPrecision))
+	difference := left.Sub(right)
+	if difference < 0 {
+		difference = -difference
+	}
+	return difference <= InstantPrecision
 }
 
 const InstantPrecision = time.Microsecond

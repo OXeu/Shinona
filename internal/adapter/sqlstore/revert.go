@@ -15,7 +15,7 @@ func (r *ConversationStore) RevertTurn(ctx context.Context, ownerID, sessionID, 
 	var result run.RevertedTurn
 	var attachments []runAttachmentRow
 	err := r.transaction(ctx, func(tx *gorm.DB) error {
-		head, err := readTranscriptHead(ctx, tx, ownerID, sessionID)
+		head, err := readLockedTranscriptHead(tx, ownerID, sessionID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return run.ErrSession
 		}

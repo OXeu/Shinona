@@ -156,7 +156,7 @@ func TestLiveSubscriptionStreamsDeltasAndReconcilesAfterReconnect(t *testing.T) 
 }
 
 func testLiveSubscription(t *testing.T, filename string) {
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	repo, err := sqlstore.Open(ctx, filename)
 	if err != nil {

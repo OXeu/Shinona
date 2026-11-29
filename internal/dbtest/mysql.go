@@ -19,6 +19,8 @@ const MySQLDSNVariable = "SHINONA_TEST_MYSQL_DSN"
 
 const mysqlConnectTimeout = 10 * time.Second
 
+const createTimeout = 120 * time.Second
+
 func init() {
 	if server := os.Getenv(MySQLDSNVariable); server != "" {
 		Register(EngineMySQL, &mysqlProvider{server: server, shared: map[string]sharedDatabase{}, tests: map[testing.TB]map[string]string{}})
@@ -87,7 +89,7 @@ func (p *mysqlProvider) createDatabase(t testing.TB, schema string, replace bool
 	if err != nil {
 		return sharedDatabase{}, err
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), mysqlConnectTimeout)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), createTimeout)
 	defer cancel()
 	defer func() { _ = pool.Close() }()
 	if _, err := pool.ExecContext(ctx,
@@ -127,7 +129,7 @@ func (p *mysqlProvider) createDatabase(t testing.TB, schema string, replace bool
 }
 
 func (p *mysqlProvider) clearTables(t testing.TB, database sharedDatabase) error {
-	ctx, cancel := context.WithTimeout(t.Context(), mysqlConnectTimeout)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), createTimeout)
 	defer cancel()
 	pool, err := sql.Open("mysql", database.driver)
 	if err != nil {
@@ -207,7 +209,7 @@ func (p *mysqlProvider) driverDSN(schema string) (string, error) {
 }
 
 func deterministicSchemaName(name string) string {
-	return "shinona_test_" + sanitizeSchemaPart(name)
+	return "shinona_test_" + processName + "_" + sanitizeSchemaPart(name)
 }
 
 func mysqlSchemaName(name string) string {

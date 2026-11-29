@@ -37,7 +37,7 @@ func (r *SettingsStore) SettingOverrides(ctx context.Context) (settings.Override
 			SELECT setting_key, value FROM instance_setting_values
 			UNION ALL
 			SELECT setting_key, value FROM instance_setting_secrets
-		) ON TRUE
+		) AS merged_settings ON 1 = 1
 		WHERE id = 1
 	`).Scan(&rows).Error
 	if err != nil {

@@ -191,9 +191,9 @@ func (r *AccountStore) ListAccounts(ctx context.Context, search string, offset, 
 	err := r.read.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		query := tx.Model(&userRow{})
 		if search != "" {
-			escaped := strings.NewReplacer("\\", "\\\\", "%", "\\%", "_", "\\_").Replace(search)
+			escaped := strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(search)
 			pattern := "%" + escaped + "%"
-			query = query.Where(`email LIKE ? ESCAPE '\' OR name LIKE ? ESCAPE '\' OR id = ?`, pattern, pattern, search)
+			query = query.Where("email LIKE ? ESCAPE '!' OR name LIKE ? ESCAPE '!' OR id = ?", pattern, pattern, search)
 		}
 		if err := query.Count(&page.Total).Error; err != nil {
 			return err

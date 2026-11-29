@@ -81,7 +81,7 @@ func (p *postgresProvider) createDatabase(t testing.TB, database string, replace
 		return sharedPostgres{}, err
 	}
 	defer func() { _ = pool.Close() }()
-	ctx, cancel := context.WithTimeout(t.Context(), mysqlConnectTimeout)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), createTimeout)
 	defer cancel()
 	if _, err := pool.ExecContext(ctx, "CREATE DATABASE "+database); err != nil {
 		if !replace {
@@ -114,7 +114,7 @@ func (p *postgresProvider) createDatabase(t testing.TB, database string, replace
 }
 
 func (p *postgresProvider) clearTables(t testing.TB, database sharedPostgres) error {
-	ctx, cancel := context.WithTimeout(t.Context(), mysqlConnectTimeout)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), createTimeout)
 	defer cancel()
 	pool, err := sql.Open("pgx", database.driver)
 	if err != nil {

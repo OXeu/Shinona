@@ -29,7 +29,7 @@ func foreignKeyViolation(db *gorm.DB, err error) bool {
 	switch engineOf(db) {
 	case engineMySQL:
 		var mysqlErr *mysqldriver.MySQLError
-		return errors.As(err, &mysqlErr) && mysqlErr.Number == errMySQLNoReferencedRow
+		return errors.As(err, &mysqlErr) && (mysqlErr.Number == errMySQLNoReferencedRow || mysqlErr.Number == errMySQLRowIsReferenced)
 	case enginePostgres:
 		var postgresErr *pgconn.PgError
 		return errors.As(err, &postgresErr) && postgresErr.Code == errPostgresForeignKey
@@ -40,6 +40,8 @@ func foreignKeyViolation(db *gorm.DB, err error) bool {
 }
 
 const errMySQLNoReferencedRow = 1452
+
+const errMySQLRowIsReferenced = 1451
 
 const errPostgresForeignKey = "23503"
 

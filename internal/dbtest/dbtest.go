@@ -10,6 +10,15 @@ import (
 
 const EngineVariable = "SHINONA_TEST_DATABASE"
 
+var processName = func() string {
+	name := filepath.Base(os.Args[0])
+	name = strings.TrimSuffix(name, ".test")
+	if name == "" || name == filepath.Base(os.Args[0]) {
+		return "run"
+	}
+	return sanitizeSchemaPart(name)
+}()
+
 const migrationTable = "schema_migrations"
 
 const seedTable = "instance_settings_revision"

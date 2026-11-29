@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"reflect"
 	"strings"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
+	gormschema "gorm.io/gorm/schema"
 )
 
 const mysqlScheme = "mysql://"
@@ -78,6 +80,9 @@ func openMySQL(ctx context.Context, dsn string, storeConfig Config) (*Database, 
 	if err != nil {
 		return nil, errors.Join(err, pool.Close())
 	}
+	if err := registerMySQLTimeTruncation(db); err != nil {
+		return nil, errors.Join(err, closeDB(db))
+	}
 	if err := migrateMySQL(db.WithContext(ctx)); err != nil {
 		return nil, errors.Join(err, closeDB(db))
 	}
@@ -93,4 +98,83 @@ const mysqlMigrationTable = `CREATE TABLE IF NOT EXISTS schema_migrations (
 
 func migrateMySQL(db *gorm.DB) error {
 	return migrateVersioned(db, mysqlMigrations, mysqlMigrationTable)
+}
+
+func registerMySQLTimeTruncation(db *gorm.DB) error {
+	if err := db.Callback().Create().Before("gorm:create").Register("sqlstore:mysql-time", truncateMySQLTimes); err != nil {
+		return err
+	}
+	return db.Callback().Update().Before("gorm:update").Register("sqlstore:mysql-time", truncateMySQLTimes)
+}
+
+func truncateMySQLTimes(db *gorm.DB) {
+	statement := db.Statement
+	if statement == nil || engineOf(db) != engineMySQL {
+		return
+	}
+	if values, ok := statement.Dest.(map[string]any); ok {
+		for key, value := range values {
+			switch moment := value.(type) {
+			case time.Time:
+				if !moment.IsZero() {
+					values[key] = moment.Truncate(time.Microsecond)
+				}
+			case *time.Time:
+				if moment != nil {
+					values[key] = moment.Truncate(time.Microsecond)
+				}
+			}
+		}
+	}
+	if statement.Schema == nil {
+		return
+	}
+	value := statement.ReflectValue
+	for value.Kind() == reflect.Pointer || value.Kind() == reflect.Slice || value.Kind() == reflect.Array {
+		if value.Kind() == reflect.Pointer && value.IsNil() {
+			return
+		}
+		if value.Kind() != reflect.Struct {
+			for index := 0; index < value.Len(); index++ {
+				truncateStructTimes(statement, value.Index(index))
+			}
+			return
+		}
+		value = value.Elem()
+	}
+	if value.Kind() != reflect.Struct {
+		return
+	}
+	truncateStructTimes(statement, value)
+}
+
+func truncateStructTimes(statement *gorm.Statement, value reflect.Value) {
+	if value.Kind() == reflect.Pointer {
+		if value.IsNil() {
+			return
+		}
+		value = value.Elem()
+	}
+	if value.Kind() != reflect.Struct {
+		return
+	}
+	for _, field := range statement.Schema.Fields {
+		if field.DataType != gormschema.Time || !field.Readable {
+			continue
+		}
+		fieldValue, ok := field.ValueOf(statement.Context, value)
+		if !ok {
+			continue
+		}
+		switch moment := fieldValue.(type) {
+		case time.Time:
+			if !moment.IsZero() {
+				statement.SetColumn(field.DBName, moment.Truncate(time.Microsecond))
+			}
+		case *time.Time:
+			if moment != nil {
+				statement.SetColumn(field.DBName, moment.Truncate(time.Microsecond))
+			}
+		}
+	}
 }

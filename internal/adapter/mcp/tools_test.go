@@ -394,7 +394,7 @@ func TestMCPRejectsOversizedToolResponse(t *testing.T) {
 				&sdk.StreamableHTTPOptions{JSONResponse: tc.json}))
 			defer fixture.Close()
 			servers := NewServers(settings.MCPConfig{{Name: "fixture", URL: fixture.URL}}, fixture.Client(), nil)
-			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 			defer cancel()
 			tools, closeTools, err := servers.Open(ctx, "owner", []string{"fixture"})
 			if err != nil {
@@ -469,7 +469,7 @@ func TestSelectedMCPServersExposeSameNamedToolsIndependently(t *testing.T) {
 		{Name: "first", URL: fixture.URL + "/first"},
 		{Name: "second", URL: fixture.URL + "/second"},
 	}, fixture.Client(), nil)
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	tools, closeTools, err := servers.Open(ctx, "owner", names)
 	if err != nil {

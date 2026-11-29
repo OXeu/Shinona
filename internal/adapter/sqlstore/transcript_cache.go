@@ -207,3 +207,18 @@ func transcriptTurnSize(turn run.Run) int {
 	}
 	return size
 }
+
+func readLockedTranscriptHead(db *gorm.DB, owner, id string) (transcriptHeadRow, error) {
+	query := transcriptHeadQuery
+	if engineOf(db) != engineSQLite {
+		query += " FOR UPDATE"
+	}
+	current := transcriptHeadRow{Session: sessionRow{ID: id, OwnerID: owner}}
+	session := &current.Session
+	err := db.Raw(query, owner, id).Row().Scan(
+		&session.ProjectID, &session.Title, &session.TurnCount,
+		&session.CreatedAt, &session.UpdatedAt, &session.Pinned, &session.CustomTitle,
+		&session.ReadThrough, &session.HasActive, &current.HeadID,
+	)
+	return current, err
+}

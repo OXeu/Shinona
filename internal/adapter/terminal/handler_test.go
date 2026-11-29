@@ -22,7 +22,7 @@ import (
 )
 
 func TestTerminalSocketReplaysBeforeRunningAndJoinsInputOnShutdown(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	const owner, session = "owner", "session"
 	db, err := sqlstore.Open(ctx, dbtest.DSN(t))

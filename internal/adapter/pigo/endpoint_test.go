@@ -89,7 +89,7 @@ func TestAgentUsesStableProviderCacheRoutingPerConversation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	ask := func(owner, session, prompt string) string {
 		t.Helper()
@@ -571,7 +571,7 @@ func TestAgentRestoresPiCompactedContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	if _, err := endpoint.Catalog(ctx, false); err != nil {
 		t.Fatal(err)

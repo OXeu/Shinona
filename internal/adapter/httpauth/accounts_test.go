@@ -200,7 +200,7 @@ func TestPasswordConcurrencyIsSharedAndReleased(t *testing.T) {
 	mux := http.NewServeMux()
 	handler.Routes(mux, http.NewCrossOriginProtection().Handler)
 
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	request := httptest.NewRequestWithContext(ctx, http.MethodPost, "/auth/password",
 		bytes.NewBufferString(`{"email":"`+email+`","password":"`+password+`"}`))

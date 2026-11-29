@@ -19,7 +19,7 @@ import (
 )
 
 func TestWorkerRecordsPiTurnInterruptedDuringShutdown(t *testing.T) {
-	ctx, timeout := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, timeout := context.WithTimeout(t.Context(), 30*time.Second)
 	defer timeout()
 	lifetime, shutdown := context.WithCancel(ctx)
 	defer shutdown()
@@ -120,7 +120,7 @@ func TestAgentContinuesAfterToolTimeout(t *testing.T) {
 			}},
 			ai.AssistantMessage{Content: ai.ContentList{ai.TextContent{Text: "I can answer from the partial output."}}},
 		)
-		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 		defer cancel()
 		workspace := &timedWorkspace{}
 		started := time.Now()

@@ -317,7 +317,7 @@ func (r *ConversationStore) enqueue(ctx context.Context, item run.Run, firstTitl
 	}
 	err := r.transaction(ctx, func(tx *gorm.DB) error {
 		var session sessionRow
-		err := sessionScope(tx, item.OwnerID).First(&session, "id = ?", item.SessionID).Error
+		err := lockRows(sessionScope(tx, item.OwnerID)).First(&session, "id = ?", item.SessionID).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return run.ErrSession
 		}
