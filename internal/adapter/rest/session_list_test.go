@@ -18,6 +18,7 @@ import (
 
 	"github.com/OXeu/shinona/internal/adapter/httpserver"
 	"github.com/OXeu/shinona/internal/auth"
+	"github.com/OXeu/shinona/internal/dbtest"
 	"github.com/OXeu/shinona/internal/responsecache"
 	"github.com/OXeu/shinona/internal/run"
 	"github.com/OXeu/shinona/internal/timing"
@@ -267,7 +268,7 @@ func TestSessionListPolls(t *testing.T) {
 		response := serve(t, router, request, status)
 		if status == http.StatusNotModified {
 			metrics := recorder.Metrics()
-			if len(metrics) != 1 || metrics[0].Name != "sqlite" || metrics[0].Calls != 1 {
+			if len(metrics) != 1 || metrics[0].Name != dbtest.Engine() || metrics[0].Calls != 1 {
 				t.Fatalf("unchanged list should check only its revision: %+v", metrics)
 			}
 		}

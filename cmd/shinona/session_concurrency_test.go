@@ -23,7 +23,7 @@ func TestWorkerRunsManySessionsOfOneProjectAtTheSameTime(t *testing.T) {
 		t.Run(project.name, func(t *testing.T) {
 			agent := benchmarkSteeringAgent{input: make(chan run.Input, 8), release: make(chan struct{})}
 			a := newCoreBenchmarkAPI(t, agent)
-			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 			defer cancel()
 			done := make(chan struct{})
 			go func() {

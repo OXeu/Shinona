@@ -23,7 +23,7 @@ import (
 	"github.com/OXeu/shinona/internal/adapter/oidc"
 	"github.com/OXeu/shinona/internal/adapter/password"
 	"github.com/OXeu/shinona/internal/adapter/rest"
-	"github.com/OXeu/shinona/internal/adapter/sqlite"
+	"github.com/OXeu/shinona/internal/adapter/sqlstore"
 	"github.com/OXeu/shinona/internal/adapter/sshsandbox"
 	"github.com/OXeu/shinona/internal/run"
 	"github.com/OXeu/shinona/internal/sandbox"
@@ -64,9 +64,9 @@ func (e environment) boundedInt(key string, fallback, from, through int) (int, e
 	return value, nil
 }
 
-func openDatabase(ctx context.Context, e environment) (*sqlite.Database, error) {
-	config := sqlite.DefaultConfig()
-	connections, err := e.boundedInt("SHINONA_SQLITE_READ_CONNECTIONS", config.ReadConnections, 1, sqlite.MaxReadConnections)
+func openDatabase(ctx context.Context, e environment) (*sqlstore.Database, error) {
+	config := sqlstore.DefaultConfig()
+	connections, err := e.boundedInt("SHINONA_SQLITE_READ_CONNECTIONS", config.ReadConnections, 1, sqlstore.MaxReadConnections)
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +75,7 @@ func openDatabase(ctx context.Context, e environment) (*sqlite.Database, error) 
 	if err != nil {
 		return nil, err
 	}
-	return sqlite.OpenWithConfig(ctx, e.value("SHINONA_DATABASE", "shinona.db"), config)
+	return sqlstore.OpenWithConfig(ctx, e.value("SHINONA_DATABASE", "shinona.db"), config)
 }
 
 func passwordHasher(e environment) (password.Argon2id, error) {

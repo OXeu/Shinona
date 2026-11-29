@@ -18,7 +18,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/OXeu/shinona/internal/adapter/httpauth"
-	"github.com/OXeu/shinona/internal/adapter/sqlite"
+	"github.com/OXeu/shinona/internal/adapter/sqlstore"
 	"github.com/OXeu/shinona/internal/auth"
 	"github.com/OXeu/shinona/internal/dbtest"
 )
@@ -49,9 +49,9 @@ func (h *blockingHasher) Match(value string, hash []byte) bool {
 	return h.testHasher.Match(value, hash)
 }
 
-func accountFixture(t *testing.T, mailer auth.VerificationMailer) (*sqlite.Database, *auth.Service, *http.ServeMux) {
+func accountFixture(t *testing.T, mailer auth.VerificationMailer) (*sqlstore.Database, *auth.Service, *http.ServeMux) {
 	t.Helper()
-	repo, err := sqlite.Open(t.Context(), dbtest.DSN(t))
+	repo, err := sqlstore.Open(t.Context(), dbtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +200,7 @@ func TestPasswordConcurrencyIsSharedAndReleased(t *testing.T) {
 	mux := http.NewServeMux()
 	handler.Routes(mux, http.NewCrossOriginProtection().Handler)
 
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	request := httptest.NewRequestWithContext(ctx, http.MethodPost, "/auth/password",
 		bytes.NewBufferString(`{"email":"`+email+`","password":"`+password+`"}`))

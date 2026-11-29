@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/OXeu/shinona/internal/adapter/sqlite"
+	"github.com/OXeu/shinona/internal/adapter/sqlstore"
 	"github.com/OXeu/shinona/internal/auth"
 	"github.com/OXeu/shinona/internal/dbtest"
 	"github.com/OXeu/shinona/internal/run"
@@ -279,14 +279,14 @@ func TestProviderReconnectsProjectSandboxAfterRestart(t *testing.T) {
 	}
 }
 
-func openStore(t *testing.T) *sqlite.Database {
+func openStore(t *testing.T) *sqlstore.Database {
 	t.Helper()
 	return openStoreAt(t, dbtest.DSN(t))
 }
 
-func openStoreAt(t *testing.T, dsn string) *sqlite.Database {
+func openStoreAt(t *testing.T, dsn string) *sqlstore.Database {
 	t.Helper()
-	store, err := sqlite.Open(t.Context(), dsn)
+	store, err := sqlstore.Open(t.Context(), dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,7 +294,7 @@ func openStoreAt(t *testing.T, dsn string) *sqlite.Database {
 	return store
 }
 
-func seedWorkspaceOwner(t *testing.T, store *sqlite.Database, owner, project string) {
+func seedWorkspaceOwner(t *testing.T, store *sqlstore.Database, owner, project string) {
 	t.Helper()
 	ctx := t.Context()
 	if err := store.Accounts.CreatePasswordUser(ctx, auth.User{ID: owner, Email: owner + "@example.test"}, []byte("test-hash")); err != nil {

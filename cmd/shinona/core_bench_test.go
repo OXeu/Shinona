@@ -34,7 +34,7 @@ import (
 	"github.com/OXeu/shinona/internal/adapter/rest"
 	"github.com/OXeu/shinona/internal/adapter/sessiontransfer"
 	"github.com/OXeu/shinona/internal/adapter/sessiontransfer/sessionpb"
-	"github.com/OXeu/shinona/internal/adapter/sqlite"
+	"github.com/OXeu/shinona/internal/adapter/sqlstore"
 	"github.com/OXeu/shinona/internal/auth"
 	"github.com/OXeu/shinona/internal/dbtest"
 	"github.com/OXeu/shinona/internal/run"
@@ -73,7 +73,7 @@ func BenchmarkCoreAPI(b *testing.B) {
 
 type benchmarkAPI struct {
 	*httptest.Server
-	repo         *sqlite.Database
+	repo         *sqlstore.Database
 	databasePath string
 	service      *run.Service
 	fixtures     *run.Service
@@ -85,15 +85,15 @@ type benchmarkAPI struct {
 	accounts     *auth.Service
 }
 
-func benchmarkRepository(b testing.TB) *sqlite.Database {
+func benchmarkRepository(b testing.TB) *sqlstore.Database {
 	b.Helper()
 	dbtest.SkipUnlessSQLite(b, "the benchmark harness measures SQLite WAL and disk layout")
 	return openBenchmarkDatabase(b, filepath.Join(b.TempDir(), "benchmark.db"))
 }
 
-func openBenchmarkDatabase(b testing.TB, path string) *sqlite.Database {
+func openBenchmarkDatabase(b testing.TB, path string) *sqlstore.Database {
 	b.Helper()
-	repo, err := sqlite.Open(b.Context(), path)
+	repo, err := sqlstore.Open(b.Context(), path)
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func openBenchmarkDatabase(b testing.TB, path string) *sqlite.Database {
 	return repo
 }
 
-func newBenchmarkAPI(b testing.TB, repo *sqlite.Database, target run.Target, newID func() string) *benchmarkAPI {
+func newBenchmarkAPI(b testing.TB, repo *sqlstore.Database, target run.Target, newID func() string) *benchmarkAPI {
 	b.Helper()
 	ctx := b.Context()
 	logger := slog.New(slog.DiscardHandler)
@@ -179,7 +179,7 @@ func newCoreBenchmarkAPI(b testing.TB, agent run.Agent) *benchmarkAPI {
 }
 
 type benchmarkFixtureStore struct {
-	*sqlite.ConversationStore
+	*sqlstore.ConversationStore
 	seconds atomic.Int64
 }
 

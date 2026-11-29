@@ -32,6 +32,70 @@ jobs:
       - name: Report Go structure
         run: bash .github/scripts/report-go-structure.sh
       - run: go test -race ./cmd/... ./internal/...
+
+  go-mysql:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: shinona
+          MYSQL_USER: shinona
+          MYSQL_PASSWORD: shinona
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping --host=127.0.0.1 --user=shinona --password=shinona"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+          --health-start-period=30s
+    env:
+      SHINONA_TEST_DATABASE: mysql
+      SHINONA_TEST_MYSQL_DSN: root:root@tcp(127.0.0.1:3306)/
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Prepare workspace temporary directory
+        run: |
+          mkdir -p .tmp
+          printf '%s=%s\n' TMPDIR "$PWD/.tmp" TMP "$PWD/.tmp" TEMP "$PWD/.tmp" GOTMPDIR "$PWD/.tmp" >> "$GITHUB_ENV"
+      - run: go test ./cmd/... ./internal/...
+
+  go-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: shinona
+          POSTGRES_PASSWORD: shinona
+          POSTGRES_DB: shinona
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready --username=shinona"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+          --health-start-period=30s
+    env:
+      SHINONA_TEST_DATABASE: postgres
+      SHINONA_TEST_POSTGRES_DSN: postgres://shinona:shinona@127.0.0.1:5432/shinona
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Prepare workspace temporary directory
+        run: |
+          mkdir -p .tmp
+          printf '%s=%s\n' TMPDIR "$PWD/.tmp" TMP "$PWD/.tmp" TEMP "$PWD/.tmp" GOTMPDIR "$PWD/.tmp" >> "$GITHUB_ENV"
+      - run: go test ./cmd/... ./internal/...
+
   web:
     runs-on: ubuntu-latest
     defaults:

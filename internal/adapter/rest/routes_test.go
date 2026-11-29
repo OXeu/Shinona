@@ -24,7 +24,7 @@ import (
 	"github.com/OXeu/shinona/internal/adapter/demo"
 	"github.com/OXeu/shinona/internal/adapter/httpserver"
 	"github.com/OXeu/shinona/internal/adapter/sessiontransfer/sessionpb"
-	"github.com/OXeu/shinona/internal/adapter/sqlite"
+	"github.com/OXeu/shinona/internal/adapter/sqlstore"
 	"github.com/OXeu/shinona/internal/auth"
 	"github.com/OXeu/shinona/internal/dbtest"
 	"github.com/OXeu/shinona/internal/run"
@@ -38,14 +38,14 @@ func (fixtureApplication) ComposerOptions(context.Context) (ComposerOptions, err
 	return ComposerOptions{Models: []ModelInfo{}, MCPServers: []string{}}, nil
 }
 
-func restFixture(t *testing.T) (*sqlite.Database, *gin.Engine) {
+func restFixture(t *testing.T) (*sqlstore.Database, *gin.Engine) {
 	t.Helper()
 	return restFixtureWithConfig(t, DefaultConfig())
 }
 
-func restFixtureWithConfig(t *testing.T, config Config) (*sqlite.Database, *gin.Engine) {
+func restFixtureWithConfig(t *testing.T, config Config) (*sqlstore.Database, *gin.Engine) {
 	t.Helper()
-	repo, err := sqlite.Open(t.Context(), dbtest.DSN(t))
+	repo, err := sqlstore.Open(t.Context(), dbtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}

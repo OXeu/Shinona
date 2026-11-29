@@ -1,0 +1,85 @@
+package sqlstore
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+
+	"gorm.io/gorm"
+
+	"github.com/OXeu/shinona/internal/adapter/sqlstore/schema"
+)
+
+var migrations = [...]func(*gorm.DB) error{initializeSchema}
+
+func initializeSchema(db *gorm.DB) error {
+	for _, statement := range schema.Render(schema.Tables, schema.SQLite{}) {
+		if err := db.Exec(statement).Error; err != nil {
+			return fmt.Errorf("%w: %s", err, statement)
+		}
+	}
+	if err := db.Exec("INSERT INTO instance_settings_revision (id, revision) VALUES (1, 0)").Error; err != nil {
+		return err
+	}
+	return installSessionListRevisionTriggers(db, "")
+}
+
+func migrate(db *gorm.DB) error {
+	return migrateTo(db, len(migrations))
+}
+
+func migrateTo(db *gorm.DB, target int) error {
+	version, err := schemaVersion(db)
+	if err != nil || version >= target {
+		return err
+	}
+	return db.Connection(func(conn *gorm.DB) (err error) {
+		defer func() {
+			restore := conn.WithContext(context.WithoutCancel(conn.Statement.Context))
+			err = errors.Join(err, restore.Exec("PRAGMA foreign_keys = ON; PRAGMA legacy_alter_table = OFF").Error)
+		}()
+		if err := conn.Exec("PRAGMA foreign_keys = OFF; PRAGMA legacy_alter_table = ON").Error; err != nil {
+			return err
+		}
+		return conn.Transaction(func(tx *gorm.DB) error {
+			version, err := schemaVersion(tx)
+			if err != nil {
+				return err
+			}
+			for index := version; index < target; index++ {
+				if err := migrations[index](tx); err != nil {
+					return fmt.Errorf("SQLite migration %d: %w", index+1, err)
+				}
+				if err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", index+1)).Error; err != nil {
+					return err
+				}
+			}
+			return checkForeignKeys(tx)
+		})
+	})
+}
+
+func checkForeignKeys(db *gorm.DB) error {
+	var table, parent string
+	err := db.Raw(`SELECT "table", parent FROM pragma_foreign_key_check LIMIT 1`).Row().Scan(&table, &parent)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil
+	case err != nil:
+		return err
+	default:
+		return fmt.Errorf("SQLite foreign key check failed: %s references a missing row in %s", table, parent)
+	}
+}
+
+func schemaVersion(db *gorm.DB) (int, error) {
+	var version int
+	if err := db.Raw("PRAGMA user_version").Row().Scan(&version); err != nil {
+		return 0, err
+	}
+	if version < 0 || version > len(migrations) {
+		return 0, fmt.Errorf("unsupported SQLite schema version %d", version)
+	}
+	return version, nil
+}

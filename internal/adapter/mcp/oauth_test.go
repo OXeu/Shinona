@@ -18,7 +18,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 	"golang.org/x/oauth2"
 
-	"github.com/OXeu/shinona/internal/adapter/sqlite"
+	"github.com/OXeu/shinona/internal/adapter/sqlstore"
 	"github.com/OXeu/shinona/internal/auth"
 	"github.com/OXeu/shinona/internal/dbtest"
 	"github.com/OXeu/shinona/internal/settings"
@@ -26,7 +26,7 @@ import (
 
 func TestOAuthToolAccessAndRefresh(t *testing.T) {
 	ctx := t.Context()
-	store, err := sqlite.Open(ctx, dbtest.DSN(t))
+	store, err := sqlstore.Open(ctx, dbtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,9 +226,9 @@ func TestOAuthToolAccessAndRefresh(t *testing.T) {
 func TestOAuthRefreshDuringCallerOrGrantChanges(t *testing.T) {
 	for _, scenario := range []string{"cancel caller", "disconnect grant", "replace grant"} {
 		t.Run(scenario, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 			defer cancel()
-			store, err := sqlite.Open(ctx, dbtest.DSN(t))
+			store, err := sqlstore.Open(ctx, dbtest.DSN(t))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -353,7 +353,7 @@ func TestOAuthRefreshDuringCallerOrGrantChanges(t *testing.T) {
 
 func TestMCPRefreshPersistsRotatedTokenAfterRequestEnds(t *testing.T) {
 	ctx := t.Context()
-	store, err := sqlite.Open(ctx, dbtest.DSN(t))
+	store, err := sqlstore.Open(ctx, dbtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -453,7 +453,7 @@ func TestOAuthStartWaitsForServerChanges(t *testing.T) {
 }
 
 func TestDisconnectCancelsPendingOAuthRequests(t *testing.T) {
-	store, err := sqlite.Open(t.Context(), dbtest.DSN(t))
+	store, err := sqlstore.Open(t.Context(), dbtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -18,7 +18,7 @@ import (
 	"github.com/OXeu/shinona/internal/adapter/demo"
 	"github.com/OXeu/shinona/internal/adapter/e2b"
 	"github.com/OXeu/shinona/internal/adapter/rest"
-	"github.com/OXeu/shinona/internal/adapter/sqlite"
+	"github.com/OXeu/shinona/internal/adapter/sqlstore"
 	"github.com/OXeu/shinona/internal/adapter/sshsandbox"
 	"github.com/OXeu/shinona/internal/adapter/terminal"
 	"github.com/OXeu/shinona/internal/run"
@@ -27,7 +27,7 @@ import (
 
 type benchmarkSandboxProvider struct {
 	name string
-	open func(*testing.B, *sqlite.Database) sandbox.ManagedProjectProvider
+	open func(*testing.B, *sqlstore.Database) sandbox.ManagedProjectProvider
 }
 
 func BenchmarkSandboxAPI(b *testing.B) {
@@ -61,7 +61,7 @@ func BenchmarkSandboxAPI(b *testing.B) {
 	}
 }
 
-func benchmarkSSHProvider(b *testing.B, _ *sqlite.Database) sandbox.ManagedProjectProvider {
+func benchmarkSSHProvider(b *testing.B, _ *sqlstore.Database) sandbox.ManagedProjectProvider {
 	b.Helper()
 	address := os.Getenv("SHINONA_BENCH_SSH_ADDRESS")
 	if address == "" {
@@ -80,7 +80,7 @@ func benchmarkSSHProvider(b *testing.B, _ *sqlite.Database) sandbox.ManagedProje
 	return provider
 }
 
-func benchmarkE2BProvider(b *testing.B, repo *sqlite.Database) sandbox.ManagedProjectProvider {
+func benchmarkE2BProvider(b *testing.B, repo *sqlstore.Database) sandbox.ManagedProjectProvider {
 	b.Helper()
 	key := os.Getenv("SHINONA_BENCH_E2B_API_KEY")
 	if key == "" {
@@ -108,7 +108,7 @@ type benchmarkSandbox struct {
 	spec     sandbox.Spec
 }
 
-func newBenchmarkSandbox(b *testing.B, repo *sqlite.Database, name string, provider sandbox.ManagedProjectProvider) *benchmarkSandbox {
+func newBenchmarkSandbox(b *testing.B, repo *sqlstore.Database, name string, provider sandbox.ManagedProjectProvider) *benchmarkSandbox {
 	b.Helper()
 	api := newBenchmarkAPI(b, repo, benchmarkTarget(name, provider, demo.Agent{}), uuid.NewString)
 	project, err := api.service.CreateProject(b.Context(), api.owner, "Sandbox benchmark")

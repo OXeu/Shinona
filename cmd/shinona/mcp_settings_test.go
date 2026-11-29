@@ -13,6 +13,7 @@ import (
 
 	"github.com/OXeu/shinona/internal/adapter/mcp"
 	"github.com/OXeu/shinona/internal/auth"
+	"github.com/OXeu/shinona/internal/dbtest"
 	"github.com/OXeu/shinona/internal/run"
 	"github.com/OXeu/shinona/internal/settings"
 	"github.com/OXeu/shinona/internal/timing"
@@ -37,7 +38,7 @@ func TestMCPSettingsAndComposerBatchGrantReads(t *testing.T) {
 	checkQueries := func(want int) {
 		t.Helper()
 		metrics := recorder.Metrics()
-		if i := slices.IndexFunc(metrics, func(metric timing.Metric) bool { return metric.Name == "sqlite" }); i < 0 || metrics[i].Calls != want {
+		if i := slices.IndexFunc(metrics, func(metric timing.Metric) bool { return metric.Name == dbtest.Engine() }); i < 0 || metrics[i].Calls != want {
 			t.Fatalf("SQLite calls should be %d independently of server count: %v", want, metrics)
 		}
 	}

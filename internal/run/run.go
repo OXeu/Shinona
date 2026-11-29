@@ -155,8 +155,18 @@ type TurnVersion struct {
 
 func (v TurnVersion) NeedsSync(known map[string]TurnVersion) bool {
 	previous, ok := known[v.ID]
-	return !ok || v.Status == Running || v.Status != previous.Status || !v.UpdatedAt.Equal(previous.UpdatedAt)
+	return !ok || v.Status == Running || v.Status != previous.Status || !SameInstant(v.UpdatedAt, previous.UpdatedAt)
 }
+
+func SameInstant(left, right time.Time) bool {
+	difference := left.Sub(right)
+	if difference < 0 {
+		difference = -difference
+	}
+	return difference <= InstantPrecision
+}
+
+const InstantPrecision = time.Microsecond
 
 type TranscriptUpdate struct {
 	Session            Session
