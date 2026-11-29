@@ -11,6 +11,7 @@ import (
 )
 
 func TestEmailChallengeAttemptLimitSurvivesConcurrentWrites(t *testing.T) {
+	dbtest.SkipUnlessSQLite(t, "the fixture forces a failure with a SQLite trigger")
 	ctx := t.Context()
 	repo, err := Open(ctx, dbtest.DSNNamed(t, "email"))
 	if err != nil {

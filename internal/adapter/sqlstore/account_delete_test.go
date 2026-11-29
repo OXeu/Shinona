@@ -10,6 +10,7 @@ import (
 )
 
 func TestDeleteAccountClearsOwnedRowsAndRejectsLateWrites(t *testing.T) {
+	dbtest.SkipUnlessSQLite(t, "the fixture seeds the legacy workspace table")
 	ctx := t.Context()
 	repo, err := Open(ctx, dbtest.DSN(t))
 	if err != nil {

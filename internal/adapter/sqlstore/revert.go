@@ -14,7 +14,7 @@ import (
 func (r *ConversationStore) RevertTurn(ctx context.Context, ownerID, sessionID, turnID, expectedHeadID string, now time.Time) (run.RevertedTurn, error) {
 	var result run.RevertedTurn
 	var attachments []runAttachmentRow
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := r.transaction(ctx, func(tx *gorm.DB) error {
 		head, err := readTranscriptHead(ctx, tx.Statement.ConnPool, ownerID, sessionID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return run.ErrSession

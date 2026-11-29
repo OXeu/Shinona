@@ -370,14 +370,14 @@ func TestDelayedCompletionPreservesNewerSessionActivity(t *testing.T) {
 	}
 	list, err := repo.Conversations.SessionListSnapshot(ctx, owner, nil, 1)
 	items := list.Sessions
-	if err != nil || len(items) != 1 || !items[0].UpdatedAt.Equal(queuedAt) || !items[0].Active {
+	if err != nil || len(items) != 1 || !run.SameInstant(items[0].UpdatedAt, queuedAt) || !items[0].Active {
 		t.Fatalf("completion changed more recent session activity: %+v, %v", items, err)
 	}
 	var stored row
 	if err := repo.read.WithContext(ctx).First(&stored, "id = ?", "finishing").Error; err != nil {
 		t.Fatal(err)
 	}
-	if stored.Status != run.Succeeded || !stored.UpdatedAt.Equal(finished) || stored.Output != "done" {
+	if stored.Status != run.Succeeded || !run.SameInstant(stored.UpdatedAt, finished) || stored.Output != "done" {
 		t.Fatalf("unexpected persisted completion: %+v", stored)
 	}
 }
@@ -665,11 +665,11 @@ func TestRecoverInterruptedTurns(t *testing.T) {
 		if err != nil || transcript == nil || len(transcript.Turns) == 0 {
 			t.Fatalf("recovered transcript %s: %+v, %v", session, transcript, err)
 		}
-		if transcript.Session.Active != active || !transcript.Session.UpdatedAt.Equal(updated) {
+		if transcript.Session.Active != active || !run.SameInstant(transcript.Session.UpdatedAt, updated) {
 			t.Errorf("unexpected session activity: %+v", transcript.Session)
 		}
 		first := transcript.Turns[0]
-		if first.Status != run.Failed || !first.UpdatedAt.Equal(recovered) || !slices.Equal(first.Parts, parts) {
+		if first.Status != run.Failed || !run.SameInstant(first.UpdatedAt, recovered) || !slices.Equal(first.Parts, parts) {
 			t.Errorf("unexpected recovered turn: %+v", first)
 		}
 		return transcript
@@ -677,7 +677,7 @@ func TestRecoverInterruptedTurns(t *testing.T) {
 	failure := run.TurnPart{Kind: "failure", Text: "interrupted"}
 	assertTranscript("alice", "one", recovered, false, []run.TurnPart{failure})
 	transcript := assertTranscript("bob", "two", queuedAt, true, []run.TurnPart{partial, failure})
-	if len(transcript.Turns) != 2 || transcript.Turns[1].Status != run.Queued || !transcript.Turns[1].UpdatedAt.Equal(queuedAt) {
+	if len(transcript.Turns) != 2 || transcript.Turns[1].Status != run.Queued || !run.SameInstant(transcript.Turns[1].UpdatedAt, queuedAt) {
 		t.Fatalf("recovery changed the pending turn: %+v", transcript.Turns)
 	}
 	claimed, err := repo.Conversations.ClaimNext(ctx, queuedAt.Add(2*time.Second))
@@ -790,6 +790,7 @@ func TestHistoryStartsAtLatestEligibleCompaction(t *testing.T) {
 }
 
 func TestLegacyRunsStayPrivateAndCanBeAdopted(t *testing.T) {
+	dbtest.SkipUnlessSQLite(t, "the fixture builds a legacy SQLite schema")
 	ctx := t.Context()
 	filename := dbtest.DSNNamed(t, "shinona")
 	old, err := sql.Open("sqlite3", filename)

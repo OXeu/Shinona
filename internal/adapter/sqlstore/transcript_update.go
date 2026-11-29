@@ -238,11 +238,20 @@ func (r *ConversationStore) readTranscriptUpdate(ctx context.Context, owner, id 
 			}
 		}
 		if len(changed) == 0 || changed[len(changed)-1].Run.ID != state.HeadID {
-			var latest struct{ Options []byte }
-			if err := turns().Select(jsonText(turns(), "payload")+" AS options", "$.options").Where("id = ?", state.HeadID).Take(&latest).Error; err != nil {
+			var latest struct{ Payload []byte }
+			if err := turns().Select("payload").Where("id = ?", state.HeadID).Take(&latest).Error; err != nil {
 				return err
 			}
-			options = latest.Options
+			var stored run.Payload
+			if len(latest.Payload) != 0 {
+				if err := json.Unmarshal(latest.Payload, &stored); err != nil {
+					return err
+				}
+			}
+			options, err = json.Marshal(stored.Options)
+			if err != nil {
+				return err
+			}
 			update.LastOptions = new(run.Options)
 		}
 		return nil

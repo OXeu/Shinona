@@ -131,7 +131,7 @@ func (r *ConversationStore) cachedTranscriptState(ctx context.Context, key lates
 		return nil, true, nil
 	}
 	if state.Session.Active || state.HeadID != page.head || state.Session.TurnCount != page.turnCount ||
-		!state.Session.CreatedAt.Equal(page.createdAt) || !state.Session.UpdatedAt.Equal(page.updatedAt) {
+		!run.SameInstant(state.Session.CreatedAt, page.createdAt) || !run.SameInstant(state.Session.UpdatedAt, page.updatedAt) {
 		r.latest.discard(page)
 		return nil, false, nil
 	}

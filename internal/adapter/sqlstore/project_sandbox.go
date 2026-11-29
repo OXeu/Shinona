@@ -55,21 +55,28 @@ func (r *ProjectStore) SaveProjectSandboxConfig(ctx context.Context, ownerID, pr
 
 func (r *ProjectStore) RememberProjectSandboxProvider(ctx context.Context, ownerID, projectID, provider string) (run.ProjectSandboxConfig, error) {
 	var saved run.ProjectSandboxConfig
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		current, err := readProjectSandboxConfig(tx, ownerID, projectID)
+	err := r.transaction(ctx, func(tx *gorm.DB) error {
+		record, err := projectSandboxRecord(tx, ownerID, projectID, run.ProjectSandboxConfig{Provider: provider})
 		if err != nil {
 			return err
 		}
-		if current != nil {
-			saved = *current
-			return nil
+		if err := tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "owner_id"}, {Name: "project_id"}},
+			DoNothing: true,
+		}).Create(&record).Error; err != nil {
+			return err
 		}
-		saved = run.ProjectSandboxConfig{Provider: provider}
-		record, err := projectSandboxRecord(tx, ownerID, projectID, saved)
+		// Another transaction may have saved the binding first. A locking read
+		// returns its row instead of this transaction's earlier snapshot.
+		current, err := readProjectSandboxConfig(lockRows(tx), ownerID, projectID)
 		if err != nil {
 			return err
 		}
-		return tx.Create(&record).Error
+		if current == nil {
+			return run.ErrProject
+		}
+		saved = *current
+		return nil
 	})
 	return saved, err
 }

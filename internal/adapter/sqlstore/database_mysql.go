@@ -1,0 +1,122 @@
+package sqlstore
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/url"
+	"strings"
+	"time"
+
+	mysqldriver "github.com/go-sql-driver/mysql"
+	"gorm.io/driver/mysql"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+)
+
+const mysqlScheme = "mysql://"
+
+const mysqlDateTimePrecision = 6
+
+const mysqlStringSize = 191
+
+func isMySQLDSN(dsn string) bool {
+	return strings.HasPrefix(dsn, mysqlScheme)
+}
+
+func mysqlDriverDSN(dsn string) (string, error) {
+	parsed, err := url.Parse(dsn)
+	if err != nil {
+		return "", fmt.Errorf("SHINONA_DATABASE is not a valid MySQL URL: %w", err)
+	}
+	if parsed.Host == "" || strings.TrimPrefix(parsed.Path, "/") == "" {
+		return "", errors.New("SHINONA_DATABASE must name the MySQL host and database")
+	}
+	config := mysqldriver.NewConfig()
+	config.Net = "tcp"
+	config.Addr = parsed.Host
+	config.DBName = strings.TrimPrefix(parsed.Path, "/")
+	config.ParseTime = true
+	config.Loc = time.UTC
+	config.Collation = "utf8mb4_bin"
+	config.Params = map[string]string{"charset": "utf8mb4"}
+	if parsed.User != nil {
+		config.User = parsed.User.Username()
+		if password, ok := parsed.User.Password(); ok {
+			config.Passwd = password
+		}
+	}
+	for key, values := range parsed.Query() {
+		if len(values) == 0 {
+			continue
+		}
+		config.Params[key] = values[0]
+	}
+	return config.FormatDSN(), nil
+}
+
+func openMySQL(ctx context.Context, dsn string, storeConfig Config) (*Database, error) {
+	driverDSN, err := mysqlDriverDSN(dsn)
+	if err != nil {
+		return nil, err
+	}
+	pool, err := sql.Open("mysql", driverDSN)
+	if err != nil {
+		return nil, err
+	}
+	pool.SetMaxOpenConns(storeConfig.ReadConnections)
+	pool.SetMaxIdleConns(storeConfig.ReadConnections)
+	pool.SetConnMaxLifetime(3 * time.Minute)
+	precision := mysqlDateTimePrecision
+	db, err := gorm.Open(mysql.New(mysql.Config{
+		Conn: pool, DefaultStringSize: mysqlStringSize, DefaultDatetimePrecision: &precision,
+	}), &gorm.Config{
+		Logger:                 timingLogger{name: engineMySQL, Interface: logger.Default.LogMode(logger.Silent)},
+		SkipDefaultTransaction: true,
+	})
+	if err != nil {
+		return nil, errors.Join(err, pool.Close())
+	}
+	if err := migrateMySQL(db.WithContext(ctx)); err != nil {
+		return nil, errors.Join(err, closeDB(db))
+	}
+	return newDatabase(db, db, storeConfig.TranscriptCacheBytes), nil
+}
+
+var mysqlMigrations = [...]func(*gorm.DB) error{initializeMySQLSchema}
+
+func migrateMySQL(db *gorm.DB) error {
+	if err := db.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
+		version INT NOT NULL PRIMARY KEY,
+		applied_at DATETIME(6) NOT NULL
+	)`).Error; err != nil {
+		return err
+	}
+	version, err := mysqlSchemaVersion(db)
+	if err != nil || version >= len(mysqlMigrations) {
+		return err
+	}
+	for index := version; index < len(mysqlMigrations); index++ {
+		if err := mysqlMigrations[index](db); err != nil {
+			return fmt.Errorf("MySQL migration %d: %w", index+1, err)
+		}
+		if err := db.Exec("INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)",
+			index+1, time.Now().UTC()).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func mysqlSchemaVersion(db *gorm.DB) (int, error) {
+	var version int
+	err := db.Raw("SELECT COALESCE(MAX(version), 0) FROM schema_migrations").Row().Scan(&version)
+	if err != nil {
+		return 0, err
+	}
+	if version > len(mysqlMigrations) {
+		return 0, fmt.Errorf("unsupported MySQL schema version %d", version)
+	}
+	return version, nil
+}

@@ -61,10 +61,13 @@ func (d *Database) RunStores() run.ServiceStores {
 	}
 }
 
-type timingLogger struct{ logger.Interface }
+type timingLogger struct {
+	logger.Interface
+	name string
+}
 
-func (timingLogger) Trace(ctx context.Context, begin time.Time, _ func() (string, int64), _ error) {
-	timing.Since(ctx, "sqlite", begin)
+func (l timingLogger) Trace(ctx context.Context, begin time.Time, _ func() (string, int64), _ error) {
+	timing.Since(ctx, l.name, begin)
 }
 
 const MaxReadConnections = 64
@@ -84,7 +87,11 @@ func Open(ctx context.Context, filename string) (*Database, error) {
 
 // OpenWithConfig sets the read-only pool size and decoded transcript cache budget.
 // In-memory databases serialize queries through one connection.
-func OpenWithConfig(ctx context.Context, filename string, config Config) (*Database, error) {
+func OpenWithConfig(ctx context.Context, dsn string, config Config) (*Database, error) {
+	if isMySQLDSN(dsn) {
+		return openMySQL(ctx, dsn, config)
+	}
+	filename := dsn
 	if config.ReadConnections < 1 || config.ReadConnections > MaxReadConnections {
 		return nil, fmt.Errorf("SQLite read connections must be between 1 and %d", MaxReadConnections)
 	}
@@ -201,7 +208,7 @@ func openDB(pool *sql.DB, maxConnections int) (*gorm.DB, error) {
 	pool.SetMaxOpenConns(maxConnections)
 	pool.SetMaxIdleConns(maxConnections)
 	db, err := gorm.Open(sqlite.New(sqlite.Config{Conn: pool}), &gorm.Config{
-		Logger:                 timingLogger{logger.Default.LogMode(logger.Silent)},
+		Logger:                 timingLogger{name: engineSQLite, Interface: logger.Default.LogMode(logger.Silent)},
 		SkipDefaultTransaction: true,
 	})
 	if err != nil {

@@ -13,6 +13,7 @@ import (
 )
 
 func TestLegacyLiveSyncRejectsOversizedUnknownTurns(t *testing.T) {
+	dbtest.SkipUnlessSQLite(t, "the fixture uses the SQLite zeroblob function")
 	ctx := t.Context()
 	repo, err := Open(ctx, dbtest.DSNNamed(t, "legacy-live"))
 	if err != nil {

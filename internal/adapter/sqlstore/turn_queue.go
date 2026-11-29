@@ -16,7 +16,7 @@ import (
 type row struct {
 	ID               string `gorm:"primaryKey"`
 	OwnerID          string
-	SessionID        string `gorm:"index:idx_turns_session,priority:1;index:idx_runs_session_status_sequence,priority:1;index:idx_runs_retries,priority:1,where:retry_of <> ''"`
+	SessionID        string `gorm:"index:idx_turns_session,priority:1;index:idx_runs_session_status_sequence,priority:1;index:idx_runs_retries,priority:1"`
 	ProjectID        string `gorm:"->;-:migration"`
 	RetryOf          string
 	Sequence         int `gorm:"index:idx_turns_session,priority:2;index:idx_runs_session_status_sequence,priority:3;index:idx_runs_retries,priority:2"`
@@ -148,7 +148,7 @@ func (r *ConversationStore) Complete(ctx context.Context, id string, completion 
 	if completion.Unstarted {
 		updates["started_at"] = nil
 	}
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return r.transaction(ctx, func(tx *gorm.DB) error {
 		var running []string
 		if err := tx.Model(&row{}).Where("id = ? AND status = ?", id, run.Running).
 			Limit(1).Pluck("session_id", &running).Error; err != nil {
@@ -172,25 +172,50 @@ func (r *ConversationStore) Complete(ctx context.Context, id string, completion 
 }
 
 func (r *ConversationStore) FailInterrupted(ctx context.Context, now time.Time) error {
-	failure, err := json.Marshal(run.TurnPart{Kind: "failure", Text: run.FailureInterrupted})
-	if err != nil {
-		return err
-	}
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		interruptedSessions := tx.Model(&row{}).Select("owner_id, session_id").
-			Where("status = ? AND reverted_at IS NULL", run.Running)
-		if err := tx.Model(&sessionRow{}).
-			Where("archived_at IS NULL AND updated_at < ? AND (owner_id, id) IN (?)", now, interruptedSessions).
-			UpdateColumn("updated_at", now).Error; err != nil {
+	return r.transaction(ctx, func(tx *gorm.DB) error {
+		var interrupted []struct {
+			ID        string
+			OwnerID   string
+			SessionID string
+			Parts     *string
+		}
+		if err := tx.Model(&row{}).Select("id", "owner_id", "session_id", "parts").
+			Where("status = ? AND reverted_at IS NULL", run.Running).Find(&interrupted).Error; err != nil {
 			return err
 		}
-		// Preserve existing parts. An unreadable value must not block startup.
-		parts := gorm.Expr(`json_insert(CASE
-			WHEN NOT json_valid(parts) THEN '[]'
-			WHEN json_type(parts) = 'array' THEN parts
-			ELSE '[]' END, '$[#]', json(?))`, string(failure))
-		return tx.Model(&row{}).Where("status = ?", run.Running).
-			Updates(map[string]any{"status": run.Failed, "updated_at": now, "parts": parts}).Error
+		updated := map[string]struct{ owner, session string }{}
+		for _, item := range interrupted {
+			if item.SessionID != "" {
+				updated[item.SessionID] = struct{ owner, session string }{owner: item.OwnerID, session: item.SessionID}
+			}
+		}
+		for _, activity := range updated {
+			if err := tx.Model(&sessionRow{}).
+				Where("owner_id = ? AND id = ? AND archived_at IS NULL AND updated_at < ?",
+					activity.owner, activity.session, now).
+				UpdateColumn("updated_at", now).Error; err != nil {
+				return err
+			}
+		}
+		for _, item := range interrupted {
+			// Preserve existing parts. An unreadable value must not block startup.
+			parts := []run.TurnPart{}
+			if item.Parts != nil {
+				if err := json.Unmarshal([]byte(*item.Parts), &parts); err != nil {
+					parts = []run.TurnPart{}
+				}
+			}
+			parts = append(parts, run.TurnPart{Kind: "failure", Text: run.FailureInterrupted})
+			stored, err := json.Marshal(parts)
+			if err != nil {
+				return err
+			}
+			if err := tx.Model(&row{}).Where("id = ?", item.ID).
+				Updates(map[string]any{"status": run.Failed, "updated_at": now, "parts": string(stored)}).Error; err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 

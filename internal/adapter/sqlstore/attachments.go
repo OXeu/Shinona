@@ -3,6 +3,7 @@ package sqlstore
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -36,7 +37,7 @@ func migrateRunAttachments(db *gorm.DB) error {
 	var after string
 	for {
 		var record row
-		err := db.Select("id", "payload").Where("id > ? AND "+jsonArrayLength(db, "payload")+" > 0", after, "$.images").
+		err := db.Select("id", "payload").Where("id > ? AND json_array_length(payload, '$.images') > 0", after).
 			Order("id ASC").Take(&record).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil
@@ -204,22 +205,30 @@ func (r *ConversationStore) Attachment(ctx context.Context, ownerID, sessionID, 
 		return nil, nil
 	}
 	db := r.read.WithContext(ctx)
-	path := fmt.Sprintf("$.images[%d].mediaType", index)
 	var record struct {
-		MediaType *string
-		Content   []byte
+		Payload []byte
+		Content []byte
 	}
 	err := attachmentTurn(db, ownerID, sessionID, turnID).
-		Select(jsonText(db, "runs.payload")+" AS media_type, attachment.content", path).
+		Select("runs.payload AS payload, attachment.content").
 		Joins("JOIN run_attachments AS attachment ON attachment.turn_id = runs.id AND attachment.position = ?", index).
 		Take(&record).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
 	}
-	if err != nil || record.MediaType == nil {
+	if err != nil {
 		return nil, err
 	}
-	return &run.Attachment{MediaType: *record.MediaType, Data: record.Content}, nil
+	var payload run.Payload
+	if len(record.Payload) != 0 {
+		if err := json.Unmarshal(record.Payload, &payload); err != nil {
+			return nil, err
+		}
+	}
+	if index >= len(payload.Images) || payload.Images[index].MediaType == "" {
+		return nil, nil
+	}
+	return &run.Attachment{MediaType: payload.Images[index].MediaType, Data: record.Content}, nil
 }
 
 func (r *ConversationStore) AttachmentTurnVisible(ctx context.Context, ownerID, sessionID, turnID string) (bool, error) {

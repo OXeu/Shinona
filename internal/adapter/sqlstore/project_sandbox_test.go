@@ -11,6 +11,7 @@ import (
 )
 
 func TestProjectSandboxSettingsKeepLegacyE2BProvider(t *testing.T) {
+	dbtest.SkipUnlessSQLite(t, "the fixture builds a legacy SQLite schema")
 	ctx := t.Context()
 	filename := dbtest.DSNNamed(t, "projects")
 	repo := openSchemaFixture(t, filename, 1)

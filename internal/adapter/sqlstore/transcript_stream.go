@@ -46,16 +46,17 @@ func (r *ConversationStore) StreamTranscript(ctx context.Context, owner, id stri
 			return nil
 		}
 		stream.HeadID = refs[len(refs)-1].ID
-		var latest struct{ Options []byte }
-		if err := turns().Select(jsonText(turns(), "payload")+" AS options", "$.options").
-			Where("id = ?", stream.HeadID).Take(&latest).Error; err != nil {
+		var latest struct{ Payload []byte }
+		if err := turns().Select("payload").Where("id = ?", stream.HeadID).Take(&latest).Error; err != nil {
 			return err
 		}
 		stream.LastOptions = new(run.Options)
-		if len(latest.Options) != 0 {
-			if err := json.Unmarshal(latest.Options, stream.LastOptions); err != nil {
+		if len(latest.Payload) != 0 {
+			var stored run.Payload
+			if err := json.Unmarshal(latest.Payload, &stored); err != nil {
 				return err
 			}
+			*stream.LastOptions = stored.Options
 		}
 		if session.Active {
 			return transcriptQuery(turns()).Where("status IN ?", []run.Status{run.Queued, run.Running}).Find(&pending).Error

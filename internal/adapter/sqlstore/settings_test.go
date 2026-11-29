@@ -10,6 +10,7 @@ import (
 )
 
 func TestInstanceOverrideRevisionAndValuesCommitTogether(t *testing.T) {
+	dbtest.SkipUnlessSQLite(t, "the fixture forces a failure with a SQLite trigger")
 	ctx := t.Context()
 	repo, err := Open(ctx, dbtest.DSN(t))
 	if err != nil {
@@ -43,6 +44,7 @@ func TestInstanceOverrideRevisionAndValuesCommitTogether(t *testing.T) {
 }
 
 func TestSaveModelSettingsRollsBackConfigWhenSecretWriteFails(t *testing.T) {
+	dbtest.SkipUnlessSQLite(t, "the fixture forces a failure with a SQLite trigger")
 	ctx := t.Context()
 	repo, err := Open(ctx, dbtest.DSN(t))
 	if err != nil {
@@ -74,6 +76,7 @@ func TestSaveModelSettingsRollsBackConfigWhenSecretWriteFails(t *testing.T) {
 }
 
 func TestSaveMCPConfigRollsBackCredentialsWhenGrantDeletionFails(t *testing.T) {
+	dbtest.SkipUnlessSQLite(t, "the fixture forces a failure with a SQLite trigger")
 	ctx := t.Context()
 	repo, err := Open(ctx, dbtest.DSN(t))
 	if err != nil {

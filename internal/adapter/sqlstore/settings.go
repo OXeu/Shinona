@@ -63,7 +63,10 @@ func (r *SettingsStore) SaveSettingOverrides(ctx context.Context, expectedRevisi
 		if result.Error != nil || result.RowsAffected == 0 {
 			return result.Error
 		}
-		if err := tx.Exec(`DELETE FROM instance_setting_values; DELETE FROM instance_setting_secrets`).Error; err != nil {
+		if err := tx.Exec("DELETE FROM instance_setting_values").Error; err != nil {
+			return err
+		}
+		if err := tx.Exec("DELETE FROM instance_setting_secrets").Error; err != nil {
 			return err
 		}
 		if err := insertInstanceSettings(tx, values); err != nil {

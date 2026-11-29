@@ -21,7 +21,7 @@ type ConversationStore struct {
 
 type sessionRow struct {
 	ID          string    `gorm:"primaryKey;index:idx_sessions_recent,priority:4,sort:desc"`
-	OwnerID     string    `gorm:"not null;index:idx_sessions_recent,priority:1,where:archived_at IS NULL"`
+	OwnerID     string    `gorm:"not null;index:idx_sessions_recent,priority:1"`
 	ProjectID   string    `gorm:"not null;default:''"`
 	Title       string    `gorm:"not null"`
 	TurnCount   int       `gorm:"not null"`
@@ -240,7 +240,7 @@ func decodeTranscriptRows(ctx context.Context, turns []transcriptRow) ([]run.Run
 
 func (r *ConversationStore) UpdateSession(ctx context.Context, ownerID, sessionID string, changes run.SessionChanges) (run.Session, error) {
 	var record sessionRow
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := r.transaction(ctx, func(tx *gorm.DB) error {
 		updates := make(map[string]any)
 		if changes.Title != nil {
 			updates["title"] = *changes.Title
@@ -264,7 +264,7 @@ func (r *ConversationStore) UpdateSession(ctx context.Context, ownerID, sessionI
 }
 
 func (r *ConversationStore) ArchiveSession(ctx context.Context, ownerID, sessionID string, now time.Time) error {
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return r.transaction(ctx, func(tx *gorm.DB) error {
 		var record sessionRow
 		err := withActivity(sessionScope(tx, ownerID)).First(&record, "id = ?", sessionID).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -315,7 +315,7 @@ func (r *ConversationStore) enqueue(ctx context.Context, item run.Run, firstTitl
 			return item, err
 		}
 	}
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := r.transaction(ctx, func(tx *gorm.DB) error {
 		var session sessionRow
 		err := sessionScope(tx, item.OwnerID).First(&session, "id = ?", item.SessionID).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -389,7 +389,7 @@ func (r *ConversationStore) enqueue(ctx context.Context, item run.Run, firstTitl
 }
 
 func (r *ConversationStore) StopQueued(ctx context.Context, owner, sessionID, id string, now time.Time) error {
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return r.transaction(ctx, func(tx *gorm.DB) error {
 		turn := func() *gorm.DB { return conversationTurns(tx, owner, sessionID).Where("id = ?", id) }
 		result := turn().Where("status = ?", run.Queued).
 			Updates(map[string]any{"status": run.Stopped, "updated_at": now})
@@ -417,7 +417,7 @@ func (r *ConversationStore) StopQueued(ctx context.Context, owner, sessionID, id
 func (r *ConversationStore) TakeQueued(ctx context.Context, owner, sessionID, id string, textOnly bool, now time.Time) (run.PendingDraft, error) {
 	var draft run.PendingDraft
 	var attachments []runAttachmentRow
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := r.transaction(ctx, func(tx *gorm.DB) error {
 		var session sessionRow
 		if err := sessionScope(tx, owner).Take(&session, "id = ?", sessionID).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -537,7 +537,7 @@ func historyQuery(db *gorm.DB, turn run.Run, limit int) *gorm.DB {
 // AdoptLegacy explicitly assigns unowned runs from the pre-login schema.
 func (r *ConversationStore) AdoptLegacy(ctx context.Context, ownerID string) (int, error) {
 	var count int
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := r.transaction(ctx, func(tx *gorm.DB) error {
 		if err := tx.First(&userRow{}, "id = ?", ownerID).Error; err != nil {
 			return err
 		}
