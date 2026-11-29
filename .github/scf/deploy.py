@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
-"""Upload the archive to COS, then point the Tencent function at it."""
+"""Send the archive to the Tencent function and wait for it to settle."""
 
-import hashlib
+import base64
 import json
 import os
 import sys
 import time
 
-from qcloud_cos import CosConfig, CosS3Client
 from tencentcloud.common import credential
 from tencentcloud.common.profile.client_profile import ClientProfile
 from tencentcloud.common.profile.http_profile import HttpProfile
@@ -16,13 +15,14 @@ from tencentcloud.scf.v20180416 import scf_client, models
 REGION = os.environ["SCF_REGION"]
 FUNCTION = os.environ["SCF_FUNCTION_NAME"]
 ARCHIVE = os.environ["SCF_ARCHIVE"]
-BUCKET = os.environ["SCF_COS_BUCKET"]
-BUCKET_REGION = os.environ.get("SCF_COS_REGION") or REGION
 VPC_ID = os.environ["SCF_VPC_ID"]
 SUBNET_ID = os.environ["SCF_SUBNET_ID"]
 ENVIRONMENT_FILE = os.path.join(os.environ.get("TMPDIR", ".tmp"), "runtime.env")
 SETTLE_SECONDS = 300
 POLL_SECONDS = 10
+
+# UpdateFunctionCode accepts a base64 archive of up to 20 MB.
+ZIP_LIMIT_BYTES = 20000000
 
 # The function keeps its data in MySQL, so a runtime environment without a
 # MySQL URL would deploy a function that cannot open the store.
@@ -30,24 +30,11 @@ REQUIRED_KEYS = ("SHINONA_DATABASE", "SHINONA_WEB_ORIGIN")
 DATABASE_SCHEMES = ("mysql://",)
 
 
-def credentials():
-    return credential.Credential(os.environ["TENCENT_SECRET_ID"], os.environ["TENCENT_SECRET_KEY"])
-
-
 def client():
     profile = ClientProfile()
     profile.httpProfile.endpoint = "scf.tencentcloudapi.com"
-    return scf_client.ScfClient(credentials(), REGION, profile)
-
-
-def cos_client():
-    config = CosConfig(
-        Region=BUCKET_REGION,
-        SecretId=os.environ["TENCENT_SECRET_ID"],
-        SecretKey=os.environ["TENCENT_SECRET_KEY"],
-        Scheme="https",
-    )
-    return CosS3Client(config)
+    credentials = credential.Credential(os.environ["TENCENT_SECRET_ID"], os.environ["TENCENT_SECRET_KEY"])
+    return scf_client.ScfClient(credentials, REGION, profile)
 
 
 def runtime_environment():
@@ -68,40 +55,32 @@ def runtime_environment():
     return settings
 
 
-def archive_digest():
-    digest = hashlib.sha256()
+def archive_field():
     with open(ARCHIVE, "rb") as handle:
-        for chunk in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+        raw = handle.read()
+    encoded = base64.b64encode(raw).decode("ascii")
+    if len(encoded) > ZIP_LIMIT_BYTES:
+        sys.exit(
+            f"the encoded archive is {len(encoded)} bytes and the limit is {ZIP_LIMIT_BYTES}; "
+            "the archive needs {raw} bytes before encoding".format(raw=len(raw))
+        )
+    print(f"archive {len(raw)} bytes, encoded {len(encoded)} bytes, limit {ZIP_LIMIT_BYTES}")
+    return encoded
 
 
-def upload(digest):
-    # The key carries the content digest, so a new archive never reuses an
-    # object that a previous function version points at.
-    key = f"shinona/{digest}.zip"
-    cos = cos_client()
-    with open(ARCHIVE, "rb") as handle:
-        cos.put_object(Bucket=BUCKET, Body=handle, Key=key)
-    head = cos.head_object(Bucket=BUCKET, Key=key)
-    size = int(head["Content-Length"])
-    print(f"uploaded {ARCHIVE} to {BUCKET}/{key}: {size} bytes")
-    return key
-
-
-def update(scf, settings, key):
-    code = models.Code()
-    code.CosBucketName = BUCKET
-    code.CosObjectName = "/" + key
-    code.CosBucketRegion = BUCKET_REGION
-    variables = []
-    for name, value in settings.items():
+def variables(settings):
+    items = []
+    for key, value in settings.items():
         variable = models.Variable()
-        variable.Key = name
+        variable.Key = key
         variable.Value = value
-        variables.append(variable)
+        items.append(variable)
+    return items
+
+
+def configure(scf, settings):
     environment = models.Environment()
-    environment.Variables = variables
+    environment.Variables = variables(settings)
     vpc = models.VpcConfig()
     vpc.VpcId = VPC_ID
     vpc.SubnetId = SUBNET_ID
@@ -109,11 +88,19 @@ def update(scf, settings, key):
     request.FunctionName = FUNCTION
     request.Runtime = "CustomRuntime"
     request.Handler = "scf_bootstrap"
-    request.Code = code
     request.Environment = environment
     request.VpcConfig = vpc
     response = scf.UpdateFunctionConfiguration(request)
-    print(f"updated {FUNCTION} from {BUCKET}/{key} in {VPC_ID}/{SUBNET_ID}: {response.RequestId}")
+    print(f"configured {FUNCTION} in {VPC_ID}/{SUBNET_ID}: {response.RequestId}")
+
+
+def upload_code(scf, encoded):
+    request = models.UpdateFunctionCodeRequest()
+    request.FunctionName = FUNCTION
+    request.Handler = "scf_bootstrap"
+    request.ZipFile = encoded
+    response = scf.UpdateFunctionCode(request)
+    print(f"uploaded the archive to {FUNCTION}: {response.RequestId}")
 
 
 def settle(scf):
@@ -136,11 +123,12 @@ def main():
     settings = runtime_environment()
     if not os.path.exists(ARCHIVE):
         sys.exit(f"SCF_ARCHIVE does not exist: {ARCHIVE}")
-    key = upload(archive_digest())
+    encoded = archive_field()
     scf = client()
-    update(scf, settings, key)
+    configure(scf, settings)
+    upload_code(scf, encoded)
     settle(scf)
-    print(json.dumps({"function": FUNCTION, "object": f"{BUCKET}/{key}", "region": REGION, "vpc": VPC_ID}))
+    print(json.dumps({"function": FUNCTION, "archive": ARCHIVE, "region": REGION, "vpc": VPC_ID}))
 
 
 if __name__ == "__main__":
