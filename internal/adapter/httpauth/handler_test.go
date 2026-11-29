@@ -25,7 +25,7 @@ import (
 	"github.com/OXeu/shinona/internal/adapter/httpauth"
 	"github.com/OXeu/shinona/internal/adapter/oidc"
 	"github.com/OXeu/shinona/internal/adapter/password"
-	"github.com/OXeu/shinona/internal/adapter/sqlite"
+	"github.com/OXeu/shinona/internal/adapter/sqlstore"
 	"github.com/OXeu/shinona/internal/auth"
 	"github.com/OXeu/shinona/internal/dbtest"
 )
@@ -40,7 +40,7 @@ func TestPasswordAndOAuthSignIn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	repo, err := sqlite.Open(t.Context(), dbtest.DSN(t))
+	repo, err := sqlstore.Open(t.Context(), dbtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}

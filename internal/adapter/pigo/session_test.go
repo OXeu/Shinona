@@ -14,7 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/OXeu/shinona/internal/adapter/demo"
-	"github.com/OXeu/shinona/internal/adapter/sqlite"
+	"github.com/OXeu/shinona/internal/adapter/sqlstore"
 	"github.com/OXeu/shinona/internal/auth"
 	"github.com/OXeu/shinona/internal/dbtest"
 	"github.com/OXeu/shinona/internal/run"
@@ -75,7 +75,7 @@ func TestPiDeliversSteeringBatchesAcrossModelRequests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	repo, err := sqlite.Open(lifetime, dbtest.DSN(t))
+	repo, err := sqlstore.Open(lifetime, dbtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +168,7 @@ func TestPiDeliversSteeringBatchesAcrossModelRequests(t *testing.T) {
 }
 
 type steeringRepository struct {
-	*sqlite.ConversationStore
+	*sqlstore.ConversationStore
 	complete chan run.Completion
 }
 

@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/OXeu/shinona/internal/adapter/sessiontransfer"
-	"github.com/OXeu/shinona/internal/adapter/sqlite"
+	"github.com/OXeu/shinona/internal/adapter/sqlstore"
 	"github.com/OXeu/shinona/internal/auth"
 	"github.com/OXeu/shinona/internal/dbtest"
 	"github.com/OXeu/shinona/internal/run"
@@ -20,7 +20,7 @@ import (
 
 func TestAttachmentServesOnlyTheOwnersVisibleTurn(t *testing.T) {
 	ctx := t.Context()
-	repo, err := sqlite.Open(ctx, dbtest.DSN(t))
+	repo, err := sqlstore.Open(ctx, dbtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}

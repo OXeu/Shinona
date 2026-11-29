@@ -19,7 +19,7 @@ import (
 
 	"github.com/OXeu/shinona/internal/adapter/demo"
 	"github.com/OXeu/shinona/internal/adapter/sessiontransfer/sessionpb"
-	"github.com/OXeu/shinona/internal/adapter/sqlite"
+	"github.com/OXeu/shinona/internal/adapter/sqlstore"
 	"github.com/OXeu/shinona/internal/auth"
 	"github.com/OXeu/shinona/internal/dbtest"
 	"github.com/OXeu/shinona/internal/run"
@@ -158,7 +158,7 @@ func TestLiveSubscriptionStreamsDeltasAndReconcilesAfterReconnect(t *testing.T) 
 func testLiveSubscription(t *testing.T, filename string) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	repo, err := sqlite.Open(ctx, filename)
+	repo, err := sqlstore.Open(ctx, filename)
 	if err != nil {
 		t.Fatal(err)
 	}
