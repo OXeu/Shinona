@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+# Tencent SCF unpacks the archive in /var/user and runs this file.
+cd /var/user
+exec ./shinona

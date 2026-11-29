@@ -310,12 +310,10 @@ func oauthProvider(ctx context.Context, values settings.Values, origin *url.URL)
 
 func listenAddress(environment environment) (string, error) {
 	address := environment.value("SHINONA_ADDR", "127.0.0.1:8780")
-	host, _, err := net.SplitHostPort(address)
-	if err != nil {
+	if _, port, err := net.SplitHostPort(address); err != nil {
 		return "", fmt.Errorf("SHINONA_ADDR: %w", err)
-	}
-	if !isLoopback(host) {
-		return "", errors.New("SHINONA_ADDR must use a loopback host")
+	} else if port == "" {
+		return "", errors.New("SHINONA_ADDR must name a port")
 	}
 	return address, nil
 }

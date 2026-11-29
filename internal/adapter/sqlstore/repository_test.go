@@ -264,7 +264,7 @@ func TestSessionCacheObservesOtherRepositoryWrites(t *testing.T) {
 }
 
 func TestSessionCacheInvalidatesOnlyTheAffectedAccountOrSession(t *testing.T) {
-	repo, err := Open(t.Context(), ":memory:")
+	repo, err := Open(t.Context(), dbtest.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -34,7 +34,7 @@ func execute(ctx context.Context, logger *slog.Logger, args []string) error {
 	}
 	defer func() {
 		if err := repository.Close(); err != nil {
-			logger.Error("close SQLite database", "error", err)
+			logger.Error("close database", "error", err)
 		}
 	}()
 

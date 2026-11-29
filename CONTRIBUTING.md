@@ -18,6 +18,15 @@ Use `t` from `web/src/shared/i18n` for interface text, accessibility labels, and
 
 ## Database engines
 
+The store builds with SQLite by default. A deployment that does not need SQLite builds with `-tags nosqlite`, which drops the cgo driver and allows `CGO_ENABLED=0`:
+
+```sh
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags nosqlite ./cmd/shinona
+```
+
+Both builds must stay green. A test that needs SQLite carries `//go:build !nosqlite`.
+
+
 `SHINONA_DATABASE` accepts a SQLite path, `mysql://user:password@host:port/database`, or `postgres://user:password@host:port/database`. A new database is created from `internal/adapter/sqlstore/schema`, which holds one description of every table and one renderer per engine. Change the model, not the SQL.
 
 `SHINONA_TEST_MYSQL_DSN` and `SHINONA_TEST_POSTGRES_DSN` name the servers. The account in each DSN must create databases, because a test database carries the name of the test binary. The MySQL image grants a named user one database only, so CI connects as `root`. PostgreSQL makes the user from `POSTGRES_USER` a superuser. Set `SHINONA_TEST_DATABASE` to `sqlite`, `mysql`, or `postgres`.

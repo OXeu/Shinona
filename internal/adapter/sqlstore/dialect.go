@@ -6,7 +6,6 @@ import (
 
 	mysqldriver "github.com/go-sql-driver/mysql"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/mattn/go-sqlite3"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -34,8 +33,7 @@ func foreignKeyViolation(db *gorm.DB, err error) bool {
 		var postgresErr *pgconn.PgError
 		return errors.As(err, &postgresErr) && postgresErr.Code == errPostgresForeignKey
 	default:
-		sqliteErr, ok := errors.AsType[sqlite3.Error](err)
-		return ok && sqliteErr.ExtendedCode == sqlite3.ErrConstraintForeignKey
+		return sqliteForeignKeyViolation(err)
 	}
 }
 

@@ -51,10 +51,13 @@ func Register(engine string, provider Provider) {
 
 func Engine() string {
 	name := strings.ToLower(strings.TrimSpace(os.Getenv(EngineVariable)))
-	if name == "" {
-		return EngineSQLite
+	if name != "" {
+		return name
 	}
-	return name
+	if !sqliteEngineAvailable() {
+		return EngineMySQL
+	}
+	return EngineSQLite
 }
 
 func SQLite() bool {
@@ -85,19 +88,12 @@ func DSNNamed(t testing.TB, name string) string {
 		t.Skipf("%s needs an isolated MySQL database: no MySQL test provider is registered yet", t.Name())
 	case EnginePostgres:
 		t.Skipf("%s needs an isolated PostgreSQL database: set %s", t.Name(), PostgresDSNVariable)
+	case EngineSQLite:
+		t.Skipf("%s needs the SQLite driver, which this build leaves out; set %s", t.Name(), MySQLDSNVariable)
 	default:
 		t.Fatalf("%s must name a supported database engine, got %q", EngineVariable, engine)
 	}
 	return ""
-}
-
-func EngineEmptyDSN(t testing.TB, engine string) string {
-	t.Helper()
-	provider, ok := lookup(engine)
-	if !ok {
-		t.Skipf("%s needs a database test provider for engine %q", t.Name(), engine)
-	}
-	return provider.EmptyDSN(t, "schema")
 }
 
 func lookup(engine string) (Provider, bool) {
