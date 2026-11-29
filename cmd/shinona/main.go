@@ -145,36 +145,42 @@ func serve(ctx context.Context, logger *slog.Logger, environment environment) er
 		serving = true
 	}
 	stop()
+	return shutdownAll(ctx, logger, shutdownTargets{
+		server: server, serverDone: serverDone, serving: serving, serveErr: serveErr,
+		service: service, workerDone: workerDone, workspace: workspace,
+	})
+}
+
+type shutdownTargets struct {
+	server     *http.Server
+	serverDone chan error
+	serving    bool
+	serveErr   error
+	service    *run.Service
+	workerDone chan struct{}
+	workspace  run.WorkspaceTimeouts
+}
+
+// shutdownAll stops the listener, the terminals, and the workers in that order.
+// A terminal closes its PTY and workspace sequentially. Workers clean up
+// concurrently with HTTP shutdown and have a separate completion grace.
+func shutdownAll(ctx context.Context, logger *slog.Logger, targets shutdownTargets) error {
 	const httpGrace = 5 * time.Second
-	// A terminal closes its PTY and workspace sequentially. Workers clean up
-	// concurrently with HTTP shutdown and have a separate completion grace.
-	shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx),
-		httpGrace+max(2*workspace.Cleanup, workspace.WorkerShutdownTimeout()))
+	budget := httpGrace + max(2*targets.workspace.Cleanup, targets.workspace.WorkerShutdownTimeout())
+	shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), budget)
 	defer cancel()
-	httpShutdown, cancelHTTP := context.WithTimeout(shutdown, httpGrace)
-	defer cancelHTTP()
-	httpErr := server.Shutdown(httpShutdown)
-	if httpErr != nil {
-		httpErr = errors.Join(httpErr, server.Close())
-	}
-	if serving {
+
+	serveErr := targets.serveErr
+	httpErr := closeHTTP(shutdown, targets.server, httpGrace)
+	if targets.serving {
 		select {
-		case serveErr = <-serverDone:
+		case serveErr = <-targets.serverDone:
 		case <-shutdown.Done():
 			serveErr = fmt.Errorf("stop HTTP listener: %w", shutdown.Err())
 		}
 	}
-	terminalErr := service.CloseTerminals(shutdown)
-	if terminalErr != nil {
-		terminalErr = fmt.Errorf("close workspace terminals: %w", terminalErr)
-		logger.Warn("waiting for workspace terminals before closing resources", "error", terminalErr)
-		_ = service.CloseTerminals(context.WithoutCancel(shutdown))
-	}
-	workerErr := waitForWorker(shutdown, workerDone)
-	if workerErr != nil {
-		logger.Warn("waiting for agent workers before closing resources", "error", workerErr)
-		<-workerDone
-	}
+	terminalErr := closeTerminals(shutdown, targets.service, logger)
+	workerErr := closeWorkers(shutdown, targets.workerDone, logger)
 	return errors.Join(ignoreServerClosed(serveErr), httpErr, terminalErr, workerErr)
 }
 
@@ -244,6 +250,35 @@ func sameOriginJSON(next http.Handler) http.Handler {
 func ignoreServerClosed(err error) error {
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
+	}
+	return err
+}
+
+func closeHTTP(shutdown context.Context, server *http.Server, grace time.Duration) error {
+	httpShutdown, cancel := context.WithTimeout(shutdown, grace)
+	defer cancel()
+	err := server.Shutdown(httpShutdown)
+	if err != nil {
+		err = errors.Join(err, server.Close())
+	}
+	return err
+}
+
+func closeTerminals(shutdown context.Context, service *run.Service, logger *slog.Logger) error {
+	err := service.CloseTerminals(shutdown)
+	if err != nil {
+		logger.Warn("waiting for workspace terminals before closing resources", "error", err)
+		_ = service.CloseTerminals(context.WithoutCancel(shutdown))
+		return fmt.Errorf("close workspace terminals: %w", err)
+	}
+	return nil
+}
+
+func closeWorkers(shutdown context.Context, workerDone chan struct{}, logger *slog.Logger) error {
+	err := waitForWorker(shutdown, workerDone)
+	if err != nil {
+		logger.Warn("waiting for agent workers before closing resources", "error", err)
+		<-workerDone
 	}
 	return err
 }
