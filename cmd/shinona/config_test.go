@@ -155,3 +155,20 @@ func TestWebOrigin(t *testing.T) {
 		})
 	}
 }
+
+func TestListenAddressAcceptsAnyHostAndRequiresAPort(t *testing.T) {
+	for _, address := range []string{"0.0.0.0:9000", "127.0.0.1:8780", "[::]:9000", "192.168.1.20:5174"} {
+		accepted, err := listenAddress(environment{"SHINONA_ADDR": address})
+		if err != nil || accepted != address {
+			t.Fatalf("listenAddress(%q) = %q, %v", address, accepted, err)
+		}
+	}
+	for _, address := range []string{"127.0.0.1", "0.0.0.0:", "::"} {
+		if _, err := listenAddress(environment{"SHINONA_ADDR": address}); err == nil {
+			t.Fatalf("listenAddress(%q) accepted a missing port", address)
+		}
+	}
+	if fallback, err := listenAddress(environment{}); err != nil || fallback != "127.0.0.1:8780" {
+		t.Fatalf("default address = %q, %v", fallback, err)
+	}
+}

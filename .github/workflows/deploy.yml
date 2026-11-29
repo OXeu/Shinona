@@ -67,7 +67,7 @@ jobs:
         run: |
           docker run --detach --name shinona-probe --network host \
             --env SHINONA_DATABASE="$PROBE_DATABASE" \
-            --env SHINONA_PORT=9000 \
+            --env SHINONA_WEB_ORIGIN=http://127.0.0.1:9000 \
             "${{ steps.name.outputs.value }}:$GITHUB_SHA"
           status=failed
           for attempt in $(seq 1 40); do

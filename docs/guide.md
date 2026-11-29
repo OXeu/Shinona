@@ -24,7 +24,7 @@ Open `http://127.0.0.1:5173`. Vite proxies `/auth`, `/api/v1/`, and the `/api/te
 
 ### Preview on a trusted LAN
 
-Start the API with `SHINONA_WEB_ORIGIN` set to the exact address other devices use, for example `http://192.168.1.20:5174`. Keep `SHINONA_ADDR` on loopback. Build the web app and serve the preview on all IPv4 interfaces.
+Start the API with `SHINONA_WEB_ORIGIN` set to the exact address other devices use, for example `http://192.168.1.20:5174`. Set `SHINONA_ADDR` to `0.0.0.0:8780` when another device connects. Build the web app and serve the preview on all IPv4 interfaces.
 
 ```sh
 npm --prefix web run build
@@ -39,7 +39,7 @@ Shinona supports English (US), Simplified Chinese (China), and Traditional Chine
 
 ## Settings
 
-Set the listen address with `SHINONA_ADDR`, the database with `SHINONA_DATABASE`, and the browser origin with `SHINONA_WEB_ORIGIN` in the startup environment or `.env`. If upgrading from a release with a saved Web origin, copy its value to `SHINONA_WEB_ORIGIN` before restarting. Shinona removes retired settings from SQLite at startup.
+Set the listen address with `SHINONA_ADDR`, the database with `SHINONA_DATABASE`, and the browser origin with `SHINONA_WEB_ORIGIN` in the startup environment or `.env`. If upgrading from a release with a saved Web origin, copy its value to `SHINONA_WEB_ORIGIN` before restarting.
 
 Password and OAuth sign-in limits are per IPv4 address or IPv6 /64 network. If you run Shinona behind a reverse proxy, set `SHINONA_TRUSTED_PROXIES` to the proxy's CIDR range and have the proxy append the client address to `X-Forwarded-For`.
 
@@ -247,7 +247,7 @@ Tools accept an optional integer `timeout` in seconds from the tool call. Withou
 
 SQLite stores conversations, thinking previews, and tool previews. Prompts are limited to 8,000 Unicode code points, image attachments to four images totaling 4 MiB per submission, and REST request bodies to 6 MiB. The initial workspace tools are text read, text write, and the `bash` command tool. The command tool uses Bash when available and falls back to `sh`. File tool operations are capped at 64 KiB and command output at 16 KiB per stream.
 
-The API listens on loopback. The skeleton uses Vite for frontend development and has process-level sign-in throttling. Production serving, distributed rate limiting, provider quotas, and multi-worker coordination are outside this pass.
+The API listens where `SHINONA_ADDR` points. The skeleton uses Vite for frontend development and has process-level sign-in throttling. Production serving, distributed rate limiting, provider quotas, and multi-worker coordination are outside this pass.
 
 Existing pre-login runs stay private until an operator assigns them. Stop the server, use the same database, and run `go run ./cmd/shinona adopt-legacy USER_ID`. Each old run becomes its own conversation. Old unfinished runs are imported as failed. The command preserves completed prompts and results.
 
@@ -287,4 +287,4 @@ Set these repository secrets:
 
 The MySQL account needs the right to create databases and tables, because the function creates its schema on the first start. The database has to be reachable from `SCF_VPC_ID`, so give the function the same VPC and subnet as the database or a peering path to it.
 
-The server refuses to listen on anything but a loopback address. The platform reaches only a port bound to the instance, so the image runs a forwarder: `socat` listens on `SHINONA_PORT` and passes traffic to `SHINONA_ADDR`. `SHINONA_PORT` defaults to `9000`, which is the port a web function expects. Keep `SHINONA_ADDR` on loopback.
+The image listens on `0.0.0.0:9000`, the port a web function expects. `SHINONA_WEB_ORIGIN` must name the origin that reaches the function, because the server rejects a request whose host differs from it; that check blocks DNS rebinding and is not a loopback restriction.
