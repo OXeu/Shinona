@@ -14,29 +14,29 @@ import (
 type SettingsStore struct{ pools }
 
 type settingValue struct {
-	Key   settings.Key
+	Key   settings.Key `gorm:"column:setting_key"`
 	Value string
 }
 
 type modelSettingValue struct {
 	OwnerID string
-	Key     settings.Key
+	Key     settings.Key `gorm:"column:setting_key"`
 	Value   string
 }
 
 func (r *SettingsStore) SettingOverrides(ctx context.Context) (settings.OverrideSnapshot, error) {
 	var rows []struct {
 		Revision int64
-		Key      *settings.Key
+		Key      *settings.Key `gorm:"column:setting_key"`
 		Value    string
 	}
 	err := r.read.WithContext(ctx).Raw(`
-		SELECT revision, key, COALESCE(value, '') AS value
+		SELECT revision, setting_key, COALESCE(value, '') AS value
 		FROM instance_settings_revision
 		LEFT JOIN (
-			SELECT key, value FROM instance_setting_values
+			SELECT setting_key, value FROM instance_setting_values
 			UNION ALL
-			SELECT key, value FROM instance_setting_secrets
+			SELECT setting_key, value FROM instance_setting_secrets
 		) ON TRUE
 		WHERE id = 1
 	`).Scan(&rows).Error
@@ -80,9 +80,9 @@ func (r *SettingsStore) SaveSettingOverrides(ctx context.Context, expectedRevisi
 
 func (r *SettingsStore) ModelSettings(ctx context.Context, owner string) (settings.Values, error) {
 	return readSettingValues(r.read.WithContext(ctx).Raw(`
-		SELECT key, value FROM model_setting_values WHERE owner_id = ?
+		SELECT setting_key, value FROM model_setting_values WHERE owner_id = ?
 		UNION ALL
-		SELECT key, value FROM model_setting_secrets WHERE owner_id = ?
+		SELECT setting_key, value FROM model_setting_secrets WHERE owner_id = ?
 	`, owner, owner))
 }
 

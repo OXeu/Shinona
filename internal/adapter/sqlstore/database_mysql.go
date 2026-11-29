@@ -84,39 +84,13 @@ func openMySQL(ctx context.Context, dsn string, storeConfig Config) (*Database, 
 	return newDatabase(db, db, storeConfig.TranscriptCacheBytes), nil
 }
 
-var mysqlMigrations = [...]func(*gorm.DB) error{initializeMySQLSchema}
+var mysqlMigrations = []func(*gorm.DB) error{initializeMySQLSchema}
+
+const mysqlMigrationTable = `CREATE TABLE IF NOT EXISTS schema_migrations (
+	version INT NOT NULL PRIMARY KEY,
+	applied_at DATETIME(6) NOT NULL
+)`
 
 func migrateMySQL(db *gorm.DB) error {
-	if err := db.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
-		version INT NOT NULL PRIMARY KEY,
-		applied_at DATETIME(6) NOT NULL
-	)`).Error; err != nil {
-		return err
-	}
-	version, err := mysqlSchemaVersion(db)
-	if err != nil || version >= len(mysqlMigrations) {
-		return err
-	}
-	for index := version; index < len(mysqlMigrations); index++ {
-		if err := mysqlMigrations[index](db); err != nil {
-			return fmt.Errorf("MySQL migration %d: %w", index+1, err)
-		}
-		if err := db.Exec("INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)",
-			index+1, time.Now().UTC()).Error; err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func mysqlSchemaVersion(db *gorm.DB) (int, error) {
-	var version int
-	err := db.Raw("SELECT COALESCE(MAX(version), 0) FROM schema_migrations").Row().Scan(&version)
-	if err != nil {
-		return 0, err
-	}
-	if version > len(mysqlMigrations) {
-		return 0, fmt.Errorf("unsupported MySQL schema version %d", version)
-	}
-	return version, nil
+	return migrateVersioned(db, mysqlMigrations, mysqlMigrationTable)
 }

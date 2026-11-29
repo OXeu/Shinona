@@ -193,7 +193,7 @@ func (r *ConversationStore) readTranscriptUpdate(ctx context.Context, owner, id 
 	var options []byte
 	// Keep the versions, cursor, and required bodies in the same read snapshot.
 	err := r.read.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		state, err := transcriptState(ctx, tx.Statement.ConnPool, owner, id)
+		state, err := transcriptState(ctx, tx, owner, id)
 		if err != nil || state == nil {
 			return err
 		}

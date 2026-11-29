@@ -181,7 +181,7 @@ func (r *ConversationStore) transcript(ctx context.Context, ownerID, sessionID s
 	var turns []transcriptRow
 	var earlier transcriptRow
 	err := r.read.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		state, err := transcriptState(ctx, tx.Statement.ConnPool, ownerID, sessionID)
+		state, err := transcriptState(ctx, tx, ownerID, sessionID)
 		if err != nil || state == nil {
 			return err
 		}

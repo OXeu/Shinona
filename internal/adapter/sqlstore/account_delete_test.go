@@ -32,7 +32,6 @@ func TestDeleteAccountClearsOwnedRowsAndRejectsLateWrites(t *testing.T) {
 		&projectRow{ID: "other-project", OwnerID: admin, Name: "Project"},
 		&sessionRow{ID: "chat", OwnerID: owner, ProjectID: "project", CreatedAt: now, UpdatedAt: now},
 		&workspaceRootRow{OwnerID: owner, ProjectID: "project", Root: "src"},
-		&legacyWorkspaceRootRow{OwnerID: owner, SessionID: "chat", Root: "old-src"},
 		&row{ID: "running-turn", OwnerID: owner, SessionID: "chat", Status: run.Running, CreatedAt: now, UpdatedAt: now},
 		&runAttachmentRow{TurnID: "running-turn", Content: []byte("attachment")},
 		&settingsRow{OwnerID: owner},
@@ -74,7 +73,7 @@ func TestDeleteAccountClearsOwnedRowsAndRejectsLateWrites(t *testing.T) {
 	assertRows := func(expected int64) {
 		t.Helper()
 		for _, model := range []interface{ TableName() string }{
-			&row{}, &workspaceRootRow{}, &legacyWorkspaceRootRow{}, &sessionRow{}, &projectRow{},
+			&row{}, &workspaceRootRow{}, &sessionRow{}, &projectRow{},
 			&settingsRow{}, &composerDefaultsRow{}, &mcpServerRow{}, &mcpServerSecretRow{}, &mcpGrantRow{},
 			&e2bWorkspaceRow{}, &projectSandboxRow{}, &sshServerRow{}, &avatarRow{}, &emailChallengeRow{},
 			&identityRow{}, &loginRow{}, &flowRow{},

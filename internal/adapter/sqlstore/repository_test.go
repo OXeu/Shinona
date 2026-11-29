@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -16,7 +15,6 @@ import (
 	"github.com/OXeu/shinona/internal/auth"
 	"github.com/OXeu/shinona/internal/dbtest"
 	"github.com/OXeu/shinona/internal/run"
-	"github.com/OXeu/shinona/internal/sandbox"
 )
 
 func seedAccounts(t testing.TB, repo *Database, owners ...string) {
@@ -383,6 +381,7 @@ func TestDelayedCompletionPreservesNewerSessionActivity(t *testing.T) {
 }
 
 func TestRetryCopiesStoredAttachmentsInSQLite(t *testing.T) {
+	dbtest.SkipUnlessSQLite(t, "the fixture writes an inline image with the SQLite json_set function")
 	ctx := t.Context()
 	repo, err := Open(ctx, dbtest.DSNNamed(t, "retry"))
 	if err != nil {
@@ -786,188 +785,6 @@ func TestHistoryStartsAtLatestEligibleCompaction(t *testing.T) {
 	}
 	if len(history[1].Images) != 1 || history[1].Images[0].Data != "cGhvdG8=" {
 		t.Fatalf("the later turn did not replay its original attachment: %+v", history[1].Images)
-	}
-}
-
-func TestLegacyRunsStayPrivateAndCanBeAdopted(t *testing.T) {
-	dbtest.SkipUnlessSQLite(t, "the fixture builds a legacy SQLite schema")
-	ctx := t.Context()
-	filename := dbtest.DSNNamed(t, "shinona")
-	old, err := sql.Open("sqlite3", filename)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = old.ExecContext(ctx, `
-		CREATE TABLE runs (
-			id text primary key, prompt text not null, status text not null, output text,
-			created_at datetime not null, updated_at datetime not null
-		);
-		INSERT INTO runs VALUES
-			('finished', 'original prompt', 'SUCCEEDED', 'original output', '2026-01-01', '2026-01-01'),
-			('pending', 'old queued prompt', 'QUEUED', '', '2026-01-01', '2026-01-01');
-	`)
-	if err != nil {
-		_ = old.Close()
-		t.Fatal(err)
-	}
-	if err := old.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	repo, err := Open(ctx, filename)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := repo.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
-	owner := auth.User{ID: "user-id", Email: "person@example.test"}
-	if err := repo.Accounts.CreatePasswordUser(ctx, owner, []byte("test-digest")); err != nil {
-		t.Fatal(err)
-	}
-
-	if claimed, err := repo.Conversations.ClaimNext(ctx, time.Now().UTC()); err != nil || claimed != nil {
-		t.Fatalf("unowned run should stay off the queue: %+v, %v", claimed, err)
-	}
-	if list, err := repo.Conversations.SessionListSnapshot(ctx, owner.ID, nil, 10); err != nil || len(list.Sessions) != 0 {
-		t.Fatalf("unowned run should stay private: %+v, %v", list.Sessions, err)
-	}
-	if count, err := repo.Conversations.AdoptLegacy(ctx, owner.ID); err != nil || count != 2 {
-		t.Fatalf("adopt legacy runs: %d, %v", count, err)
-	}
-	if count, err := repo.Conversations.AdoptLegacy(ctx, owner.ID); err != nil || count != 0 {
-		t.Fatalf("repeat adoption: %d, %v", count, err)
-	}
-	finished, err := repo.Conversations.Transcript(ctx, owner.ID, "finished", 10)
-	if err != nil || finished == nil || len(finished.Turns) != 1 ||
-		finished.Turns[0].Output != "original output" || finished.Turns[0].Prompt != "original prompt" {
-		t.Fatalf("existing result was lost: %+v, %v", finished, err)
-	}
-	pending, err := repo.Conversations.Transcript(ctx, owner.ID, "pending", 10)
-	if err != nil || pending == nil || len(pending.Turns) != 1 || pending.Turns[0].Status != run.Failed {
-		t.Fatalf("old unfinished run should be imported as failed: %+v, %v", pending, err)
-	}
-	if other, err := repo.Conversations.Transcript(ctx, "other-owner", "finished", 10); err != nil || other != nil {
-		t.Fatalf("migration exposed cross-account data: %+v, %v", other, err)
-	}
-
-	if err := repo.Settings.SetPolicy(ctx, owner.ID, sandbox.Shared); err != nil {
-		t.Fatal(err)
-	}
-	reopened, err := Open(ctx, filename)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := reopened.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
-	if policy, err := reopened.Settings.Policy(ctx, owner.ID); err != nil || policy != sandbox.Shared {
-		t.Fatalf("preference was not persisted: %q, %v", policy, err)
-	}
-}
-
-func TestOpenMigratesSessionAndQueueIndexes(t *testing.T) {
-	dbtest.SkipUnlessSQLite(t, "the test inspects SQLite index definitions")
-	ctx := t.Context()
-	filename := filepath.Join(t.TempDir(), "shinona.db")
-	old := openSchemaFixture(t, filename, 1)
-	seedAccounts(t, old, "owner")
-	if err := old.db.Exec(`DROP INDEX idx_sessions_recent;
-		DROP INDEX idx_runs_session_status_sequence;
-		CREATE INDEX idx_runs_session_status ON runs(session_id, status)`).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := old.Conversations.CreateSession(ctx, run.Session{ID: "stored", OwnerID: "owner", Title: "Stored session"}); err != nil {
-		t.Fatal(err)
-	}
-	markUnversioned(t, old)
-	if err := old.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	repo, err := Open(ctx, filename)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = repo.Close() })
-	list, err := repo.Conversations.SessionListSnapshot(ctx, "owner", nil, 30)
-	sessions := list.Sessions
-	if err != nil || len(sessions) != 1 || sessions[0].ID != "stored" {
-		t.Fatalf("recent sessions after upgrade: %+v, %v", sessions, err)
-	}
-
-	type planStep struct{ Detail string }
-	for _, tc := range []struct {
-		project *string
-		index   string
-	}{
-		{index: "idx_sessions_recent (owner_id=?)"},
-		{project: new("named-project"), index: "idx_sessions_project_recent (owner_id=? AND project_id=?)"},
-		{project: new(""), index: "idx_sessions_project_recent (owner_id=? AND project_id=?)"},
-	} {
-		args := []any{[]run.Status{run.Queued, run.Running}, "owner"}
-		filter := ""
-		if tc.project != nil {
-			filter = " AND project_id = ?"
-			args = append(args, *tc.project)
-		}
-		var plan []planStep
-		err := repo.db.Raw(`EXPLAIN QUERY PLAN
-			SELECT agent_sessions.*, EXISTS (SELECT 1 FROM runs WHERE session_id = agent_sessions.id AND status IN ?) AS has_active
-			FROM agent_sessions WHERE owner_id = ? AND archived_at IS NULL`+filter+`
-			ORDER BY pinned DESC, updated_at DESC, id DESC LIMIT 30`, args...).Scan(&plan).Error
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, expected := range []string{tc.index, "COVERING INDEX idx_runs_session_status_sequence"} {
-			if !slices.ContainsFunc(plan, func(step planStep) bool { return strings.Contains(step.Detail, expected) }) {
-				t.Errorf("expected %s in session list query plan: %+v", expected, plan)
-			}
-		}
-		if slices.ContainsFunc(plan, func(step planStep) bool { return strings.Contains(step.Detail, "TEMP B-TREE") }) {
-			t.Errorf("expected the session list index to satisfy the sort: %+v", plan)
-		}
-	}
-	if repo.db.Migrator().HasIndex(&row{}, "idx_runs_session_status") {
-		t.Error("the superseded two-column index is still present")
-	}
-	var queuePartial bool
-	if err := repo.db.Raw(`SELECT partial FROM pragma_index_list('runs') WHERE name = 'idx_runs_queue'`).Row().Scan(&queuePartial); err != nil {
-		t.Fatal(err)
-	}
-	if !queuePartial {
-		t.Error("the queue index includes completed turns")
-	}
-	var plan []planStep
-	stmt := eligibleTurns(repo.db.Session(&gorm.Session{DryRun: true})).
-		Order("candidate.created_at, candidate.id").Limit(1).Find(&[]struct{ ID string }{}).Statement
-	err = repo.db.Raw("EXPLAIN QUERY PLAN "+stmt.SQL.String(), stmt.Vars...).Scan(&plan).Error
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, expected := range []string{
-		"USING INDEX idx_runs_queue",
-		"SEARCH earlier USING COVERING INDEX idx_runs_session_status_sequence (session_id=? AND status=? AND sequence<?)",
-	} {
-		if !slices.ContainsFunc(plan, func(step planStep) bool { return strings.Contains(step.Detail, expected) }) {
-			t.Errorf("expected %s in the queued turn query plan: %+v", expected, plan)
-		}
-	}
-	if slices.ContainsFunc(plan, func(step planStep) bool { return strings.Contains(step.Detail, "TEMP B-TREE") }) {
-		t.Errorf("expected the queue index to satisfy the full sort: %+v", plan)
-	}
-	var recoveryPlan []planStep
-	if err := repo.db.Raw("EXPLAIN QUERY PLAN SELECT id FROM runs WHERE status = ?", run.Running).Scan(&recoveryPlan).Error; err != nil {
-		t.Fatal(err)
-	}
-	if !slices.ContainsFunc(recoveryPlan, func(step planStep) bool {
-		return strings.Contains(step.Detail, "USING INDEX idx_runs_executing_project")
-	}) {
-		t.Errorf("expected restart recovery to use the running-turn index: %+v", recoveryPlan)
 	}
 }
 

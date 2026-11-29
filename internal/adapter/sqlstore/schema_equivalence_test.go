@@ -1,13 +1,14 @@
 package sqlstore
 
 import (
-	"context"
 	"fmt"
 	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
 	"testing"
+
+	"gorm.io/gorm"
 
 	"github.com/OXeu/shinona/internal/dbtest"
 )
@@ -60,13 +61,9 @@ func affinityOfMySQL(declared string) string {
 	}
 }
 
-func inspectSQLite(t *testing.T, ctx context.Context) schemaModel {
+func inspectSQLite(t *testing.T, db *gorm.DB) schemaModel {
 	t.Helper()
-	store, err := OpenWithConfig(ctx, filepath.Join(t.TempDir(), "schema.db"), DefaultConfig())
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	store := struct{ db *gorm.DB }{db: db}
 	model := schemaModel{}
 	var names []string
 	if err := store.db.Raw(`SELECT name FROM sqlite_master WHERE type = 'table'
@@ -150,18 +147,9 @@ func dropPrimaryKey(uniqueKeys, primaryKey []string) []string {
 	return kept
 }
 
-func inspectMySQL(t *testing.T, ctx context.Context) schemaModel {
+func inspectMySQL(t *testing.T, db *gorm.DB, schema string) schemaModel {
 	t.Helper()
-	dsn := dbtest.MySQLDSN(t)
-	schema, err := schemaName(dsn)
-	if err != nil {
-		t.Fatalf("read schema name: %v", err)
-	}
-	store, err := OpenWithConfig(ctx, dsn, DefaultConfig())
-	if err != nil {
-		t.Fatalf("open mysql: %v", err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	store := struct{ db *gorm.DB }{db: db}
 	model := schemaModel{}
 	var names []string
 	if err := store.db.Raw(`SELECT TABLE_NAME FROM information_schema.TABLES
@@ -275,8 +263,23 @@ func normalizeTable(table *schemaTable) {
 
 func TestSchemaEnginesAgree(t *testing.T) {
 	ctx := t.Context()
-	sqlite := inspectSQLite(t, ctx)
-	mysql := inspectMySQL(t, ctx)
+	sqliteStore, err := OpenWithConfig(ctx, filepath.Join(t.TempDir(), "schema.db"), DefaultConfig())
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	t.Cleanup(func() { _ = sqliteStore.Close() })
+	mysqlDSN := dbtest.MySQLDSN(t)
+	mysqlSchema, err := schemaName(mysqlDSN)
+	if err != nil {
+		t.Fatalf("read schema name: %v", err)
+	}
+	mysqlStore, err := OpenWithConfig(ctx, mysqlDSN, DefaultConfig())
+	if err != nil {
+		t.Fatalf("open mysql: %v", err)
+	}
+	t.Cleanup(func() { _ = mysqlStore.Close() })
+	sqlite := inspectSQLite(t, sqliteStore.db)
+	mysql := inspectMySQL(t, mysqlStore.db, mysqlSchema)
 	for _, name := range sortedTableNames(sqlite) {
 		other, ok := mysql[name]
 		if !ok {

@@ -104,13 +104,3 @@ func projectSandboxRecord(tx *gorm.DB, ownerID, projectID string, config run.Pro
 	}
 	return record, nil
 }
-
-func retainE2BProjectProviders(db *gorm.DB) error {
-	return db.Exec(`INSERT INTO project_sandbox_settings (owner_id, project_id, provider, template, timeout_seconds, on_timeout)
-		SELECT DISTINCT box.owner_id, box.project_id, 'e2b', '', 0, ''
-		FROM e2b_project_workspaces AS box
-		WHERE box.project_id = '' OR EXISTS (
-			SELECT 1 FROM projects WHERE owner_id = box.owner_id AND id = box.project_id
-		)
-		ON CONFLICT (owner_id, project_id) DO NOTHING`).Error
-}

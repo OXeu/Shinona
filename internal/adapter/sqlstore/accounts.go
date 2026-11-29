@@ -83,7 +83,7 @@ func accountCredentials(db *gorm.DB, owner, sessionKey string, now time.Time) (a
 	}
 	err := db.Model(&userRow{}).Select("users.*, login_sessions.authenticated_at").
 		Joins("JOIN login_sessions ON login_sessions.owner_id = users.id").
-		Take(&entry, "users.id = ? AND users.disabled = ? AND login_sessions.key = ? AND login_sessions.expires_at > ?",
+		Take(&entry, "users.id = ? AND users.disabled = ? AND login_sessions.session_key = ? AND login_sessions.expires_at > ?",
 			owner, false, sessionKey, now).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return auth.CredentialState{}, auth.ErrRecentSignIn
@@ -292,5 +292,5 @@ func revokeOtherSessions(tx *gorm.DB, owner, keep string) error {
 	if err := tx.Delete(&emailChallengeRow{}, "owner_id = ? AND session_key <> ?", owner, keep).Error; err != nil {
 		return err
 	}
-	return tx.Delete(&loginRow{}, "owner_id = ? AND key <> ?", owner, keep).Error
+	return tx.Delete(&loginRow{}, "owner_id = ? AND session_key <> ?", owner, keep).Error
 }

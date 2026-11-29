@@ -75,7 +75,7 @@ func (c *latestTranscriptCache) discard(entry *latestTranscriptPage) {
 }
 
 func (r *ConversationStore) TranscriptState(ctx context.Context, owner, id string) (*run.TranscriptState, error) {
-	return transcriptState(ctx, r.read.Statement.ConnPool, owner, id)
+	return transcriptState(ctx, r.read.WithContext(ctx), owner, id)
 }
 
 type transcriptHeadRow struct {
@@ -87,8 +87,8 @@ func (r transcriptHeadRow) state() run.TranscriptState {
 	return run.TranscriptState{Session: describeSession(r.Session), HeadID: r.HeadID}
 }
 
-func transcriptState(ctx context.Context, conn gorm.ConnPool, owner, id string) (*run.TranscriptState, error) {
-	current, err := readTranscriptHead(ctx, conn, owner, id)
+func transcriptState(ctx context.Context, db *gorm.DB, owner, id string) (*run.TranscriptState, error) {
+	current, err := readTranscriptHead(ctx, db, owner, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -109,11 +109,11 @@ const transcriptHeadQuery = `SELECT project_id, title, turn_count,
 		ORDER BY sequence DESC LIMIT 1), '')
 	FROM agent_sessions WHERE owner_id = ? AND id = ? AND archived_at IS NULL`
 
-func readTranscriptHead(ctx context.Context, conn gorm.ConnPool, owner, id string) (transcriptHeadRow, error) {
-	defer timing.Start(ctx, "sqlite")()
+func readTranscriptHead(ctx context.Context, db *gorm.DB, owner, id string) (transcriptHeadRow, error) {
+	defer timing.Start(ctx, engineOf(db))()
 	current := transcriptHeadRow{Session: sessionRow{ID: id, OwnerID: owner}}
 	session := &current.Session
-	err := conn.QueryRowContext(ctx, transcriptHeadQuery, owner, id).Scan(
+	err := db.Raw(transcriptHeadQuery, owner, id).Row().Scan(
 		&session.ProjectID, &session.Title, &session.TurnCount,
 		&session.CreatedAt, &session.UpdatedAt, &session.Pinned, &session.CustomTitle,
 		&session.ReadThrough, &session.HasActive, &current.HeadID,

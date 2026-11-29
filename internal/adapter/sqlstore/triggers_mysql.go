@@ -7,40 +7,8 @@ import (
 	"gorm.io/gorm"
 )
 
-const mysqlRevisionOwnerExists = "EXISTS (SELECT 1 FROM users WHERE id = %s.owner_id)"
-
 const mysqlRevisionBump = `INSERT INTO session_list_revisions (owner_id, revision) %s
 	ON DUPLICATE KEY UPDATE revision = revision + 1`
-
-type revisionTrigger struct {
-	table   string
-	columns []string
-	insert  string
-	delete  string
-	update  string
-}
-
-func revisionTriggers() []revisionTrigger {
-	return []revisionTrigger{
-		{
-			table:   "agent_sessions",
-			columns: []string{"owner_id", "project_id", "id", "title", "custom_title", "turn_count", "updated_at", "pinned", "read_through", "archived_at"},
-		},
-		{
-			table:   "projects",
-			columns: []string{"owner_id", "id", "name"},
-		},
-		{
-			table:   "runs",
-			columns: []string{"owner_id", "session_id", "status"},
-			insert:  "NEW.status IN ('QUEUED','RUNNING')",
-			delete:  "OLD.status IN ('QUEUED','RUNNING')",
-			update: `(NEW.status IN ('QUEUED','RUNNING')) <> (OLD.status IN ('QUEUED','RUNNING'))
-				OR ((NEW.status IN ('QUEUED','RUNNING') OR OLD.status IN ('QUEUED','RUNNING'))
-					AND (NOT (NEW.owner_id <=> OLD.owner_id) OR NOT (NEW.session_id <=> OLD.session_id)))`,
-		},
-	}
-}
 
 func changedColumns(columns []string) string {
 	checks := make([]string, 0, len(columns))
@@ -83,7 +51,7 @@ func revisionTriggerBody(trigger revisionTrigger, operation string, owners []str
 		var predicates []string
 		switch {
 		case operation == "delete":
-			predicates = append(predicates, fmt.Sprintf(mysqlRevisionOwnerExists, owner))
+			predicates = append(predicates, fmt.Sprintf(revisionOwnerExistsSQL, owner))
 		case trigger.table == "runs":
 			predicates = append(predicates, owner+".owner_id IS NOT NULL")
 		}
@@ -98,7 +66,7 @@ func revisionTriggerBody(trigger revisionTrigger, operation string, owners []str
 	}
 	indented := strings.ReplaceAll(body, "\n\t\t", "\n\t\t\t")
 	if operation == "update" {
-		condition := trigger.update
+		condition := fmt.Sprintf(trigger.update, "<=>", "<=>")
 		if trigger.table != "runs" {
 			condition = changedColumns(trigger.columns)
 		}

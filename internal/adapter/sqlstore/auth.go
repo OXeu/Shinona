@@ -47,7 +47,7 @@ type identityRow struct {
 func (identityRow) TableName() string { return "oauth_identities" }
 
 type loginRow struct {
-	Key             string    `gorm:"primaryKey"`
+	Key             string    `gorm:"primaryKey;column:session_key"`
 	OwnerID         string    `gorm:"not null;index"`
 	ExpiresAt       time.Time `gorm:"not null;index"`
 	AuthenticatedAt time.Time
@@ -56,7 +56,7 @@ type loginRow struct {
 func (loginRow) TableName() string { return "login_sessions" }
 
 type flowRow struct {
-	Key        string    `gorm:"primaryKey"`
+	Key        string    `gorm:"primaryKey;column:flow_key"`
 	Nonce      string    `gorm:"not null"`
 	Verifier   string    `gorm:"not null"`
 	ExpiresAt  time.Time `gorm:"not null;index"`
@@ -161,7 +161,7 @@ func (r *AccountStore) SessionUser(ctx context.Context, key string, now time.Tim
 	err := r.read.WithContext(ctx).Model(&userRow{}).
 		Select("users.*, login_sessions.expires_at AS session_expiry").
 		Joins("JOIN login_sessions ON login_sessions.owner_id = users.id").
-		Take(&entry, "login_sessions.`key` = ? AND login_sessions.expires_at > ? AND users.disabled = ?", key, now, false).Error
+		Take(&entry, "login_sessions.session_key = ? AND login_sessions.expires_at > ? AND users.disabled = ?", key, now, false).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
 	}
@@ -180,7 +180,7 @@ func (r *AccountStore) SessionUser(ctx context.Context, key string, now time.Tim
 func (r *AccountStore) DeleteSession(ctx context.Context, key string) error {
 	done := r.sessions.change(key, "")
 	defer done()
-	return r.db.WithContext(ctx).Delete(&loginRow{}, "`key` = ?", key).Error
+	return r.db.WithContext(ctx).Delete(&loginRow{}, "session_key = ?", key).Error
 }
 
 func (r *AccountStore) SaveFlow(ctx context.Context, flow auth.Flow, now time.Time) error {
@@ -201,13 +201,13 @@ func (r *AccountStore) ConsumeFlow(ctx context.Context, key string, now time.Tim
 	var flow *auth.Flow
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var records []flowRow
-		if err := tx.Where("`key` = ? AND expires_at > ?", key, now).Limit(1).Find(&records).Error; err != nil {
+		if err := tx.Where("flow_key = ? AND expires_at > ?", key, now).Limit(1).Find(&records).Error; err != nil {
 			return err
 		}
 		if len(records) == 0 {
 			return nil
 		}
-		result := tx.Where("`key` = ?", key).Delete(&flowRow{})
+		result := tx.Where("flow_key = ?", key).Delete(&flowRow{})
 		if result.Error != nil {
 			return result.Error
 		}

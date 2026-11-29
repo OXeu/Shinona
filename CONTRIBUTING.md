@@ -16,6 +16,12 @@ The style lint rejects `outline-offset` in CSS and Vue styles and checks JavaScr
 
 Use `t` from `web/src/shared/i18n` for interface text, accessibility labels, and toast messages. Add new keys to all three catalogs and use named placeholders for variable text. Use the locale-aware time formatter in session views. The HTTP API returns stable error codes for the front end to translate. Catalog tests check for missing keys and inconsistent placeholders.
 
+## Database engines
+
+`SHINONA_DATABASE` accepts a SQLite path, `mysql://user:password@host:port/database`, or `postgres://user:password@host:port/database`. A new database is created from `internal/adapter/sqlstore/schema`, which holds one description of every table and one renderer per engine. Change the model, not the SQL.
+
+`SHINONA_TEST_MYSQL_DSN` and `SHINONA_TEST_POSTGRES_DSN` name the servers. Each test creates its own database on the server it names. Set `SHINONA_TEST_DATABASE` to `sqlite`, `mysql`, or `postgres`.
+
 ## Database engine tests
 
 Tests that need a database ask `internal/dbtest` for an isolated one. Never pass `":memory:"` or a `t.TempDir()` path to a store constructor. Select the engine with `SHINONA_TEST_DATABASE`, which accepts `sqlite` and defaults to it.

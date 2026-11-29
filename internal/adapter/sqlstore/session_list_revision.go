@@ -40,10 +40,6 @@ func (r *ConversationStore) SessionListSnapshot(ctx context.Context, owner strin
 
 const revisionOwnerExists = "EXISTS (SELECT 1 FROM users WHERE id = %s.owner_id)"
 
-func initSessionListRevisions(db *gorm.DB) error {
-	return installSessionListRevisionTriggers(db, "")
-}
-
 func installSessionListRevisionTriggers(db *gorm.DB, ownerCheck string) error {
 	for _, table := range []struct {
 		name    string

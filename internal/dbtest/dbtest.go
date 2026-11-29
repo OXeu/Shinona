@@ -11,8 +11,9 @@ import (
 const EngineVariable = "SHINONA_TEST_DATABASE"
 
 const (
-	EngineSQLite = "sqlite"
-	EngineMySQL  = "mysql"
+	EngineSQLite   = "sqlite"
+	EngineMySQL    = "mysql"
+	EnginePostgres = "postgres"
 )
 
 type Provider interface {
@@ -68,6 +69,8 @@ func DSNNamed(t testing.TB, name string) string {
 	switch engine {
 	case EngineMySQL:
 		t.Skipf("%s needs an isolated MySQL database: no MySQL test provider is registered yet", t.Name())
+	case EnginePostgres:
+		t.Skipf("%s needs an isolated PostgreSQL database: set %s", t.Name(), PostgresDSNVariable)
 	default:
 		t.Fatalf("%s must name a supported database engine, got %q", EngineVariable, engine)
 	}

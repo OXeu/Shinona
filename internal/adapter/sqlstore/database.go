@@ -91,6 +91,9 @@ func OpenWithConfig(ctx context.Context, dsn string, config Config) (*Database, 
 	if isMySQLDSN(dsn) {
 		return openMySQL(ctx, dsn, config)
 	}
+	if isPostgresDSN(dsn) {
+		return openPostgres(ctx, dsn, config)
+	}
 	filename := dsn
 	if config.ReadConnections < 1 || config.ReadConnections > MaxReadConnections {
 		return nil, fmt.Errorf("SQLite read connections must be between 1 and %d", MaxReadConnections)

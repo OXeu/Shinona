@@ -10,14 +10,6 @@ import (
 	"github.com/OXeu/shinona/internal/run"
 )
 
-type legacyWorkspaceRootRow struct {
-	OwnerID   string `gorm:"primaryKey;not null"`
-	SessionID string `gorm:"primaryKey;not null"`
-	Root      string `gorm:"not null"`
-}
-
-func (legacyWorkspaceRootRow) TableName() string { return "workspace_roots" }
-
 type workspaceRootRow struct {
 	OwnerID   string `gorm:"primaryKey;not null"`
 	ProjectID string `gorm:"primaryKey;not null"`
@@ -25,33 +17,6 @@ type workspaceRootRow struct {
 }
 
 func (workspaceRootRow) TableName() string { return "project_workspace_roots" }
-
-func migrateWorkspaceRoots(db *gorm.DB) error {
-	return db.Transaction(func(tx *gorm.DB) error {
-		// Creating and populating the table in one transaction makes this a
-		// one-time migration, including when the user later clears a choice.
-		migrator := tx.Migrator()
-		if migrator.HasTable(&workspaceRootRow{}) {
-			return nil
-		}
-		if err := migrator.CreateTable(&workspaceRootRow{}); err != nil {
-			return err
-		}
-		if !migrator.HasTable(&legacyWorkspaceRootRow{}) || !migrator.HasTable(&sessionRow{}) {
-			return nil
-		}
-		// Legacy preferences had no timestamp. Choose the most recently updated
-		// non-archived session with a saved directory in each project.
-		return tx.Exec(`INSERT INTO project_workspace_roots (owner_id, project_id, root)
-			SELECT owner_id, project_id, root FROM (
-				SELECT s.owner_id, s.project_id, w.root,
-					ROW_NUMBER() OVER (PARTITION BY s.owner_id, s.project_id ORDER BY s.updated_at DESC, s.id DESC) AS preference
-				FROM workspace_roots AS w
-				JOIN agent_sessions AS s ON s.owner_id = w.owner_id AND s.id = w.session_id
-				WHERE s.archived_at IS NULL AND w.root <> ''
-			) WHERE preference = 1`).Error
-	})
-}
 
 func (r *ProjectStore) WorkspaceSelection(ctx context.Context, ownerID, sessionID string) (run.WorkspaceSelection, error) {
 	var selection run.WorkspaceSelection

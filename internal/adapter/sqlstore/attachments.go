@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 
 	"gorm.io/gorm"
 
@@ -24,50 +23,6 @@ type runAttachmentRow struct {
 }
 
 func (runAttachmentRow) TableName() string { return "run_attachments" }
-
-func migrateRunAttachments(db *gorm.DB) error {
-	if err := db.Exec(`CREATE TABLE run_attachments (
-		turn_id TEXT NOT NULL REFERENCES runs (id) ON DELETE CASCADE,
-		position INTEGER NOT NULL,
-		content BLOB NOT NULL,
-		PRIMARY KEY (turn_id, position)
-	) WITHOUT ROWID`).Error; err != nil {
-		return err
-	}
-	var after string
-	for {
-		var record row
-		err := db.Select("id", "payload").Where("id > ? AND json_array_length(payload, '$.images') > 0", after).
-			Order("id ASC").Take(&record).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		var paths []any
-		for position, image := range record.Payload.Images {
-			if image.Data == "" {
-				continue
-			}
-			paths = append(paths, fmt.Sprintf("$.images[%d].data", position))
-		}
-		if len(paths) > 0 {
-			attachments, err := decodeRunAttachments(record.ID, record.Payload.Images)
-			if err != nil {
-				return err
-			}
-			if err := insertRunAttachments(db, attachments); err != nil {
-				return err
-			}
-			expression := "json_remove(payload" + strings.Repeat(", ?", len(paths)) + ")"
-			if err := db.Model(&record).UpdateColumn("payload", gorm.Expr(expression, paths...)).Error; err != nil {
-				return err
-			}
-		}
-		after = record.ID
-	}
-}
 
 func decodeRunAttachments(turn string, images []run.Image) ([]runAttachmentRow, error) {
 	var records []runAttachmentRow

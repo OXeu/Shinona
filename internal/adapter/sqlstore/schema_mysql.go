@@ -1,35 +1,22 @@
 package sqlstore
 
 import (
-	_ "embed"
 	"fmt"
-	"strings"
 
 	"gorm.io/gorm"
+
+	"github.com/OXeu/shinona/internal/adapter/sqlstore/schema"
 )
 
-//go:embed schema_mysql.sql
-var mysqlSchemaSQL string
-
-const mysqlSchemaSeparator = ";\n"
-
 func initializeMySQLSchema(db *gorm.DB) error {
-	for _, statement := range mysqlSchemaStatements() {
+	for _, statement := range schema.Render(schema.Tables, schema.MySQL{}) {
 		if err := db.Exec(statement).Error; err != nil {
-			return fmt.Errorf("%w: %s", err, strings.SplitN(statement, "\n", 2)[0])
+			return fmt.Errorf("%w: %s", err, statement)
 		}
+	}
+	if err := db.Exec(`INSERT INTO instance_settings_revision (id, revision) VALUES (1, 0)
+		ON DUPLICATE KEY UPDATE id = id`).Error; err != nil {
+		return err
 	}
 	return installMySQLRevisionTriggers(db)
-}
-
-func mysqlSchemaStatements() []string {
-	var statements []string
-	for _, statement := range strings.Split(mysqlSchemaSQL, mysqlSchemaSeparator) {
-		statement = strings.TrimSpace(statement)
-		if statement == "" {
-			continue
-		}
-		statements = append(statements, statement)
-	}
-	return statements
 }
