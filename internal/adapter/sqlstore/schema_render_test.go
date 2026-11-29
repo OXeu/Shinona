@@ -62,7 +62,7 @@ func openRenderedSQLite(t *testing.T) *gorm.DB {
 
 func openRenderedMySQL(t *testing.T) (*gorm.DB, string) {
 	t.Helper()
-	dsn := dbtest.MySQLDSN(t)
+	dsn := dbtest.EngineEmptyDSN(t, dbtest.EngineMySQL)
 	name, err := schemaName(dsn)
 	if err != nil {
 		t.Fatalf("read schema name: %v", err)

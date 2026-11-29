@@ -10,6 +10,10 @@ import (
 
 const EngineVariable = "SHINONA_TEST_DATABASE"
 
+const migrationTable = "schema_migrations"
+
+const seedTable = "instance_settings_revision"
+
 const (
 	EngineSQLite   = "sqlite"
 	EngineMySQL    = "mysql"
@@ -18,6 +22,7 @@ const (
 
 type Provider interface {
 	DSN(t testing.TB, name string) string
+	EmptyDSN(t testing.TB, name string) string
 }
 
 var (
@@ -77,6 +82,15 @@ func DSNNamed(t testing.TB, name string) string {
 	return ""
 }
 
+func EngineEmptyDSN(t testing.TB, engine string) string {
+	t.Helper()
+	provider, ok := lookup(engine)
+	if !ok {
+		t.Skipf("%s needs a database test provider for engine %q", t.Name(), engine)
+	}
+	return provider.EmptyDSN(t, "schema")
+}
+
 func lookup(engine string) (Provider, bool) {
 	registryMu.Lock()
 	defer registryMu.Unlock()
@@ -92,6 +106,10 @@ type pathProvider struct {
 type testDirectory struct {
 	path  string
 	names map[string]string
+}
+
+func (p *pathProvider) EmptyDSN(t testing.TB, name string) string {
+	return p.DSN(t, name)
 }
 
 func (p *pathProvider) DSN(t testing.TB, name string) string {

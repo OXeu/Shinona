@@ -268,7 +268,7 @@ func TestSchemaEnginesAgree(t *testing.T) {
 		t.Fatalf("open sqlite: %v", err)
 	}
 	t.Cleanup(func() { _ = sqliteStore.Close() })
-	mysqlDSN := dbtest.MySQLDSN(t)
+	mysqlDSN := dbtest.EngineEmptyDSN(t, dbtest.EngineMySQL)
 	mysqlSchema, err := schemaName(mysqlDSN)
 	if err != nil {
 		t.Fatalf("read schema name: %v", err)
