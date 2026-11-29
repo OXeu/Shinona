@@ -24,6 +24,12 @@ ENVIRONMENT_FILE = os.path.join(os.environ.get("TMPDIR", ".tmp"), "runtime.env")
 SETTLE_SECONDS = 300
 POLL_SECONDS = 10
 
+# One PUT of the whole archive failed with UserNetworkTooSlow, so the upload
+# runs in small parts over several connections.
+UPLOAD_PART_MIB = 1
+UPLOAD_THREADS = 8
+UPLOAD_TIMEOUT_SECONDS = 60
+
 # The function keeps its data in MySQL, so a runtime environment without a
 # MySQL URL would deploy a function that cannot open the store.
 REQUIRED_KEYS = ("SHINONA_DATABASE", "SHINONA_WEB_ORIGIN")
@@ -46,6 +52,8 @@ def cos_client():
         SecretId=os.environ["TENCENT_SECRET_ID"],
         SecretKey=os.environ["TENCENT_SECRET_KEY"],
         Scheme="https",
+        Timeout=UPLOAD_TIMEOUT_SECONDS,
+        KeepAlive=True,
     )
     return CosS3Client(config)
 
@@ -80,12 +88,20 @@ def upload(digest):
     # The key carries the content digest, so a new archive never reuses an
     # object that a previous function version points at.
     key = f"shinona/{digest}.zip"
+    expected = os.path.getsize(ARCHIVE)
     cos = cos_client()
-    with open(ARCHIVE, "rb") as handle:
-        cos.put_object(Bucket=BUCKET, Body=handle, Key=key)
+    cos.upload_file(
+        Bucket=BUCKET,
+        Key=key,
+        LocalFilePath=ARCHIVE,
+        PartSize=UPLOAD_PART_MIB,
+        MAXThread=UPLOAD_THREADS,
+    )
     head = cos.head_object(Bucket=BUCKET, Key=key)
     size = int(head["Content-Length"])
-    print(f"uploaded {ARCHIVE} to {BUCKET}/{key}: {size} bytes")
+    if size != expected:
+        sys.exit(f"{BUCKET}/{key} holds {size} bytes, expected {expected}")
+    print(f"uploaded {ARCHIVE} to {BUCKET}/{key}: {size} bytes in parts of {UPLOAD_PART_MIB} MiB")
     return key
 
 
