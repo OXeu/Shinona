@@ -88,7 +88,7 @@ jobs:
           size=$(stat --format=%s .tmp/shinona.zip)
           echo "archive bytes: $size"
           test "$size" -lt 50000000
-          echo "value=$PWD/.tmp/shinona.zip" >> "$GITHUB_OUTPUT"
+          echo "value=.tmp/shinona.zip" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v5
         with:
           name: shinona-scf
@@ -104,10 +104,12 @@ jobs:
       TENCENT_SECRET_KEY: ${{ secrets.TENCENT_SECRET_KEY }}
       SCF_REGION: ${{ vars.SCF_REGION }}
       SCF_FUNCTION_NAME: ${{ vars.SCF_FUNCTION_NAME }}
-      SCF_ARCHIVE: ${{ needs.build.outputs.archive }}
       SCF_VPC_ID: ${{ vars.SCF_VPC_ID }}
       SCF_SUBNET_ID: ${{ vars.SCF_SUBNET_ID }}
     steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: .github/scf
       - name: Prepare workspace temporary directory
         run: |
           mkdir -p .tmp
@@ -125,9 +127,7 @@ jobs:
           test -n "$SCF_VPC_ID"
           test -n "$SCF_SUBNET_ID"
           test -s .tmp/shinona.zip
-      - uses: actions/checkout@v6
-        with:
-          sparse-checkout: .github/scf
+          test -f .github/scf/deploy.py
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -138,9 +138,9 @@ jobs:
       - name: Deploy the function
         env:
           SCF_RUNTIME_ENV: ${{ secrets.SCF_RUNTIME_ENV }}
-          SCF_ARCHIVE: ${{ github.workspace }}/.tmp/shinona.zip
         run: |
           test -n "$SCF_RUNTIME_ENV"
+          export SCF_ARCHIVE="$GITHUB_WORKSPACE/${{ needs.build.outputs.archive }}"
           umask 077
           printf '%s\n' "$SCF_RUNTIME_ENV" > .tmp/runtime.env
           .tmp/scf-venv/bin/python .github/scf/deploy.py
