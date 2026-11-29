@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Point the Tencent function at a published archive and wait for it to settle."""
+"""Upload the archive to COS, then point the Tencent function at it."""
 
-import base64
+import hashlib
 import json
 import os
 import sys
 import time
 
+from qcloud_cos import CosConfig, CosS3Client
 from tencentcloud.common import credential
 from tencentcloud.common.profile.client_profile import ClientProfile
 from tencentcloud.common.profile.http_profile import HttpProfile
@@ -15,6 +16,8 @@ from tencentcloud.scf.v20180416 import scf_client, models
 REGION = os.environ["SCF_REGION"]
 FUNCTION = os.environ["SCF_FUNCTION_NAME"]
 ARCHIVE = os.environ["SCF_ARCHIVE"]
+BUCKET = os.environ["SCF_COS_BUCKET"]
+BUCKET_REGION = os.environ.get("SCF_COS_REGION") or REGION
 VPC_ID = os.environ["SCF_VPC_ID"]
 SUBNET_ID = os.environ["SCF_SUBNET_ID"]
 ENVIRONMENT_FILE = os.path.join(os.environ.get("TMPDIR", ".tmp"), "runtime.env")
@@ -27,11 +30,24 @@ REQUIRED_KEYS = ("SHINONA_DATABASE", "SHINONA_WEB_ORIGIN")
 DATABASE_SCHEMES = ("mysql://",)
 
 
+def credentials():
+    return credential.Credential(os.environ["TENCENT_SECRET_ID"], os.environ["TENCENT_SECRET_KEY"])
+
+
 def client():
     profile = ClientProfile()
     profile.httpProfile.endpoint = "scf.tencentcloudapi.com"
-    credentials = credential.Credential(os.environ["TENCENT_SECRET_ID"], os.environ["TENCENT_SECRET_KEY"])
-    return scf_client.ScfClient(credentials, REGION, profile)
+    return scf_client.ScfClient(credentials(), REGION, profile)
+
+
+def cos_client():
+    config = CosConfig(
+        Region=BUCKET_REGION,
+        SecretId=os.environ["TENCENT_SECRET_ID"],
+        SecretKey=os.environ["TENCENT_SECRET_KEY"],
+        Scheme="https",
+    )
+    return CosS3Client(config)
 
 
 def runtime_environment():
@@ -52,18 +68,36 @@ def runtime_environment():
     return settings
 
 
-def archive_bytes():
+def archive_digest():
+    digest = hashlib.sha256()
     with open(ARCHIVE, "rb") as handle:
-        return base64.b64encode(handle.read()).decode("ascii")
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
-def update(scf, settings):
+def upload(digest):
+    # The key carries the content digest, so a new archive never reuses an
+    # object that a previous function version points at.
+    key = f"shinona/{digest}.zip"
+    cos = cos_client()
+    with open(ARCHIVE, "rb") as handle:
+        cos.put_object(Bucket=BUCKET, Body=handle, Key=key)
+    head = cos.head_object(Bucket=BUCKET, Key=key)
+    size = int(head["Content-Length"])
+    print(f"uploaded {ARCHIVE} to {BUCKET}/{key}: {size} bytes")
+    return key
+
+
+def update(scf, settings, key):
     code = models.Code()
-    code.ZipFile = archive_bytes()
+    code.CosBucketName = BUCKET
+    code.CosObjectName = "/" + key
+    code.CosBucketRegion = BUCKET_REGION
     variables = []
-    for key, value in settings.items():
+    for name, value in settings.items():
         variable = models.Variable()
-        variable.Key = key
+        variable.Key = name
         variable.Value = value
         variables.append(variable)
     environment = models.Environment()
@@ -79,7 +113,7 @@ def update(scf, settings):
     request.Environment = environment
     request.VpcConfig = vpc
     response = scf.UpdateFunctionConfiguration(request)
-    print(f"updated {FUNCTION} from {ARCHIVE} in {VPC_ID}/{SUBNET_ID}: {response.RequestId}")
+    print(f"updated {FUNCTION} from {BUCKET}/{key} in {VPC_ID}/{SUBNET_ID}: {response.RequestId}")
 
 
 def settle(scf):
@@ -102,10 +136,11 @@ def main():
     settings = runtime_environment()
     if not os.path.exists(ARCHIVE):
         sys.exit(f"SCF_ARCHIVE does not exist: {ARCHIVE}")
+    key = upload(archive_digest())
     scf = client()
-    update(scf, settings)
+    update(scf, settings, key)
     settle(scf)
-    print(json.dumps({"function": FUNCTION, "archive": ARCHIVE, "region": REGION, "vpc": VPC_ID}))
+    print(json.dumps({"function": FUNCTION, "object": f"{BUCKET}/{key}", "region": REGION, "vpc": VPC_ID}))
 
 
 if __name__ == "__main__":
