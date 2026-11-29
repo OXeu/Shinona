@@ -8,6 +8,7 @@ import sys
 import time
 
 from qcloud_cos import CosConfig, CosS3Client
+from qcloud_cos.cos_exception import CosClientError, CosServiceError
 from tencentcloud.common import credential
 from tencentcloud.common.profile.client_profile import ClientProfile
 from tencentcloud.common.profile.http_profile import HttpProfile
@@ -26,9 +27,12 @@ POLL_SECONDS = 10
 
 # One PUT of the whole archive failed with UserNetworkTooSlow, so the upload
 # runs in small parts over several connections.
-UPLOAD_PART_MIB = 1
-UPLOAD_THREADS = 8
-UPLOAD_TIMEOUT_SECONDS = 60
+UPLOAD_PART_MIB = 4
+UPLOAD_THREADS = 4
+UPLOAD_TIMEOUT_SECONDS = 120
+UPLOAD_ATTEMPTS = 4
+UPLOAD_RETRIES_PER_PART = 6
+ACCELERATE_DOMAIN = "cos.accelerate.myqcloud.com"
 
 # The function keeps its data in MySQL, so a runtime environment without a
 # MySQL URL would deploy a function that cannot open the store.
@@ -47,7 +51,8 @@ def client():
 
 
 def cos_client():
-    config = CosConfig(
+    accelerate = os.environ.get("SCF_COS_ACCELERATE", "true").lower() != "false"
+    settings = dict(
         Region=BUCKET_REGION,
         SecretId=os.environ["TENCENT_SECRET_ID"],
         SecretKey=os.environ["TENCENT_SECRET_KEY"],
@@ -55,7 +60,13 @@ def cos_client():
         Timeout=UPLOAD_TIMEOUT_SECONDS,
         KeepAlive=True,
     )
-    return CosS3Client(config)
+    if accelerate:
+        # The runner reaches the bucket across a long path, and the global
+        # acceleration endpoint moves the last hop inside the provider network.
+        settings["Domain"] = ACCELERATE_DOMAIN
+        settings["EnableOldDomain"] = False
+    config = CosConfig(**settings)
+    return CosS3Client(config, retry=UPLOAD_RETRIES_PER_PART)
 
 
 def runtime_environment():
@@ -84,12 +95,20 @@ def archive_digest():
     return digest.hexdigest()
 
 
-def upload(digest):
-    # The key carries the content digest, so a new archive never reuses an
-    # object that a previous function version points at.
-    key = f"shinona/{digest}.zip"
-    expected = os.path.getsize(ARCHIVE)
-    cos = cos_client()
+def bucket_region(cos):
+    # A bucket in another region answers every request with a redirect, which
+    # shows up as a slow upload rather than as an error.
+    try:
+        location = cos.get_bucket_location(Bucket=BUCKET)
+    except (CosClientError, CosServiceError) as failure:
+        sys.exit(f"cannot read the region of {BUCKET}: {failure}")
+    region = location.get("LocationConstraint") or location.get("Location") or ""
+    if region and region != BUCKET_REGION:
+        sys.exit(f"{BUCKET} is in {region} but SCF_COS_REGION says {BUCKET_REGION}")
+    print(f"bucket {BUCKET} answers from {region or BUCKET_REGION}")
+
+
+def upload_part(cos, key):
     cos.upload_file(
         Bucket=BUCKET,
         Key=key,
@@ -97,6 +116,25 @@ def upload(digest):
         PartSize=UPLOAD_PART_MIB,
         MAXThread=UPLOAD_THREADS,
     )
+
+
+def upload(digest):
+    # The key carries the content digest, so a new archive never reuses an
+    # object that a previous function version points at. It also stays the same
+    # across attempts, which lets a retry continue from the parts that arrived.
+    key = f"shinona/{digest}.zip"
+    expected = os.path.getsize(ARCHIVE)
+    cos = cos_client()
+    bucket_region(cos)
+    for attempt in range(1, UPLOAD_ATTEMPTS + 1):
+        try:
+            upload_part(cos, key)
+            break
+        except (CosClientError, CosServiceError) as failure:
+            print(f"upload attempt {attempt} of {UPLOAD_ATTEMPTS} failed: {failure}")
+            if attempt == UPLOAD_ATTEMPTS:
+                sys.exit(f"giving up after {UPLOAD_ATTEMPTS} attempts: {failure}")
+            time.sleep(5 * attempt)
     head = cos.head_object(Bucket=BUCKET, Key=key)
     size = int(head["Content-Length"])
     if size != expected:
