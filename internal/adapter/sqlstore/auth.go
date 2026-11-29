@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 
 	"github.com/OXeu/shinona/internal/auth"
 )
@@ -199,14 +198,27 @@ func (r *AccountStore) SaveFlow(ctx context.Context, flow auth.Flow, now time.Ti
 }
 
 func (r *AccountStore) ConsumeFlow(ctx context.Context, key string, now time.Time) (*auth.Flow, error) {
-	var records []flowRow
-	err := r.db.WithContext(ctx).Clauses(clause.Returning{}).
-		Where("key = ? AND expires_at > ?", key, now).Delete(&records).Error
-	if err != nil || len(records) == 0 {
-		return nil, err
-	}
-	flow := auth.Flow(records[0])
-	return &flow, nil
+	var flow *auth.Flow
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var records []flowRow
+		if err := tx.Where("key = ? AND expires_at > ?", key, now).Limit(1).Find(&records).Error; err != nil {
+			return err
+		}
+		if len(records) == 0 {
+			return nil
+		}
+		result := tx.Where("key = ?", key).Delete(&flowRow{})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return nil
+		}
+		consumed := auth.Flow(records[0])
+		flow = &consumed
+		return nil
+	})
+	return flow, err
 }
 
 var _ auth.Repository = (*AccountStore)(nil)

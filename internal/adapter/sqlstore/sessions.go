@@ -300,7 +300,7 @@ func (r *ConversationStore) EnqueueRetry(ctx context.Context, item run.Run, opti
 }
 
 func (r *ConversationStore) enqueue(ctx context.Context, item run.Run, firstTitle string, queue bool, retry *run.RetryOptions) (run.Run, error) {
-	defer timing.Start(ctx, "sqlite_enqueue")()
+	defer timing.Start(ctx, engineOf(r.db)+"_enqueue")()
 	var attachments, copied []runAttachmentRow
 	if retry == nil {
 		var err error

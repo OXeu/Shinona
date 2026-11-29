@@ -41,7 +41,7 @@ func (r *ProjectStore) Projects(ctx context.Context, ownerID string) ([]run.Proj
 
 func listProjects(db *gorm.DB, ownerID string) ([]run.Project, error) {
 	var records []projectRow
-	if err := db.Where("owner_id = ?", ownerID).Order("name COLLATE NOCASE, id").Find(&records).Error; err != nil {
+	if err := db.Where("owner_id = ?", ownerID).Order("LOWER(name), id").Find(&records).Error; err != nil {
 		return nil, err
 	}
 	projects := make([]run.Project, len(records))

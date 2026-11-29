@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 
-	"github.com/mattn/go-sqlite3"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
@@ -24,7 +23,7 @@ type sshServerRow struct {
 
 func (sshServerRow) TableName() string { return "ssh_servers" }
 
-const sshServerOrder = "name COLLATE NOCASE, id"
+const sshServerOrder = "LOWER(name), id"
 
 func (r *SettingsStore) SSHServers(ctx context.Context, owner string) ([]settings.SSHServerInfo, error) {
 	servers := make([]settings.SSHServerInfo, 0)
@@ -83,7 +82,7 @@ func (r *SettingsStore) SaveSSHServer(ctx context.Context, owner string, server 
 
 func (r *SettingsStore) RemoveSSHServer(ctx context.Context, owner, id string) error {
 	result := r.db.WithContext(ctx).Delete(&sshServerRow{}, "owner_id = ? AND id = ?", owner, id)
-	if err, ok := errors.AsType[sqlite3.Error](result.Error); ok && err.ExtendedCode == sqlite3.ErrConstraintForeignKey {
+	if foreignKeyViolation(r.db, result.Error) {
 		return settings.ErrSSHServerInUse
 	}
 	if result.Error == nil && result.RowsAffected == 0 {

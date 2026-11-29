@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 
 	"github.com/OXeu/shinona/internal/run"
 	"github.com/OXeu/shinona/internal/sandbox"
@@ -48,7 +47,7 @@ func (r *ConversationStore) ClaimNext(ctx context.Context, now time.Time) (*run.
 		// An idle queue or a queue with only blocked sessions can skip the writer.
 		// Only the atomic update selects a turn and checks its session order.
 		var available bool
-		probe := timing.Start(ctx, "sqlite")
+		probe := timing.Start(ctx, engineOf(r.db))
 		err := r.read.Statement.ConnPool.QueryRowContext(ctx, queuedProjectProbe).Scan(&available)
 		probe()
 		if err != nil || !available {
@@ -57,16 +56,45 @@ func (r *ConversationStore) ClaimNext(ctx context.Context, now time.Time) (*run.
 	}
 
 	db := r.db.WithContext(ctx)
-	next := eligibleTurns(db).Order("candidate.created_at, candidate.id").Limit(1)
-	var records []row
-	result := db.Model(&records).Clauses(clause.Returning{Columns: []clause.Column{
-		{Name: "*", Raw: true},
-		{Name: `(SELECT project_id FROM agent_sessions WHERE owner_id = runs.owner_id AND id = runs.session_id) AS project_id`, Raw: true},
-	}}).
-		Where("id = (?) AND status = ?", next, run.Queued).
+	for range claimAttempts {
+		claimed, err := claimNext(db, now)
+		if err != nil || claimed != nil {
+			return claimed, err
+		}
+	}
+	return nil, nil
+}
+
+// claimAttempts bounds the cost when another worker wins the same candidate.
+const claimAttempts = 5
+
+const claimedTurnProject = `(SELECT project_id FROM agent_sessions
+	WHERE owner_id = runs.owner_id AND id = runs.session_id) AS project_id`
+
+func claimNext(db *gorm.DB, now time.Time) (*run.Run, error) {
+	var candidates []string
+	if err := eligibleTurns(db).Order("candidate.created_at, candidate.id").Limit(1).
+		Pluck("candidate.id", &candidates).Error; err != nil {
+		return nil, err
+	}
+	if len(candidates) == 0 {
+		return nil, nil
+	}
+	claimed := db.Model(&row{}).Where("id = ? AND status = ?", candidates[0], run.Queued).
 		Updates(map[string]any{"status": run.Running, "started_at": now, "updated_at": now})
-	if result.Error != nil || len(records) == 0 {
-		return nil, result.Error
+	if claimed.Error != nil {
+		return nil, claimed.Error
+	}
+	if claimed.RowsAffected == 0 {
+		return nil, nil
+	}
+	var records []row
+	if err := db.Model(&records).Select("runs.*, "+claimedTurnProject).
+		Where("runs.id = ?", candidates[0]).Find(&records).Error; err != nil {
+		return nil, err
+	}
+	if len(records) == 0 {
+		return nil, nil
 	}
 	item := run.Run(records[0])
 	return &item, nil
@@ -121,10 +149,15 @@ func (r *ConversationStore) Complete(ctx context.Context, id string, completion 
 		updates["started_at"] = nil
 	}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var item row
-		result := tx.Model(&item).Clauses(clause.Returning{Columns: []clause.Column{{Name: "session_id"}}}).
-			Where("id = ? AND status = ?", id, run.Running).
-			Updates(updates)
+		var running []string
+		if err := tx.Model(&row{}).Where("id = ? AND status = ?", id, run.Running).
+			Limit(1).Pluck("session_id", &running).Error; err != nil {
+			return err
+		}
+		if len(running) == 0 {
+			return fmt.Errorf("complete run %s: %w", id, run.ErrNotRunning)
+		}
+		result := tx.Model(&row{}).Where("id = ? AND status = ?", id, run.Running).Updates(updates)
 		if result.Error != nil {
 			return result.Error
 		}
@@ -133,7 +166,7 @@ func (r *ConversationStore) Complete(ctx context.Context, id string, completion 
 		}
 		// A delayed completion may commit after another turn has been queued.
 		// Preserve the newer session activity while recording the actual finish time.
-		return tx.Model(&sessionRow{}).Where("id = ? AND updated_at < ?", item.SessionID, completion.UpdatedAt).
+		return tx.Model(&sessionRow{}).Where("id = ? AND updated_at < ?", running[0], completion.UpdatedAt).
 			UpdateColumn("updated_at", completion.UpdatedAt).Error
 	})
 }

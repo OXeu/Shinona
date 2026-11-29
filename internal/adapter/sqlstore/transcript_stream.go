@@ -47,7 +47,7 @@ func (r *ConversationStore) StreamTranscript(ctx context.Context, owner, id stri
 		}
 		stream.HeadID = refs[len(refs)-1].ID
 		var latest struct{ Options []byte }
-		if err := turns().Select("json_extract(payload, '$.options') AS options").
+		if err := turns().Select(jsonText(turns(), "payload")+" AS options", "$.options").
 			Where("id = ?", stream.HeadID).Take(&latest).Error; err != nil {
 			return err
 		}

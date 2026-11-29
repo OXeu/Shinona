@@ -36,7 +36,7 @@ func migrateRunAttachments(db *gorm.DB) error {
 	var after string
 	for {
 		var record row
-		err := db.Select("id", "payload").Where("id > ? AND json_array_length(payload, '$.images') > 0", after).
+		err := db.Select("id", "payload").Where("id > ? AND "+jsonArrayLength(db, "payload")+" > 0", after, "$.images").
 			Order("id ASC").Take(&record).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil
@@ -210,7 +210,7 @@ func (r *ConversationStore) Attachment(ctx context.Context, ownerID, sessionID, 
 		Content   []byte
 	}
 	err := attachmentTurn(db, ownerID, sessionID, turnID).
-		Select("json_extract(runs.payload, ?) AS media_type, attachment.content", path).
+		Select(jsonText(db, "runs.payload")+" AS media_type, attachment.content", path).
 		Joins("JOIN run_attachments AS attachment ON attachment.turn_id = runs.id AND attachment.position = ?", index).
 		Take(&record).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
