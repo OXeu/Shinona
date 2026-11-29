@@ -1,0 +1,106 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.image.outputs.value }}
+    env:
+      TENCENT_REGISTRY: ${{ vars.TENCENT_REGISTRY }}
+      TENCENT_NAMESPACE: ${{ vars.TENCENT_NAMESPACE }}
+      SCF_DEPLOY_ENABLED: ${{ vars.SCF_DEPLOY_ENABLED }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Prepare workspace temporary directory
+        run: |
+          mkdir -p .tmp
+          printf '%s=%s\n' TMPDIR "$PWD/.tmp" TMP "$PWD/.tmp" TEMP "$PWD/.tmp" >> "$GITHUB_ENV"
+      - name: Check the deployment settings
+        run: |
+          test -n "$TENCENT_REGISTRY"
+          test -n "$TENCENT_NAMESPACE"
+      - name: Build the image
+        run: |
+          docker build \
+            --file .github/scf/Dockerfile \
+            --tag "$TENCENT_REGISTRY/$TENCENT_NAMESPACE/shinona:$GITHUB_SHA" \
+            --tag "$TENCENT_REGISTRY/$TENCENT_NAMESPACE/shinona:latest" \
+            .
+      - name: Verify the image starts and reports ready
+        run: |
+          docker run --detach --name shinona-probe --network host \
+            --env SHINONA_DATABASE=/data/probe.db \
+            "$TENCENT_REGISTRY/$TENCENT_NAMESPACE/shinona:$GITHUB_SHA"
+          status=failed
+          for attempt in $(seq 1 40); do
+            if curl --silent --output /dev/null http://127.0.0.1:8780/api/v1/mode; then
+              status=ready
+              break
+            fi
+            docker logs shinona-probe || true
+            sleep 1
+          done
+          docker rm --force shinona-probe
+          test "$status" = ready
+      - name: Push the image
+        env:
+          TENCENT_SECRET_ID: ${{ secrets.TENCENT_SECRET_ID }}
+          TENCENT_SECRET_KEY: ${{ secrets.TENCENT_SECRET_KEY }}
+        run: |
+          test -n "$TENCENT_SECRET_ID"
+          test -n "$TENCENT_SECRET_KEY"
+          printf '%s' "$TENCENT_SECRET_KEY" | docker login \
+            --username "$TENCENT_SECRET_ID" --password-stdin "$TENCENT_REGISTRY"
+          docker push "$TENCENT_REGISTRY/$TENCENT_NAMESPACE/shinona:$GITHUB_SHA"
+          docker push "$TENCENT_REGISTRY/$TENCENT_NAMESPACE/shinona:latest"
+      - id: image
+        run: echo "value=$TENCENT_REGISTRY/$TENCENT_NAMESPACE/shinona:$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main' && vars.SCF_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      TENCENT_SECRET_ID: ${{ secrets.TENCENT_SECRET_ID }}
+      TENCENT_SECRET_KEY: ${{ secrets.TENCENT_SECRET_KEY }}
+      SCF_REGION: ${{ vars.SCF_REGION }}
+      SCF_FUNCTION_NAME: ${{ vars.SCF_FUNCTION_NAME }}
+      SCF_IMAGE: ${{ needs.build.outputs.image }}
+    steps:
+      - name: Check the deployment credentials
+        run: |
+          test -n "$TENCENT_SECRET_ID"
+          test -n "$TENCENT_SECRET_KEY"
+          test -n "$SCF_REGION"
+          test -n "$SCF_FUNCTION_NAME"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install the Tencent client
+        run: |
+          python -m venv .tmp/scf-venv
+          .tmp/scf-venv/bin/pip install --disable-pip-version-check "tencentcloud-sdk-python-scf==3.1.100"
+      - name: Deploy the function
+        env:
+          SCF_RUNTIME_ENV: ${{ secrets.SCF_RUNTIME_ENV }}
+        run: |
+          test -n "$SCF_RUNTIME_ENV"
+          umask 077
+          printf '%s\n' "$SCF_RUNTIME_ENV" > .tmp/runtime.env
+          .tmp/scf-venv/bin/python .github/scf/deploy.py
+      - name: Remove the runtime configuration
+        if: always()
+        run: rm -f .tmp/runtime.env

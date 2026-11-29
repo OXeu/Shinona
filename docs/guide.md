@@ -254,3 +254,31 @@ Existing pre-login runs stay private until an operator assigns them. Stop the se
 Password and conversation flows have browser coverage. Tests exercise signed OpenID Connect responses, automatic MCP client registration and token refresh, and local HTTP fixtures for both E2B endpoints.
 
 Shinona uses the [Apache License 2.0](../LICENSE). See [Contributing](../CONTRIBUTING.md) for lint policies and local checks.
+
+## Deploy
+
+`.github/workflows/deploy.yml` builds a container image and publishes it to the Tencent registry, then points the function at that image. It runs on a push to `main`, and only when `SCF_DEPLOY_ENABLED` is `true`.
+
+The image route exists because the SQLite driver uses cgo. A static binary cannot link it, so the function receives an image instead of an archive with a `scf_bootstrap`.
+
+Set these repository variables:
+
+| Variable | Meaning |
+| --- | --- |
+| `TENCENT_REGISTRY` | Registry host, such as `ccr.ccs.tencentyun.com` |
+| `TENCENT_NAMESPACE` | Registry namespace that holds the image |
+| `SCF_DEPLOY_ENABLED` | `true` lets a push to `main` deploy |
+| `SCF_REGION` | Function region, such as `ap-guangzhou` |
+| `SCF_FUNCTION_NAME` | Existing function to update |
+
+Set these repository secrets:
+
+| Secret | Meaning |
+| --- | --- |
+| `TENCENT_SECRET_ID` | Credential for the registry and the function API |
+| `TENCENT_SECRET_KEY` | Credential secret |
+| `SCF_RUNTIME_ENV` | Environment of the function, one `KEY=VALUE` per line |
+
+The function reads `SHINONA_ADDR`, `SHINONA_DATABASE`, and `SHINONA_WEB_ORIGIN` from `SCF_RUNTIME_ENV`. Keep `SHINONA_ADDR` on a loopback address: the server refuses anything else and expects the front end on the same host.
+
+The database lives at `/data/shinona.db` inside the function. A function instance owns one process, so a new instance starts from an empty file.
