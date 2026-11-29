@@ -3,6 +3,7 @@ name: Deploy
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -55,6 +56,7 @@ jobs:
           docker rm --force shinona-probe
           test "$status" = ready
       - name: Push the image
+        if: github.event_name != 'pull_request'
         env:
           TENCENT_SECRET_ID: ${{ secrets.TENCENT_SECRET_ID }}
           TENCENT_SECRET_KEY: ${{ secrets.TENCENT_SECRET_KEY }}
