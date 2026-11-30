@@ -2,16 +2,14 @@
 package terminal
 
 import (
-	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
-	"sync"
 	"time"
-
-	"github.com/gorilla/websocket"
 
 	"github.com/OXeu/shinona/internal/adapter/httpserver"
 	"github.com/OXeu/shinona/internal/auth"
@@ -23,9 +21,9 @@ import (
 const Path = "/api/terminal/v1"
 
 const (
-	socketTimeout = 5 * time.Second
-	heartbeat     = 15 * time.Second
-	signIn        = 4401
+	requestTimeout    = 5 * time.Second
+	heartbeat         = 15 * time.Second
+	maxInputBodyBytes = 32 << 10
 )
 
 type Source interface {
@@ -40,27 +38,19 @@ type handler struct {
 	source      Source
 	sessionUser func(*http.Request) (*auth.User, error)
 	logger      *slog.Logger
-	upgrader    websocket.Upgrader
 }
 
-func Routes(mux httpserver.Routes, lifetime context.Context, origin string, source Source,
+func Routes(mux httpserver.Routes, lifetime context.Context, source Source,
 	requireUser, sameOriginJSON func(http.Handler) http.Handler,
 	sessionUser func(*http.Request) (*auth.User, error), logger *slog.Logger,
 ) {
-	h := handler{
-		lifetime: lifetime, source: source, sessionUser: sessionUser, logger: logger,
-		upgrader: websocket.Upgrader{
-			HandshakeTimeout: socketTimeout,
-			CheckOrigin:      func(r *http.Request) bool { return r.Header.Get("Origin") == origin },
-			Error: func(w http.ResponseWriter, _ *http.Request, status int, _ error) {
-				httpserver.WriteError(w, status, "TERMINAL_UPGRADE_FAILED", "Could not open a terminal connection.")
-			},
-		},
-	}
+	h := handler{lifetime: lifetime, source: source, sessionUser: sessionUser, logger: logger}
 	mux.Handle("GET "+Path, requireUser(http.HandlerFunc(h.list)))
-	mux.Handle("GET "+Path+"/connect", requireUser(http.HandlerFunc(h.connect)))
+	mux.Handle("GET "+Path+"/stream", requireUser(http.HandlerFunc(h.stream)))
 	mux.Handle("POST "+Path+"/create", sameOriginJSON(requireUser(http.HandlerFunc(h.create))))
 	mux.Handle("POST "+Path+"/close", sameOriginJSON(requireUser(http.HandlerFunc(h.close))))
+	mux.Handle("POST "+Path+"/input", sameOriginJSON(requireUser(http.HandlerFunc(h.input))))
+	mux.Handle("POST "+Path+"/resize", sameOriginJSON(requireUser(http.HandlerFunc(h.resize))))
 }
 
 func (h handler) list(w http.ResponseWriter, r *http.Request) {
@@ -126,6 +116,77 @@ func (h handler) close(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+type inputRequest struct {
+	Session  string `json:"session"`
+	Terminal string `json:"terminal"`
+	Data     string `json:"data"`
+}
+
+func (h handler) input(w http.ResponseWriter, r *http.Request) {
+	var request inputRequest
+	if err := httpserver.DecodeJSON(w, r, maxInputBodyBytes, &request); err != nil ||
+		!validID(request.Session) || !validID(request.Terminal) || request.Data == "" {
+		httpserver.WriteError(w, http.StatusBadRequest, "INVALID_TERMINAL_REQUEST", "Invalid terminal input.")
+		return
+	}
+	raw, err := base64.StdEncoding.DecodeString(request.Data)
+	if err != nil || len(raw) == 0 || len(raw) > sandbox.TerminalChunkSize {
+		httpserver.WriteError(w, http.StatusBadRequest, "INVALID_TERMINAL_REQUEST", "Invalid terminal input.")
+		return
+	}
+	h.performAction(w, r, request.Session, request.Terminal, "pty_input", func(ctx context.Context, tab *run.TerminalSession) error {
+		return tab.Input(ctx, raw)
+	})
+}
+
+type resizeRequest struct {
+	Session  string `json:"session"`
+	Terminal string `json:"terminal"`
+	Cols     uint32 `json:"cols"`
+	Rows     uint32 `json:"rows"`
+}
+
+func (h handler) resize(w http.ResponseWriter, r *http.Request) {
+	var request resizeRequest
+	if err := httpserver.DecodeJSON(w, r, 1024, &request); err != nil ||
+		!validID(request.Session) || !validID(request.Terminal) {
+		httpserver.WriteError(w, http.StatusBadRequest, "INVALID_TERMINAL_REQUEST", "Invalid terminal resize.")
+		return
+	}
+	size := sandbox.TerminalSize{Cols: request.Cols, Rows: request.Rows}
+	if !size.Valid() {
+		httpserver.WriteError(w, http.StatusBadRequest, "INVALID_TERMINAL_REQUEST", "Invalid terminal resize.")
+		return
+	}
+	h.performAction(w, r, request.Session, request.Terminal, "pty_resize", func(ctx context.Context, tab *run.TerminalSession) error {
+		return tab.Resize(ctx, size)
+	})
+}
+
+func (h handler) performAction(w http.ResponseWriter, r *http.Request, session, id, phase string,
+	action func(context.Context, *run.TerminalSession) error,
+) {
+	lookup := timing.Start(r.Context(), "terminal_lookup")
+	tab, err := h.source.Terminal(r.Context(), auth.CurrentUser(r.Context()).ID, session, id)
+	lookup()
+	if err != nil {
+		h.respondError(w, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
+	defer cancel()
+	stop := context.AfterFunc(h.lifetime, cancel)
+	defer stop()
+	runPhase := timing.Start(ctx, phase)
+	err = action(ctx, tab)
+	runPhase()
+	if err != nil {
+		h.respondError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (h handler) writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
@@ -150,7 +211,7 @@ func (h handler) respondError(w http.ResponseWriter, err error) {
 	}
 }
 
-func (h handler) connect(w http.ResponseWriter, r *http.Request) {
+func (h handler) stream(w http.ResponseWriter, r *http.Request) {
 	owner := auth.CurrentUser(r.Context()).ID
 	session, id := r.URL.Query().Get("session"), r.URL.Query().Get("terminal")
 	if !validID(session) || !validID(id) {
@@ -164,176 +225,176 @@ func (h handler) connect(w http.ResponseWriter, r *http.Request) {
 		h.respondError(w, err)
 		return
 	}
-	socket, err := h.upgrader.Upgrade(w, r, httpserver.WebSocketTimingHeaders(w))
-	if err != nil {
+	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache, no-transform")
+	w.Header().Set("X-Accel-Buffering", "no")
+
+	rc := http.NewResponseController(w)
+	if err := setStreamWriteDeadline(rc, time.Now().Add(requestTimeout)); err != nil {
 		return
 	}
-	defer func() { _ = socket.Close() }()
+	w.WriteHeader(http.StatusOK)
+	if err := rc.Flush(); err != nil {
+		return
+	}
+	if err := setStreamWriteDeadline(rc, time.Time{}); err != nil {
+		return
+	}
+
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	ctx, phases := timing.WithRecorder(ctx)
-	defer func() {
-		values := phases.LogValue()
-		if len(values.Group()) > 0 {
-			h.logger.Info("terminal WebSocket timing", "phases", values)
-		}
-	}()
-	stop := context.AfterFunc(h.lifetime, func() {
-		cancel()
-		_ = socket.Close()
-	})
+	stop := context.AfterFunc(h.lifetime, cancel)
 	defer stop()
-	socket.SetReadLimit(sandbox.TerminalChunkSize)
-	refresh := func() error { return socket.SetReadDeadline(time.Now().Add(3 * heartbeat)) }
-	if refresh() != nil {
-		return
-	}
-	socket.SetPongHandler(func(string) error { return refresh() })
 	request := r.Clone(ctx)
-	var workers sync.WaitGroup
-	defer func() {
-		cancel()
-		_ = socket.Close()
-		workers.Wait()
-	}()
-	workers.Go(func() { readInput(ctx, socket, tab, cancel) })
-	workers.Go(func() {
-		keepAlive(ctx, socket, cancel, h.logger, heartbeat, func(check context.Context) (bool, error) {
-			user, err := h.sessionUser(request.WithContext(check))
-			return user != nil && user.ID == owner, err
-		})
+	_ = streamSession(ctx, w, rc, tab, h.logger, heartbeat, func(check context.Context) (bool, error) {
+		user, err := h.sessionUser(request.WithContext(check))
+		return user != nil && user.ID == owner, err
 	})
-	if relay(ctx, socket, tab) == nil {
-		sendClose(socket, websocket.CloseNormalClosure, "Terminal closed")
-	}
 }
 
-func readInput(ctx context.Context, socket *websocket.Conn, tab *run.TerminalSession, cancel context.CancelFunc) {
-	defer cancel()
-	var payload bytes.Buffer
-	for {
-		kind, reader, err := socket.NextReader()
-		if err != nil {
-			return
-		}
-		payload.Reset()
-		if _, err := payload.ReadFrom(reader); err != nil {
-			return
-		}
-		var size sandbox.TerminalSize
-		if kind == websocket.TextMessage && (json.Unmarshal(payload.Bytes(), &size) != nil || !size.Valid()) {
-			sendClose(socket, websocket.CloseUnsupportedData, "Invalid terminal resize")
-			return
-		}
-		request, stop := context.WithTimeout(ctx, socketTimeout)
-		switch kind {
-		case websocket.BinaryMessage:
-			input := timing.Start(request, "pty_input")
-			err = tab.Input(request, payload.Bytes())
-			input()
-		case websocket.TextMessage:
-			resize := timing.Start(request, "pty_resize")
-			err = tab.Resize(request, size)
-			resize()
-		}
-		stop()
-		// An input can cross the final output. Let the relay drain that output.
-		if err != nil && !errors.Is(err, run.ErrTerminalUnavailable) {
-			return
-		}
-	}
-}
+func streamSession(ctx context.Context, w io.Writer, rc *http.ResponseController, tab *run.TerminalSession,
+	logger *slog.Logger, interval time.Duration, authorized func(context.Context) (bool, error),
+) error {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
 
-func relay(ctx context.Context, socket *websocket.Conn, tab *run.TerminalSession) error {
-	var offset uint64
-	var reported run.TerminalState
+	cursor := streamCursor{w: w, rc: rc, tab: tab, replayEnd: tab.ReplayEnd()}
 	var output [sandbox.TerminalChunkSize]byte
-	replayEnd := tab.ReplayEnd()
 	for ctx.Err() == nil {
-		var boundary *uint64
-		if offset < replayEnd {
-			boundary = &replayEnd
-		}
-		next, n, state, changed := tab.Output(offset, output[:], boundary)
-		offset = next
-		if boundary != nil && n == 0 && offset >= replayEnd {
-			// The replay was overwritten. Announce the state before reading
-			// any still-retained live output.
-			continue
-		}
-		exiting := state == run.TerminalExited || state == run.TerminalFailed
-		// Announce running after the replay boundary even under continuous
-		// output. Announce exit only after delivering the final output.
-		if state != reported && ((boundary == nil && !exiting) || n == 0) {
-			payload, err := json.Marshal(struct {
-				State run.TerminalState `json:"state"`
-			}{state})
-			if err != nil {
-				return err
-			}
-			if err := write(ctx, socket, websocket.TextMessage, payload); err != nil {
-				return err
-			}
-			reported = state
-		}
-		if n > 0 {
-			if err := write(ctx, socket, websocket.BinaryMessage, output[:n]); err != nil {
-				return err
-			}
-			continue
-		}
-		if exiting {
+		if pollTick(ticker.C) && !revalidateStream(ctx, w, rc, logger, authorized) {
 			return nil
 		}
-		select {
-		case <-ctx.Done():
-		case <-changed:
+		changed, done, err := cursor.step(output[:])
+		if err != nil || done {
+			return err
+		}
+		if changed == nil {
+			continue
+		}
+		ticked, ok := awaitStreamUpdate(ctx, changed, ticker.C)
+		if !ok {
+			return ctx.Err()
+		}
+		if ticked && !revalidateStream(ctx, w, rc, logger, authorized) {
+			return nil
 		}
 	}
 	return ctx.Err()
 }
 
-func write(ctx context.Context, socket *websocket.Conn, kind int, data []byte) error {
-	defer timing.Start(ctx, "websocket_write")()
-	if err := socket.SetWriteDeadline(time.Now().Add(socketTimeout)); err != nil {
+type streamCursor struct {
+	w                 io.Writer
+	rc                *http.ResponseController
+	tab               *run.TerminalSession
+	offset, replayEnd uint64
+	reported          run.TerminalState
+}
+
+func (c *streamCursor) step(output []byte) (<-chan struct{}, bool, error) {
+	var boundary *uint64
+	if c.offset < c.replayEnd {
+		boundary = &c.replayEnd
+	}
+	next, n, state, changed := c.tab.Output(c.offset, output, boundary)
+	c.offset = next
+	if boundary != nil && n == 0 && c.offset >= c.replayEnd {
+		return nil, false, nil
+	}
+	exiting := state == run.TerminalExited || state == run.TerminalFailed
+	if shouldAnnounceState(state, c.reported, boundary != nil, exiting, n) {
+		if err := writeStateEvent(c.w, c.rc, state); err != nil {
+			return nil, false, err
+		}
+		c.reported = state
+	}
+	if n > 0 {
+		encoded := base64.StdEncoding.EncodeToString(output[:n])
+		if err := writeSSE(c.w, c.rc, "event: output\ndata: "+encoded+"\n\n"); err != nil {
+			return nil, false, err
+		}
+		return nil, false, nil
+	}
+	return changed, exiting, nil
+}
+
+func pollTick(ticks <-chan time.Time) bool {
+	select {
+	case <-ticks:
+		return true
+	default:
+		return false
+	}
+}
+
+// Announce running after the replay boundary even under continuous
+// output. Announce exit only after delivering the final output.
+func shouldAnnounceState(state, reported run.TerminalState, replaying, exiting bool, n int) bool {
+	if state == reported {
+		return false
+	}
+	if exiting || replaying {
+		return n == 0
+	}
+	return true
+}
+
+func awaitStreamUpdate(ctx context.Context, changed <-chan struct{}, ticks <-chan time.Time) (ticked, ok bool) {
+	select {
+	case <-ctx.Done():
+		return false, false
+	case <-changed:
+		return false, true
+	case <-ticks:
+		return true, true
+	}
+}
+
+func revalidateStream(ctx context.Context, w io.Writer, rc *http.ResponseController, logger *slog.Logger,
+	authorized func(context.Context) (bool, error),
+) bool {
+	check, stop := context.WithTimeout(ctx, requestTimeout)
+	ok, err := authorized(check)
+	stop()
+	if ctx.Err() != nil {
+		return false
+	}
+	if err != nil {
+		logger.Warn("verify terminal session", "error", err)
+		_ = writeSSE(w, rc, "event: error\ndata: {}\n\n")
+		return false
+	}
+	if !ok {
+		_ = writeSSE(w, rc, "event: unauthorized\ndata: {}\n\n")
+		return false
+	}
+	return writeSSE(w, rc, ": ping\n\n") == nil
+}
+
+func writeStateEvent(w io.Writer, rc *http.ResponseController, state run.TerminalState) error {
+	payload, err := json.Marshal(map[string]run.TerminalState{"state": state})
+	if err != nil {
 		return err
 	}
-	return socket.WriteMessage(kind, data)
+	return writeSSE(w, rc, "event: state\ndata: "+string(payload)+"\n\n")
 }
 
-func keepAlive(ctx context.Context, socket *websocket.Conn, cancel context.CancelFunc,
-	logger *slog.Logger, interval time.Duration, authorized func(context.Context) (bool, error),
-) {
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	defer cancel()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			check, stop := context.WithTimeout(ctx, socketTimeout)
-			ok, err := authorized(check)
-			stop()
-			if ctx.Err() != nil {
-				return
-			}
-			if err != nil {
-				logger.Warn("verify terminal session", "error", err)
-				sendClose(socket, websocket.CloseInternalServerErr, "Could not verify terminal session")
-				return
-			}
-			if !ok {
-				sendClose(socket, signIn, "Sign in required")
-				return
-			}
-			if socket.WriteControl(websocket.PingMessage, nil, time.Now().Add(socketTimeout)) != nil {
-				return
-			}
-		}
+func writeSSE(w io.Writer, rc *http.ResponseController, frame string) error {
+	if err := setStreamWriteDeadline(rc, time.Now().Add(requestTimeout)); err != nil {
+		return err
 	}
+	if _, err := io.WriteString(w, frame); err != nil {
+		return err
+	}
+	if err := rc.Flush(); err != nil {
+		return err
+	}
+	return setStreamWriteDeadline(rc, time.Time{})
 }
 
-func sendClose(socket *websocket.Conn, code int, reason string) {
-	_ = socket.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(code, reason), time.Now().Add(socketTimeout))
+func setStreamWriteDeadline(rc *http.ResponseController, deadline time.Time) error {
+	err := rc.SetWriteDeadline(deadline)
+	if errors.Is(err, http.ErrNotSupported) {
+		return nil
+	}
+	return err
 }

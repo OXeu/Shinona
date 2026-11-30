@@ -1,4 +1,4 @@
-import { requestJSON } from '../../shared/http'
+import { requestEventStream, requestJSON } from '../../shared/http'
 
 export interface TerminalTab {
   id: string
@@ -14,10 +14,10 @@ export const terminalApi = {
     requestJSON<TerminalTab>(path + '/create', { session }, signal),
   close: (session: string, terminal: string, signal: AbortSignal) =>
     requestJSON<void>(path + '/close', { session, terminal }, signal),
-  connect(session: string, terminal: string) {
-    const url = new URL(path + '/connect', location.href)
-    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
-    url.search = new URLSearchParams({ session, terminal }).toString()
-    return new WebSocket(url)
-  },
+  stream: (session: string, terminal: string, signal: AbortSignal) =>
+    requestEventStream(path + '/stream?' + new URLSearchParams({ session, terminal }), signal),
+  input: (session: string, terminal: string, data: string, signal: AbortSignal) =>
+    requestJSON<void>(path + '/input', { session, terminal, data }, signal),
+  resize: (session: string, terminal: string, cols: number, rows: number, signal: AbortSignal) =>
+    requestJSON<void>(path + '/resize', { session, terminal, cols, rows }, signal),
 }

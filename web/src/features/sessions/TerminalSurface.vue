@@ -4,11 +4,19 @@ import { Terminal } from '@xterm/xterm'
 import { onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import '@xterm/xterm/css/xterm.css'
 
+import { HttpError } from '../../shared/http'
 import { t } from '../../shared/i18n'
 import { notify } from '../../shared/notifications'
 import { UiBox } from '../../shared/ui/elements'
-import { signInRequired } from '../../shared/webSocketClose'
 import { terminalApi } from './terminalApi'
+import {
+  createTerminalInputQueue,
+  decodeBase64,
+  encodeBase64,
+  readTerminalEvents,
+  type TerminalEvent,
+  type TerminalInputQueue,
+} from './terminalStream'
 
 const props = defineProps<{ sessionId: string; terminalId: string }>()
 const emit = defineEmits<{ settled: []; disconnected: []; unauthorized: [] }>()
@@ -17,18 +25,85 @@ const reconnectable = ref(false)
 const fit = new FitAddon()
 const encoder = new TextEncoder()
 let terminal: Terminal | undefined
-let socket: WebSocket | undefined
+let streamController: AbortController | undefined
+let resizeController: AbortController | undefined
 let observer: ResizeObserver | undefined
 let frame = 0
 let ready = false
+
+const inputQueue: TerminalInputQueue = createTerminalInputQueue({
+  send: (bytes, signal) =>
+    terminalApi.input(props.sessionId, props.terminalId, encodeBase64(bytes), signal),
+  onOverflow: () => notify.error(t('terminal.inputTooLarge')),
+  onError: error => handleActionError(error),
+})
 
 function setSurface(element: HTMLElement | null) {
   surface.value = element
 }
 
+function handleActionError(error: unknown) {
+  if (error instanceof HttpError) {
+    if (error.status === 401) {
+      finalizeStream(streamController, 'unauthorized')
+      return
+    }
+    if (error.status === 404) {
+      finalizeStream(streamController, 'settled')
+      return
+    }
+  }
+  notify.error(t('terminal.unavailable'))
+}
+
+function parseTerminalState(data: string): string | undefined {
+  try {
+    const parsed = JSON.parse(data) as { state?: unknown } | null
+    return typeof parsed?.state === 'string' ? parsed.state : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function streamErrorOutcome(error: unknown): 'unauthorized' | 'settled' | 'disconnected' {
+  if (error instanceof HttpError) {
+    if (error.status === 401) return 'unauthorized'
+    if (error.status === 404) return 'settled'
+  }
+  return 'disconnected'
+}
+
+function finalizeStream(
+  controller: AbortController | undefined,
+  outcome: 'settled' | 'disconnected' | 'unauthorized',
+) {
+  if (!controller || streamController !== controller) return
+  streamController = undefined
+  ready = false
+  resizeController?.abort()
+  resizeController = undefined
+  inputQueue.reset()
+  controller.abort()
+  if (outcome === 'unauthorized') {
+    emit('unauthorized')
+  } else if (outcome === 'settled') {
+    emit('settled')
+  } else {
+    reconnectable.value = true
+    emit('disconnected')
+  }
+}
+
 function sendSize() {
-  if (!ready || socket?.readyState !== WebSocket.OPEN || !terminal) return
-  socket.send(JSON.stringify({ cols: terminal.cols, rows: terminal.rows }))
+  if (!ready || !streamController || !terminal) return
+  resizeController?.abort()
+  const controller = new AbortController()
+  resizeController = controller
+  const { cols, rows } = terminal
+  void terminalApi.resize(props.sessionId, props.terminalId, cols, rows, controller.signal).catch(error => {
+    if (controller.signal.aborted) return
+    handleActionError(error)
+  })
 }
 
 function fitTerminal() {
@@ -42,83 +117,96 @@ function fitTerminal() {
 }
 
 function sendInput(bytes: Uint8Array<ArrayBuffer>) {
-  const ws = socket
-  if (!ready || ws?.readyState !== WebSocket.OPEN) return
-  if (ws.bufferedAmount + bytes.length > 512 * 1024) {
-    notify.error(t('terminal.inputTooLarge'))
+  if (!ready || !streamController) return
+  inputQueue.push(bytes)
+}
+
+function writeTerminalOutput(
+  bytes: Uint8Array<ArrayBuffer>,
+  running: boolean,
+  onStartReplay: () => void,
+  onFinishReplay: () => void,
+) {
+  if (!terminal) return
+  if (running) {
+    terminal.write(bytes)
     return
   }
-  for (let start = 0; start < bytes.length; start += 16_384) {
-    ws.send(bytes.subarray(start, start + 16_384))
+  onStartReplay()
+  terminal.write(bytes, onFinishReplay)
+}
+
+async function runStream(controller: AbortController) {
+  let replayWrites = 0
+  let running = false
+  let outcome: 'settled' | 'unauthorized' | 'error' | undefined
+  const finishReplay = () => {
+    if (streamController !== controller || ready || !running || replayWrites > 0) return
+    ready = true
+    sendSize()
+  }
+  const handleEvent = (event: TerminalEvent) => {
+    if (streamController !== controller || !terminal || outcome) return
+    if (event.event === 'output') {
+      writeTerminalOutput(decodeBase64(event.data), running, () => replayWrites++, () => {
+        replayWrites--
+        finishReplay()
+      })
+      return
+    }
+    if (event.event === 'state') {
+      const state = parseTerminalState(event.data)
+      if (state === 'running') {
+        // Previous screen output can contain control queries. Enable replies
+        // only after xterm has replayed that output.
+        running = true
+        finishReplay()
+      } else if (state === 'failed' || state === 'exited') {
+        outcome = 'settled'
+        running = false
+        ready = false
+        if (state === 'failed') notify.error(t('terminal.unavailable'))
+        controller.abort()
+      }
+      return
+    }
+    if (event.event === 'unauthorized') {
+      outcome = 'unauthorized'
+      controller.abort()
+    } else if (event.event === 'error') {
+      outcome = 'error'
+      controller.abort()
+    }
+  }
+  try {
+    const response = await terminalApi.stream(props.sessionId, props.terminalId, controller.signal)
+    if (streamController !== controller) return
+    if (!response.body) throw new Error('Terminal stream unavailable.')
+    terminal?.reset()
+    await readTerminalEvents(response.body, handleEvent)
+    if (streamController !== controller) return
+    finalizeStream(controller, outcome === 'error' ? 'disconnected' : (outcome ?? 'disconnected'))
+  } catch (error) {
+    if (streamController !== controller) return
+    if (outcome === 'settled' || outcome === 'unauthorized') {
+      finalizeStream(controller, outcome)
+    } else if (outcome === 'error') {
+      finalizeStream(controller, 'disconnected')
+    } else if (!controller.signal.aborted) {
+      finalizeStream(controller, streamErrorOutcome(error))
+    }
   }
 }
 
 function connect() {
-  if (!terminal || socket) return
+  if (!terminal || streamController) return
   fitTerminal()
   reconnectable.value = false
-  const ws = terminalApi.connect(props.sessionId, props.terminalId)
-  socket = ws
-  ws.binaryType = 'arraybuffer'
-  ws.onopen = () => {
-    if (socket === ws) terminal?.reset()
-  }
-  let replayWrites = 0
-  let running = false
-  let ended = false
-  const finishReplay = () => {
-    if (socket !== ws || ready || !running || replayWrites > 0) return
-    ready = true
-    sendSize()
-  }
-  ws.onmessage = ({ data }: MessageEvent<unknown>) => {
-    if (socket !== ws || !terminal) return
-    if (data instanceof ArrayBuffer) {
-      const bytes = new Uint8Array(data)
-      if (running) {
-        terminal.write(bytes)
-      } else {
-        replayWrites++
-        terminal.write(bytes, () => {
-          replayWrites--
-          finishReplay()
-        })
-      }
-      return
-    }
-    if (typeof data !== 'string') return
-    let state: unknown
-    try {
-      const message = JSON.parse(data) as { state?: unknown } | null
-      state = message?.state
-    } catch {
-      return
-    }
-    if (state === 'running') {
-      // Previous screen output can contain control queries. Enable replies
-      // only after xterm has replayed that output.
-      running = true
-      finishReplay()
-    } else if (state === 'failed' || state === 'exited') {
-      ended = true
-      running = false
-      ready = false
-      if (state === 'failed') notify.error(t('terminal.unavailable'))
-    }
-  }
-  ws.onclose = ({ code }) => {
-    if (socket !== ws) return
-    socket = undefined
-    ready = false
-    if (ended || code === 1000) {
-      emit('settled')
-    } else if (code === signInRequired) {
-      emit('unauthorized')
-    } else {
-      emit('disconnected')
-      reconnectable.value = true
-    }
-  }
+  ready = false
+  inputQueue.reset()
+  const controller = new AbortController()
+  streamController = controller
+  void runStream(controller)
 }
 
 defineExpose({ terminalId: props.terminalId, connect, reconnectable })
@@ -150,9 +238,12 @@ onMounted(() => {
 onUnmounted(() => {
   observer?.disconnect()
   cancelAnimationFrame(frame)
-  const ws = socket
-  socket = undefined
-  ws?.close()
+  const controller = streamController
+  streamController = undefined
+  controller?.abort()
+  resizeController?.abort()
+  resizeController = undefined
+  inputQueue.dispose()
   terminal?.dispose()
 })
 </script>

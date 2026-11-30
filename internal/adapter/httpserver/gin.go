@@ -28,8 +28,26 @@ func (g GinRoutes) Handle(pattern string, handler http.Handler) {
 		for _, param := range c.Params {
 			c.Request.SetPathValue(param.Key, param.Value)
 		}
-		handler.ServeHTTP(c.Writer, c.Request)
+		handler.ServeHTTP(ginFlushWriter{c.Writer}, c.Request)
 	})
+}
+
+type ginFlushWriter struct {
+	gin.ResponseWriter
+}
+
+func (w ginFlushWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (w ginFlushWriter) FlushError() error {
+	if flusher, ok := w.ResponseWriter.(interface{ FlushError() error }); ok {
+		return flusher.FlushError()
+	}
+	w.WriteHeaderNow()
+	if unwrapped, ok := w.ResponseWriter.(interface{ Unwrap() http.ResponseWriter }); ok {
+		return http.NewResponseController(unwrapped.Unwrap()).Flush()
+	}
+	w.Flush()
+	return nil
 }
 
 func (g GinRoutes) HandleFunc(pattern string, handler func(http.ResponseWriter, *http.Request)) {

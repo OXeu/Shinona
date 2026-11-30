@@ -21,7 +21,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/gorilla/websocket"
 	"github.com/klauspost/compress/zstd"
 	fastjson "github.com/segmentio/encoding/json"
 	"google.golang.org/protobuf/encoding/protodelim"
@@ -131,9 +130,8 @@ func newBenchmarkAPI(b testing.TB, repo *sqlstore.Database, target run.Target, n
 	}
 	authHandler := httpauth.New(accounts, nil, false, logger)
 	server := httptest.NewUnstartedServer(nil)
-	origin := "http://" + server.Listener.Addr().String()
 	newHandler := func() http.Handler {
-		router := newAPIRouter(ctx, origin, service, nil, authHandler, logger, rest.DefaultConfig())
+		router := newAPIRouter(ctx, service, nil, authHandler, logger, rest.DefaultConfig())
 		return httpserver.ServerTiming(allowedHost(router, func() string { return "" }))
 	}
 	server.Config.Handler = newHandler()
@@ -311,36 +309,57 @@ func benchmarkSessionPath(session string) string {
 	return rest.Prefix + "/sessions/" + url.PathEscape(session)
 }
 
-// The caller owns the connection so timed reconnects can release it each iteration.
-func (a *benchmarkAPI) dialBenchmarkSocket(b testing.TB, path string, dialer websocket.Dialer) *websocket.Conn {
-	b.Helper()
-	endpoint, err := url.Parse(a.URL)
-	if err != nil {
-		b.Fatal(err)
-	}
-	headers := http.Header{"Origin": {a.URL}}
-	for _, cookie := range a.Client().Jar.Cookies(endpoint) {
-		headers.Add("Cookie", cookie.String())
-	}
-	dialer.HandshakeTimeout = 5 * time.Second
-	conn, response, err := dialer.DialContext(b.Context(), "ws://"+endpoint.Host+path, headers)
-	if response != nil && response.Body != nil {
-		_ = response.Body.Close()
-	}
-	if err != nil {
-		b.Fatal(err)
-	}
-	return conn
+type benchmarkEventStream struct {
+	body   io.ReadCloser
+	reader *bufio.Reader
 }
 
-func benchmarkSocketWrite(b *testing.B, conn *websocket.Conn, payload []byte) {
+func (s *benchmarkEventStream) next() (event, data string, err error) {
+	var dataLines []string
+	for {
+		line, readErr := s.reader.ReadString('\n')
+		if readErr != nil {
+			return "", "", readErr
+		}
+		line = strings.TrimRight(line, "\r\n")
+		if line == "" {
+			if event != "" || len(dataLines) != 0 {
+				return event, strings.Join(dataLines, "\n"), nil
+			}
+			continue
+		}
+		if strings.HasPrefix(line, ":") {
+			continue
+		}
+		if value, ok := strings.CutPrefix(line, "event:"); ok {
+			event = strings.TrimSpace(value)
+		} else if value, ok := strings.CutPrefix(line, "data:"); ok {
+			dataLines = append(dataLines, strings.TrimSpace(value))
+		}
+	}
+}
+
+func (s *benchmarkEventStream) Close() error {
+	return s.body.Close()
+}
+
+func (a *benchmarkAPI) openBenchmarkStream(ctx context.Context, b testing.TB, path string) *benchmarkEventStream {
 	b.Helper()
-	if err := conn.SetWriteDeadline(time.Now().Add(15 * time.Second)); err != nil {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.URL+path, nil)
+	if err != nil {
 		b.Fatal(err)
 	}
-	if err := conn.WriteMessage(websocket.BinaryMessage, payload); err != nil {
+	req.Header.Set("Accept", "text/event-stream")
+	response, err := a.Client().Do(req)
+	if err != nil {
 		b.Fatal(err)
 	}
+	if response.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(response.Body)
+		_ = response.Body.Close()
+		b.Fatalf("stream %s returned %d: %s", path, response.StatusCode, body)
+	}
+	return &benchmarkEventStream{body: response.Body, reader: bufio.NewReader(response.Body)}
 }
 
 func (a *benchmarkAPI) session(b testing.TB, project string) string {

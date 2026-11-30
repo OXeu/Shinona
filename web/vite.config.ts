@@ -28,7 +28,7 @@ export default defineConfig(({ mode }) => {
       proxy: {
         '/auth': api,
         '/api/v1': api,
-        '/api/terminal/v1': { ...api, ws: true },
+        '/api/terminal/v1': api,
       },
     },
   }

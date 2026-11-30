@@ -25,7 +25,7 @@ func TestRouterWithEmbeddedSPAPreservesAPIRoutesAndHostChecks(t *testing.T) {
 		logger,
 	)
 
-	router := newAPIRouter(t.Context(), "https://shinona.example.com", service, nil, authHandler, logger, rest.DefaultConfig())
+	router := newAPIRouter(t.Context(), service, nil, authHandler, logger, rest.DefaultConfig())
 	fakeAssets := fstest.MapFS{
 		"index.html":        {Data: []byte("<!doctype html><title>Shinona</title>")},
 		"assets/app-123.js": {Data: []byte("console.log('ok');")},

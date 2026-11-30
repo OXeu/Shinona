@@ -80,7 +80,7 @@ func (w *timedWriter) commitTiming() {
 }
 
 func (w *timedWriter) WriteHeader(status int) {
-	if status >= 200 || status == http.StatusSwitchingProtocols {
+	if status >= 200 {
 		w.commitTiming()
 	}
 	w.ResponseWriter.WriteHeader(status)
@@ -104,14 +104,6 @@ func (w *timedWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 		w.committed = true
 	}
 	return conn, buffer, err
-}
-
-// WebSocketTimingHeaders supplies the timing for a handshake written directly to the connection.
-func WebSocketTimingHeaders(w http.ResponseWriter) http.Header {
-	if timed := findTimedWriter(w); timed != nil {
-		return http.Header{timingHeader: timed.metrics()}
-	}
-	return nil
 }
 
 func findTimedWriter(w http.ResponseWriter) *timedWriter {

@@ -112,7 +112,7 @@ func serve(ctx context.Context, logger *slog.Logger, environment environment) er
 		return current
 	}
 	authHandler := httpauth.NewWithConfig(auth.New(repository.Accounts, uuid.NewString), authConfig, authenticationLimits, logger)
-	router := newAPIRouter(lifetime, config.origin.String(), service, config, authHandler, logger, routesConfig)
+	router := newAPIRouter(lifetime, service, config, authHandler, logger, routesConfig)
 	config.registerOAuth(httpserver.GinRoutes{IRoutes: router}, authHandler.RequireUser,
 		config.origin.Scheme == "https", logger)
 	if err := httpserver.RegisterSPA(router, web.Assets()); err != nil {
@@ -198,7 +198,7 @@ func waitForWorker(ctx context.Context, done <-chan struct{}) error {
 	}
 }
 
-func newAPIRouter(ctx context.Context, origin string, service *run.Service, app rest.Application,
+func newAPIRouter(ctx context.Context, service *run.Service, app rest.Application,
 	authHandler *httpauth.Handler, logger *slog.Logger, config rest.Config,
 ) *gin.Engine {
 	router := gin.New()
@@ -211,7 +211,7 @@ func newAPIRouter(ctx context.Context, origin string, service *run.Service, app 
 	routes := httpserver.GinRoutes{IRoutes: router}
 
 	authHandler.Routes(routes, sameOriginJSON)
-	terminal.Routes(routes, ctx, origin, service, authHandler.RequireUser, sameOriginJSON, authHandler.SessionUser, logger)
+	terminal.Routes(routes, ctx, service, authHandler.RequireUser, sameOriginJSON, authHandler.SessionUser, logger)
 	routes.Handle("GET "+sessiontransfer.AttachmentPath, authHandler.RequireUser(sessiontransfer.Attachment(service, logger)))
 
 	api := router.Group(rest.Prefix, authHandler.RequireGinUser)

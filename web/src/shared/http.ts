@@ -44,6 +44,14 @@ export function requestConditional(path: string, etag: string | undefined, signa
   }, true)
 }
 
+export function requestEventStream(path: string, signal: AbortSignal): Promise<Response> {
+  return checkedFetch(path, {
+    cache: 'no-store',
+    headers: { Accept: 'text/event-stream' },
+    signal,
+  })
+}
+
 async function checkedFetch(path: string, options: RequestInit, conditional = false): Promise<Response> {
   const response = await fetch(path, options)
   if (!response.ok && !(conditional && response.status === 304)) {

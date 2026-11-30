@@ -3,57 +3,67 @@ package terminal
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/gorilla/websocket"
 )
 
 func TestTerminalRevalidationDistinguishesRevocationFromLookupFailure(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		err  error
-		code int
+		name   string
+		allow  bool
+		err    error
+		want   string
+		wantOK bool
 	}{
-		{name: "revoked", code: signIn},
-		{name: "temporary lookup failure", err: errors.New("private database error"), code: websocket.CloseInternalServerErr},
+		{name: "active session", allow: true, want: ": ping\n\n", wantOK: true},
+		{name: "revoked", want: "event: unauthorized\ndata: {}\n\n"},
+		{name: "temporary lookup failure", err: errors.New("private database error"), want: "event: error\ndata: {}\n\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 			defer cancel()
-			upgrader := websocket.Upgrader{}
+			gotOK := make(chan bool, 1)
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				socket, err := upgrader.Upgrade(w, r, nil)
-				if err != nil {
-					t.Errorf("upgrade terminal: %v", err)
+				w.Header().Set("Content-Type", "text/event-stream")
+				w.WriteHeader(http.StatusOK)
+				rc := http.NewResponseController(w)
+				_ = rc.Flush()
+				ticker := time.NewTicker(time.Millisecond)
+				defer ticker.Stop()
+				select {
+				case <-r.Context().Done():
 					return
+				case <-ticker.C:
+					gotOK <- revalidateStream(r.Context(), w, rc, slog.New(slog.DiscardHandler), func(context.Context) (bool, error) {
+						return tc.allow, tc.err
+					})
 				}
-				defer func() { _ = socket.Close() }()
-				check, stop := context.WithCancel(r.Context())
-				keepAlive(check, socket, stop, slog.New(slog.DiscardHandler), time.Millisecond, func(context.Context) (bool, error) {
-					return false, tc.err
-				})
 			}))
-			t.Cleanup(server.Close)
-			socket, response, err := websocket.DefaultDialer.DialContext(ctx, "ws"+strings.TrimPrefix(server.URL, "http"), nil)
-			if response != nil {
-				_ = response.Body.Close()
-			}
+			defer server.Close()
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer func() { _ = socket.Close() }()
-			deadline, _ := ctx.Deadline()
-			if err := socket.SetReadDeadline(deadline); err != nil {
+			resp, err := server.Client().Do(req)
+			if err != nil {
 				t.Fatal(err)
 			}
-			_, _, err = socket.ReadMessage()
-			if !websocket.IsCloseError(err, tc.code) || strings.Contains(err.Error(), "private database error") {
-				t.Fatalf("terminal closed with %v, want code %d", err, tc.code)
+			defer func() { _ = resp.Body.Close() }()
+			body, err := io.ReadAll(resp.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := <-gotOK; got != tc.wantOK {
+				t.Fatalf("revalidateStream() = %t, want %t", got, tc.wantOK)
+			}
+			text := string(body)
+			if text != tc.want || strings.Contains(text, "private database error") {
+				t.Fatalf("stream body = %q, want %q", text, tc.want)
 			}
 		})
 	}

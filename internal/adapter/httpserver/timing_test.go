@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/gorilla/websocket"
 
 	"github.com/OXeu/shinona/internal/timing"
 )
@@ -108,27 +107,6 @@ func TestServerTimingTrailers(t *testing.T) {
 	}
 }
 
-func TestServerTimingWebSocket(t *testing.T) {
-	upgrader := websocket.Upgrader{}
-	server := httptest.NewServer(ServerTiming(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		conn, err := upgrader.Upgrade(w, r, WebSocketTimingHeaders(w))
-		if err == nil {
-			_ = conn.Close()
-		}
-	})))
-	defer server.Close()
-	dialer := websocket.Dialer{HandshakeTimeout: 5 * time.Second}
-	conn, response, err := dialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), nil)
-	if response != nil {
-		defer response.Body.Close()
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = conn.Close() }()
-	assertAppTiming(t, response.Header)
-}
-
 func TestServerTimingRetainsOversizedRequestHandling(t *testing.T) {
 	router := gin.New()
 	router.POST("/", Compress, func(c *gin.Context) {
@@ -159,6 +137,45 @@ func TestServerTimingRetainsOversizedRequestHandling(t *testing.T) {
 	}
 	assertAppTiming(t, response.Header)
 }
+
+func TestGinRoutesFlushErrorThroughServerTiming(t *testing.T) {
+	wantErr := errors.New("broken pipe")
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	var gotErr error
+	GinRoutes{IRoutes: router}.Handle("GET /stream", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		gotErr = http.NewResponseController(w).Flush()
+	}))
+
+	recorder := &failingFlushWriter{header: make(http.Header), err: wantErr}
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "/stream", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ServerTiming(router).ServeHTTP(recorder, request)
+	if !errors.Is(gotErr, wantErr) {
+		t.Fatalf("Flush() error = %v, want %v", gotErr, wantErr)
+	}
+	if recorder.status != http.StatusOK {
+		t.Fatalf("status = %d, want 200", recorder.status)
+	}
+	assertAppTiming(t, recorder.header)
+}
+
+type failingFlushWriter struct {
+	header http.Header
+	status int
+	err    error
+}
+
+func (w *failingFlushWriter) Header() http.Header { return w.header }
+
+func (w *failingFlushWriter) WriteHeader(status int) { w.status = status }
+
+func (*failingFlushWriter) Write(data []byte) (int, error) { return len(data), nil }
+
+func (w *failingFlushWriter) FlushError() error { return w.err }
 
 func assertAppTiming(t *testing.T, header http.Header) {
 	t.Helper()

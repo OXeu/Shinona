@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/url"
@@ -13,7 +14,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/gorilla/websocket"
 
 	"github.com/OXeu/shinona/internal/adapter/demo"
 	"github.com/OXeu/shinona/internal/adapter/e2b"
@@ -356,7 +356,7 @@ func benchmarkWorkspaceCommit(b *testing.B, s *benchmarkSandbox) {
 	size.report(b)
 }
 
-func (s *benchmarkSandbox) openBenchmarkTerminal(b *testing.B, session string) (*websocket.Conn, string) {
+func (s *benchmarkSandbox) openBenchmarkTerminal(b *testing.B, session string) (*benchmarkEventStream, context.CancelFunc, string) {
 	b.Helper()
 	response := s.post(b, terminal.Path+"/create", s.requestBody(b, map[string]string{"session": session}), http.StatusCreated)
 	var tab run.TerminalTab
@@ -364,33 +364,32 @@ func (s *benchmarkSandbox) openBenchmarkTerminal(b *testing.B, session string) (
 		b.Fatalf("create terminal: %s, %v", response.body, err)
 	}
 	query := url.Values{"session": {session}, "terminal": {tab.ID}}
-	conn := s.dialBenchmarkSocket(b, terminal.Path+"/connect?"+query.Encode(), websocket.Dialer{})
-	ok := false
-	defer func() {
-		if !ok {
-			_ = conn.Close()
-		}
-	}()
-	if err := conn.SetReadDeadline(time.Now().Add(30 * time.Second)); err != nil {
-		b.Fatal(err)
-	}
+	ctx, cancel := context.WithCancel(b.Context())
+	stream := s.openBenchmarkStream(ctx, b, terminal.Path+"/stream?"+query.Encode())
+	timer := time.AfterFunc(30*time.Second, cancel)
+	defer timer.Stop()
 	for {
-		kind, payload, err := conn.ReadMessage()
+		event, data, err := stream.next()
 		if err != nil {
+			_ = stream.Close()
+			cancel()
 			b.Fatal(err)
 		}
-		if kind != websocket.TextMessage {
+		if event != "state" {
 			continue
 		}
 		var status struct{ State run.TerminalState }
-		if err := json.Unmarshal(payload, &status); err != nil {
+		if err := json.Unmarshal([]byte(data), &status); err != nil {
+			_ = stream.Close()
+			cancel()
 			b.Fatal(err)
 		}
 		if status.State == run.TerminalRunning {
-			ok = true
-			return conn, tab.ID
+			return stream, cancel, tab.ID
 		}
 		if status.State != run.TerminalStarting {
+			_ = stream.Close()
+			cancel()
 			b.Fatalf("terminal failed before opening: %s", status.State)
 		}
 	}
@@ -402,10 +401,11 @@ func benchmarkTerminalCreate(b *testing.B, s *benchmarkSandbox) {
 	var total time.Duration
 	for b.Loop() {
 		start := time.Now()
-		conn, id := s.openBenchmarkTerminal(b, session)
+		stream, cancel, id := s.openBenchmarkTerminal(b, session)
 		total += time.Since(start)
 		b.StopTimer()
-		_ = conn.Close()
+		cancel()
+		_ = stream.Close()
 		request := s.requestBody(b, map[string]string{"session": session, "terminal": id})
 		s.rest(b, http.MethodPost, terminal.Path+"/close", request, http.StatusNoContent, nil)
 		b.StartTimer()
@@ -416,30 +416,47 @@ func benchmarkTerminalCreate(b *testing.B, s *benchmarkSandbox) {
 func benchmarkPTY(b *testing.B, s *benchmarkSandbox) {
 	s.lifecycle(b, http.MethodPost, "")()
 	session := s.session(b, s.spec.ProjectID)
-	conn, _ := s.openBenchmarkTerminal(b, session)
-	defer func() { _ = conn.Close() }()
+	stream, cancel, id := s.openBenchmarkTerminal(b, session)
+	defer func() {
+		cancel()
+		_ = stream.Close()
+	}()
 	// The two arguments become adjacent only when the shell prints them, so
 	// input echo cannot be mistaken for the actual PTY response.
 	const marker = "shinona-benchmark-ready"
 	roundTrip := func(command string) {
-		if err := conn.SetReadDeadline(time.Now().Add(15 * time.Second)); err != nil {
-			b.Fatal(err)
-		}
-		benchmarkSocketWrite(b, conn, []byte(command))
+		timer := time.AfterFunc(15*time.Second, func() {
+			cancel()
+			_ = stream.Close()
+		})
+		defer timer.Stop()
+		body := s.requestBody(b, map[string]string{
+			"session":  session,
+			"terminal": id,
+			"data":     base64.StdEncoding.EncodeToString([]byte(command)),
+		})
+		s.rest(b, http.MethodPost, terminal.Path+"/input", body, http.StatusNoContent, nil)
 		var tail []byte
 		for {
-			kind, payload, err := conn.ReadMessage()
+			event, data, err := stream.next()
 			if err != nil {
 				b.Fatal(err)
 			}
-			if kind == websocket.TextMessage {
-				b.Fatalf("terminal changed state during round trip: %s", payload)
+			if event == "state" || event == "unauthorized" || event == "error" {
+				b.Fatalf("terminal changed state during round trip: %s %s", event, data)
+			}
+			if event != "output" {
+				continue
+			}
+			payload, err := base64.StdEncoding.DecodeString(data)
+			if err != nil {
+				b.Fatal(err)
 			}
 			tail = append(tail, payload...)
 			if bytes.Contains(tail, []byte(marker)) {
 				return
 			}
-			// The output marker may cross two WebSocket messages.
+			// The output marker may cross two SSE output events.
 			tail = tail[max(0, len(tail)-len(marker)+1):]
 		}
 	}
