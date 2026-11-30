@@ -275,7 +275,13 @@ func TestInstanceSettingsRefreshesPeerRevisionAfterTTL(t *testing.T) {
 		t.Fatalf("peer changed before its refresh window expired: %q", got)
 	}
 	peer.checkedAt.Store(time.Now().Add(-settingsRefreshTTL).UnixNano())
-	if got := peer.Resolve(sandbox.ProviderE2B).Defaults.Template; got != "peer-refresh-template" || peer.current.Load().revision != 1 {
-		t.Fatalf("peer did not publish the new revision: template %q, revision %d", got, peer.current.Load().revision)
+	if got := peer.Resolve(sandbox.ProviderE2B).Defaults.Template; got != initial {
+		t.Fatalf("initial read at TTL expiry returned %q, want the previous template %q", got, initial)
+	}
+	peer.refreshing.Lock()
+	current := peer.current.Load()
+	peer.refreshing.Unlock()
+	if current.e2b.Defaults.Template != "peer-refresh-template" || current.revision != 1 {
+		t.Fatalf("peer did not publish the new revision: template %q, revision %d", current.e2b.Defaults.Template, current.revision)
 	}
 }

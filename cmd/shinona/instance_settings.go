@@ -33,6 +33,7 @@ type instanceSettings struct {
 	current    atomic.Pointer[runtimeConfig]
 	checkedAt  atomic.Int64
 	refreshing sync.Mutex
+	closed     bool // guarded by refreshing
 }
 
 type runtimeConfig struct {
@@ -134,18 +135,29 @@ func sameSettings(a, b settings.Values, keys ...settings.Key) bool {
 const settingsRefreshTTL = 5 * time.Second
 
 func (r *instanceSettings) ensureFresh() *runtimeConfig {
+	current := r.current.Load()
 	now := time.Now()
 	if now.Sub(time.Unix(0, r.checkedAt.Load())) < settingsRefreshTTL || !r.refreshing.TryLock() {
-		return r.current.Load()
+		return current
 	}
-	defer r.refreshing.Unlock()
-	if now.Sub(time.Unix(0, r.checkedAt.Load())) >= settingsRefreshTTL {
-		r.checkedAt.Store(now.UnixNano())
+	if r.closed || now.Sub(time.Unix(0, r.checkedAt.Load())) < settingsRefreshTTL {
+		r.refreshing.Unlock()
+		return current
+	}
+	r.checkedAt.Store(now.UnixNano())
+	go func() {
+		defer r.refreshing.Unlock()
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		_, _ = r.reload(ctx, r.current.Load())
-	}
-	return r.current.Load()
+		_, _ = r.reload(ctx, current)
+	}()
+	return current
+}
+
+func (r *instanceSettings) stopRefresh() {
+	r.refreshing.Lock()
+	r.closed = true
+	r.refreshing.Unlock()
 }
 
 func (r *instanceSettings) Resolve(name string) run.Target {

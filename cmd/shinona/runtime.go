@@ -29,6 +29,11 @@ type runtime struct {
 	*sshRuntime
 }
 
+func (r *runtime) Close() error {
+	r.stopRefresh()
+	return r.sshRuntime.Close()
+}
+
 type applicationRuntime struct {
 	*runtime
 	database *sqlstore.Database
