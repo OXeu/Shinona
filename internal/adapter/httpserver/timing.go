@@ -57,7 +57,11 @@ func phaseValues(phases *timing.Recorder) []string {
 	metrics := phases.Metrics()
 	values := make([]string, 0, len(metrics))
 	for _, metric := range metrics {
-		values = append(values, metricValue(metric.Name, metric.Duration))
+		value := metricValue(metric.Name, metric.Duration)
+		if metric.Calls > 1 {
+			value += `;desc="calls=` + strconv.Itoa(metric.Calls) + `"`
+		}
+		values = append(values, value)
 	}
 	return values
 }

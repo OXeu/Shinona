@@ -154,6 +154,7 @@ func (response benchmarkResponse) recordTiming(record func(name string, ms float
 				if !ok {
 					continue
 				}
+				duration, _, _ = strings.Cut(duration, ";")
 				if ms, err := strconv.ParseFloat(duration, 64); err == nil {
 					record(name, ms)
 				}

@@ -56,6 +56,31 @@ func TestServerTimingHTTP(t *testing.T) {
 	}
 }
 
+func TestServerTimingCallCounts(t *testing.T) {
+	handler := ServerTiming(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for range 2 {
+			timing.Start(r.Context(), "mysql")()
+		}
+		timing.Start(r.Context(), "mysql_enqueue")()
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/", nil))
+	assertTiming(t, response.Header(), "mysql")
+	assertTiming(t, response.Header(), "mysql_enqueue")
+	for _, value := range response.Header().Values(timingHeader) {
+		if strings.HasPrefix(value, "mysql;") && !strings.HasSuffix(value, `;desc="calls=2"`) {
+			t.Errorf("missing call count in %q", value)
+		}
+		if strings.HasPrefix(value, "mysql_enqueue;") {
+			_, decimals, ok := strings.Cut(value, ".")
+			if strings.Count(value, ";") != 1 || !ok || len(decimals) != 3 {
+				t.Errorf("single-call metric does not use name;dur=X.XXX: %q", value)
+			}
+		}
+	}
+}
+
 func TestServerTimingFlush(t *testing.T) {
 	finish := make(chan struct{})
 	server := httptest.NewServer(ServerTiming(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -190,6 +215,7 @@ func assertTiming(t *testing.T, header http.Header, name string) {
 		if !ok {
 			continue
 		}
+		duration, _, _ = strings.Cut(duration, ";")
 		if milliseconds, err := strconv.ParseFloat(duration, 64); err != nil || milliseconds < 0 {
 			t.Fatalf("invalid %s duration %q", name, duration)
 		}

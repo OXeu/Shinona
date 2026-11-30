@@ -259,7 +259,9 @@ On a reverse proxy, forward `/api/v1/` over HTTP to Shinona.
 
 ## Architecture and limits
 
-API responses include `Server-Timing` metrics in milliseconds. `app` measures elapsed time before the Go server starts the response. Repeated phases are summed. Phases can be nested or run in parallel, so their durations can overlap.
+API responses include `Server-Timing` metrics in milliseconds. `app` measures elapsed time before the Go server starts the response.
+Repeated phases are summed and include `desc="calls=N"`, where `N` is the number of recorded calls. Phases can be nested or run in parallel,
+so their durations can overlap.
 
 Firefox displays phase durations in the Network Timings panel in a secure context. Use HTTPS for a LAN preview, or loopback HTTP when viewing the preview on the same host. A plain HTTP LAN preview still shows the raw `Server-Timing` value under Response Headers.
 
@@ -267,9 +269,12 @@ Firefox displays phase durations in the Network Timings panel in a secure contex
 | --- | --- |
 | Sign-in and OAuth | Session lookup and creation, OIDC token exchange and verification, MCP resource and issuer discovery, registration, and grant persistence. |
 | REST | Model discovery reports upstream HTTP, catalog decoding, normalization, and caller wait time. Workspace operations report sandbox acquisition, command execution, file reads, and release when used. |
-| Database-backed APIs | `sqlite`, `mysql`, or `postgres` records database time, including row scanning, across the request. |
+| Database-backed APIs | `sqlite`, `mysql`, or `postgres` records SQL statement timing across the request. |
 | Transcript and attachments | Transcript admission wait, retrieval, stored turn JSON decoding (`transcript_json`), cache hits, and Protobuf encoding. Attachments report retrieval and image decoding. |
 | Terminals | HTTP terminal endpoints (`GET /api/terminal/v1`, `/stream`, `/create`, `/close`, `/input`, `/resize`) report completed lookup, registration, close, PTY input, and resize phases in `Server-Timing`. Terminal startup logs sandbox acquisition and PTY allocation when they finish. |
+
+SQL statement timing includes row scanning when the ORM performs it within the measured operation. The corresponding `_enqueue` phase
+measures elapsed turn enqueue time, including the transaction.
 
 | Layer | Responsibility |
 | --- | --- |
