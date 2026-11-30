@@ -46,13 +46,42 @@ func main() {
 }
 
 func serve(ctx context.Context, logger *slog.Logger, environment environment) error {
+	role, err := configuredRole(environment)
+	if err != nil {
+		return err
+	}
+	if role == roleStep && strings.TrimSpace(environment.value("SCF_RUNTIME_API", "")) != "" {
+		return runSCFStep(ctx, logger, environment)
+	}
+	steps, err := configuredSteps(environment, role)
+	if err != nil {
+		return err
+	}
+	switch role {
+	case roleStep:
+		return runHeadlessSteps(ctx, logger, environment, steps)
+	case roleAPI:
+		dispatcher, err := configuredSCFDispatcher(environment)
+		if err != nil {
+			return err
+		}
+		return serveHTTP(ctx, logger, environment, steps, dispatcher)
+	default:
+		return serveHTTP(ctx, logger, environment, steps, nil)
+	}
+}
+
+func serveHTTP(ctx context.Context, logger *slog.Logger, environment environment, steps stepSettings, dispatcher run.StepDispatcher) error {
 	authenticationLimits, err := authLimits(environment)
 	if err != nil {
 		return err
 	}
-	parallelism, err := environment.boundedInt("SHINONA_AGENT_WORKERS", run.DefaultWorkerConcurrency, 1, 64)
-	if err != nil {
-		return err
+	var parallelism int
+	if dispatcher == nil {
+		parallelism, err = environment.boundedInt("SHINONA_AGENT_WORKERS", run.DefaultWorkerConcurrency, 1, 64)
+		if err != nil {
+			return err
+		}
 	}
 	routesConfig, err := apiConfig(environment)
 	if err != nil {
@@ -76,33 +105,32 @@ func serve(ctx context.Context, logger *slog.Logger, environment environment) er
 	}
 	defer listener.Close()
 
-	repository, err := openDatabase(ctx, environment)
-	if err != nil {
-		return fmt.Errorf("open database: %w", err)
-	}
-	defer func() {
-		if err := repository.Close(); err != nil {
-			logger.Error("close database", "error", err)
-		}
-	}()
-
-	config, err := newRuntime(ctx, repository.Settings, repository.E2B, environment, workspace.Cleanup)
+	app, err := openApplicationRuntime(ctx, logger, environment, workspace.Cleanup)
 	if err != nil {
 		return err
 	}
-	defer func() {
-		if err := config.Close(); err != nil {
-			logger.Warn("close idle SSH transports", "error", err)
-		}
-	}()
+	defer app.close(logger)
+	config := app.runtime
 	lifetime, stop := context.WithCancel(ctx)
 	defer stop()
 	controls := &run.Controls{}
-	stores := repository.RunStores()
-	dispatcher := run.NewLocalStepDispatcher(lifetime, run.StepRunner{
-		Stores: stores, Resolve: config.ResolveForAccount, Controls: controls, Workspace: workspace, Logger: logger,
-	}, parallelism)
-	defer dispatcher.Close()
+	stores := app.database.RunStores()
+	workerDone := make(chan struct{})
+	if dispatcher == nil {
+		workers := run.NewLocalStepDispatcher(lifetime, run.StepRunner{
+			Stores: stores, Resolve: config.ResolveForAccount, Controls: controls, Workspace: workspace,
+			LeaseTTL: steps.leaseTTL, StepBudget: steps.budget, Logger: logger,
+		}, parallelism)
+		defer workers.Close()
+		go func() {
+			defer close(workerDone)
+			<-lifetime.Done()
+			workers.Close()
+		}()
+		dispatcher = workers
+	} else {
+		close(workerDone)
+	}
 	stores.Dispatcher = dispatcher
 	service := run.NewService(stores, config.ResolveForAccount, uuid.NewString, controls, config.ProjectTargets, workspace)
 	service.SetLogger(logger)
@@ -113,7 +141,7 @@ func serve(ctx context.Context, logger *slog.Logger, environment environment) er
 		current.TrustedProxies = proxies
 		return current
 	}
-	authHandler := httpauth.NewWithConfig(auth.New(repository.Accounts, uuid.NewString), authConfig, authenticationLimits, logger)
+	authHandler := httpauth.NewWithConfig(auth.New(app.database.Accounts, uuid.NewString), authConfig, authenticationLimits, logger)
 	router := newAPIRouter(lifetime, service, config, authHandler, logger, routesConfig)
 	config.registerOAuth(httpserver.GinRoutes{IRoutes: router}, authHandler.RequireUser,
 		config.origin.Scheme == "https", logger)
@@ -128,13 +156,6 @@ func serve(ctx context.Context, logger *slog.Logger, environment environment) er
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      writeWindow + 15*time.Second,
 	}
-
-	workerDone := make(chan struct{})
-	go func() {
-		defer close(workerDone)
-		<-lifetime.Done()
-		dispatcher.Close()
-	}()
 
 	serverDone := make(chan error, 1)
 	go func() { serverDone <- server.Serve(listener) }()

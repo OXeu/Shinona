@@ -336,7 +336,7 @@ type StepAgent interface {
 }
 
 type StepEvent struct {
-	RunID string
+	RunID string `json:"runId"`
 }
 
 type StepDispatcher interface {

@@ -12,7 +12,10 @@ import (
 	"github.com/OXeu/shinona/internal/sandbox"
 )
 
-const defaultStepLease = 45 * time.Second
+const (
+	defaultStepLease    = 45 * time.Second
+	stepDispatchTimeout = 10 * time.Second
+)
 
 // StepRunner claims and executes one durable step per event.
 type StepRunner struct {
@@ -213,7 +216,7 @@ func (r *StepRunner) dispatch(ctx context.Context, id string) error {
 	if r.Dispatcher == nil || ctx.Err() != nil {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	ctx, cancel := context.WithTimeout(ctx, stepDispatchTimeout)
 	defer cancel()
 	return r.Dispatcher.DispatchStep(ctx, StepEvent{RunID: id})
 }

@@ -15,7 +15,7 @@ import (
 )
 
 const commandUsage = "usage: shinona [create-oidc-user ISSUER SUBJECT EMAIL | bind-oidc-user USER_ID ISSUER SUBJECT | " +
-	"adopt-legacy USER_ID | grant-admin USER_ID | revoke-admin USER_ID]"
+	"adopt-legacy USER_ID | grant-admin USER_ID | revoke-admin USER_ID | scf-step]"
 
 func execute(ctx context.Context, logger *slog.Logger, args []string) error {
 	environment, err := readEnvironment(".env")
@@ -31,6 +31,9 @@ func execute(ctx context.Context, logger *slog.Logger, args []string) error {
 func runCommand(ctx context.Context, logger *slog.Logger, env environment, args []string, output io.Writer) error {
 	if err := validateCommand(args); err != nil {
 		return err
+	}
+	if args[0] == "scf-step" {
+		return runSCFStep(ctx, logger, env)
 	}
 
 	repository, err := openDatabase(ctx, env)
@@ -73,6 +76,10 @@ func validateCommand(args []string) error {
 		return errors.New(commandUsage)
 	}
 	switch args[0] {
+	case "scf-step":
+		if len(args) == 1 {
+			return nil
+		}
 	case "create-oidc-user":
 		if len(args) == 4 {
 			return nil

@@ -5,14 +5,17 @@ import (
 	"time"
 )
 
-const lazyStepSweepInterval = 15 * time.Second
+const (
+	lazyStepSweepInterval = 15 * time.Second
+	lazyStepSweepTimeout  = 10 * time.Second
+)
 
 func (s *Service) dispatchStep(ctx context.Context, id string) {
 	if s.stores.Dispatcher == nil {
 		s.controls.wakeQueue()
 		return
 	}
-	dispatch, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+	dispatch, cancel := context.WithTimeout(context.WithoutCancel(ctx), stepDispatchTimeout)
 	defer cancel()
 	if err := s.stores.Dispatcher.DispatchStep(dispatch, StepEvent{RunID: id}); err != nil {
 		s.log().Warn("dispatch queued turn", "run_id", id, "error", err)
@@ -45,7 +48,7 @@ func (s *Service) sweepSteps(ctx context.Context) {
 		return
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), lazyStepSweepTimeout)
 		defer cancel()
 		runner := StepRunner{Stores: s.stores, Dispatcher: s.stores.Dispatcher, Logger: s.log()}
 		if err := runner.SweepAndDispatch(ctx, DefaultWorkerConcurrency); err != nil {

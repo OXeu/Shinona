@@ -3,12 +3,14 @@ package main
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/OXeu/shinona/internal/adapter/e2b"
 	"github.com/OXeu/shinona/internal/adapter/httpclient"
 	"github.com/OXeu/shinona/internal/adapter/mcp"
+	"github.com/OXeu/shinona/internal/adapter/sqlstore"
 	"github.com/OXeu/shinona/internal/settings"
 )
 
@@ -27,7 +29,40 @@ type runtime struct {
 	*sshRuntime
 }
 
-func newRuntime(ctx context.Context, repo runtimeRepository, workspaces e2b.WorkspaceStore, environment environment, workspaceCleanup time.Duration) (*runtime, error) {
+type applicationRuntime struct {
+	*runtime
+	database *sqlstore.Database
+}
+
+func openApplicationRuntime(ctx context.Context, logger *slog.Logger, env environment, cleanup time.Duration) (*applicationRuntime, error) {
+	repository, err := openDatabase(ctx, env)
+	if err != nil {
+		return nil, fmt.Errorf("open database: %w", err)
+	}
+	config, err := newRuntime(ctx, repository.Settings, repository.E2B, env, cleanup)
+	if err != nil {
+		closeApplicationDatabase(logger, repository)
+		return nil, err
+	}
+	return &applicationRuntime{runtime: config, database: repository}, nil
+}
+
+func (app *applicationRuntime) close(logger *slog.Logger) {
+	if err := app.Close(); err != nil {
+		logger.Warn("close idle SSH transports", "error", err)
+	}
+	closeApplicationDatabase(logger, app.database)
+}
+
+func closeApplicationDatabase(logger *slog.Logger, database *sqlstore.Database) {
+	if err := database.Close(); err != nil {
+		logger.Error("close database", "error", err)
+	}
+}
+
+func newRuntime(ctx context.Context, repo runtimeRepository, workspaces e2b.WorkspaceStore, environment environment,
+	workspaceCleanup time.Duration,
+) (*runtime, error) {
 	origin, err := webOrigin(environment.value("SHINONA_WEB_ORIGIN", "http://127.0.0.1:5173"))
 	if err != nil {
 		return nil, err

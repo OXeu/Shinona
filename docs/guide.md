@@ -326,3 +326,13 @@ Set these repository secrets:
 The MySQL account needs the right to create tables, because the function creates its schema on the first start. The database has to be reachable from `SCF_VPC_ID`.
 
 `scf_bootstrap` defaults `SHINONA_ADDR` to `0.0.0.0:9000` before starting `shinona`. The server rejects a request whose host differs from `SHINONA_WEB_ORIGIN`, which blocks DNS rebinding.
+
+### Separate SCF API and step workers
+
+Shinona defaults to `SHINONA_ROLE=all`, which serves HTTP and runs step workers in the same process. To deploy them separately, set `SHINONA_ROLE=api` on the HTTP function and configure a separate SCF Event function with `Runtime=CustomRuntime` whose executable bootstrap runs `shinona scf-step`. Point both functions at the same database. The deployment workflow above targets the HTTP function.
+
+Set `SHINONA_SCF_STEP_FUNCTION` to the Event function name on both functions. Set `SHINONA_SCF_NAMESPACE` and `SHINONA_SCF_QUALIFIER` if the worker uses a nondefault namespace or a version or alias. `SHINONA_SCF_REGION` falls back to `TENCENTCLOUD_REGION`, then `ap-guangzhou`. Both functions need credentials authorized to call SCF Invoke. Shinona can use Tencent's injected `TENCENTCLOUD_SECRETID`, `TENCENTCLOUD_SECRETKEY`, and `TENCENTCLOUD_SESSIONTOKEN`, or explicit `SHINONA_SCF_SECRET_ID`, `SHINONA_SCF_SECRET_KEY`, and `SHINONA_SCF_SESSION_TOKEN` values.
+
+Configure a Timer trigger on the Event function to recover expired leases and dispatch eligible steps when the API is idle. The worker uses a 45-second lease by default, configurable with `SHINONA_STEP_LEASE_TTL`. The SCF runtime's reported invocation limit determines the budget when available, with time reserved for yielding and dispatching the next step. The fallback budget is 240 seconds. Set `SHINONA_STEP_BUDGET` to pin a budget. A value of `0` disables it.
+
+Starting `shinona` with `SHINONA_ROLE=step` uses Custom Runtime mode when `SCF_RUNTIME_API` is set. Otherwise it runs local polling workers without an HTTP listener. Those workers use the same lease and 240-second budget defaults. [Tencent Custom Runtime documentation](https://indonesia.tencentcloud.com/document/product/583/38129)
