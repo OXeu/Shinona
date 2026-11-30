@@ -25,6 +25,7 @@ import (
 	"github.com/OXeu/shinona/internal/adapter/terminal"
 	"github.com/OXeu/shinona/internal/auth"
 	"github.com/OXeu/shinona/internal/run"
+	"github.com/OXeu/shinona/web"
 )
 
 func init() {
@@ -118,6 +119,9 @@ func serve(ctx context.Context, logger *slog.Logger, environment environment) er
 	router := newAPIRouter(lifetime, config.origin.String(), service, config, authHandler, logger, routesConfig)
 	config.registerOAuth(httpserver.GinRoutes{IRoutes: router}, authHandler.RequireUser,
 		config.origin.Scheme == "https", logger)
+	if err := httpserver.RegisterSPA(router, web.Assets()); err != nil {
+		return fmt.Errorf("register embedded frontend: %w", err)
+	}
 	// Keep other routes' write deadline when workspace limits are lowered.
 	writeWindow := max(run.DefaultWorkspaceTimeouts().Lifecycle, max(workspace.Operation, workspace.Lifecycle)+workspace.Cleanup)
 	server := &http.Server{
