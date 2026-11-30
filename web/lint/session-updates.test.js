@@ -176,7 +176,7 @@ test('active transcript polls incrementally with runningRevision and stops when 
   await updates.refresh()
   assert.equal(sync.mock.calls[0].arguments[0].earlierTurn.id, earlier.id)
 
-  t.mock.timers.tick(999)
+  t.mock.timers.tick(2_499)
   await setImmediate()
   assert.equal(fetch.mock.callCount(), 1)
 
@@ -187,13 +187,13 @@ test('active transcript polls incrementally with runningRevision and stops when 
   assert.equal(requests[0].runningRevision, 'rev-1')
   assert.deepEqual(requests[0].knownTurns.map(({ id }) => id), [later.id, earlier.id])
 
-  t.mock.timers.tick(1_000)
+  t.mock.timers.tick(2_500)
   await setImmediate()
   assert.equal(fetch.mock.callCount(), 3)
   assert.equal(requests[1].runningRevision, 'rev-1')
   assert.equal(sync.mock.calls.at(-1).arguments[0].earlierTurn.parts[0].text, 'Watching closely')
 
-  t.mock.timers.tick(1_000)
+  t.mock.timers.tick(2_500)
   await setImmediate()
   assert.equal(fetch.mock.callCount(), 4)
   assert.equal(requests[2].runningRevision, 'rev-2')
@@ -231,7 +231,7 @@ test('loading older history keeps a displaced running turn live and displays it 
   await transcript.loadOlder()
   assert.equal(transcript.hasOlder.value, false)
 
-  t.mock.timers.tick(1_000)
+  t.mock.timers.tick(2_500)
   await setImmediate()
   const shown = transcript.chatSession.value.turns
   assert.deepEqual(shown.map(({ id }) => id), [previous.id, earlier.id, later.id])
@@ -263,7 +263,7 @@ test('a displaced turn stays separate until pagination fills the gap and queued 
   assert.equal(transcript.chatSession.value.earlierTurn.id, earlier.id)
   await transcript.loadOlder()
 
-  t.mock.timers.tick(1_000)
+  t.mock.timers.tick(2_500)
   await setImmediate()
   assert.equal(transcript.hasOlder.value, true)
   assert.deepEqual(transcript.chatSession.value.turns.map(({ id }) => id), [queued.id, later.id])
@@ -302,7 +302,7 @@ test('focusing an active unread session skips read markers until the session bec
   transcript.resumeVisible()
   assert.equal(fetch.mock.callCount(), 1)
 
-  t.mock.timers.tick(1_000)
+  t.mock.timers.tick(2_500)
   await setImmediate()
   assert.equal(fetch.mock.callCount(), 3)
   assert.equal(fetch.mock.calls[2].arguments[1].method, 'PUT')
@@ -337,7 +337,7 @@ test('missing stop code stops polling and invokes missing', async (t) => {
   const missing = t.mock.fn(async () => {})
   const { updates } = sessionUpdates(t, { missing })
   await updates.refresh()
-  t.mock.timers.tick(1_000)
+  t.mock.timers.tick(2_500)
   await setImmediate()
   assert.equal(missing.mock.callCount(), 1)
   t.mock.timers.tick(30_000)
@@ -357,7 +357,7 @@ test('unauthorized sync stops refreshing even while hidden', async (t) => {
   })
   const { unauthorized, updates } = sessionUpdates(t)
   await updates.refresh()
-  t.mock.timers.tick(1_000)
+  t.mock.timers.tick(2_500)
   await setImmediate()
   assert.equal(unauthorized.mock.callCount(), 1)
   assert.equal(updates.signal.aborted, true)
@@ -383,7 +383,7 @@ for (const status of [400, 413]) {
     const failed = t.mock.fn()
     const { updates } = sessionUpdates(t, { failed })
     await updates.refresh()
-    t.mock.timers.tick(1_000)
+    t.mock.timers.tick(2_500)
     await setImmediate()
     assert.deepEqual(failed.mock.calls[0].arguments, [false])
     t.mock.timers.tick(30_000)
