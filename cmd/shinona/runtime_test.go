@@ -240,3 +240,42 @@ func TestRuntimeSettingsAuthorizeRedactAndSwitchProviders(t *testing.T) {
 		t.Fatalf("provider settings lost or partially written: %v", err)
 	}
 }
+
+func TestInstanceSettingsRefreshesPeerRevisionAfterTTL(t *testing.T) {
+	ctx := t.Context()
+	dsn := dbtest.DSN(t)
+	firstDB, err := sqlstore.Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = firstDB.Close() })
+	peerDB, err := sqlstore.Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = peerDB.Close() })
+	limits := run.DefaultWorkspaceTimeouts()
+	first, err := newRuntime(ctx, firstDB.Settings, firstDB.E2B, nil, limits.Cleanup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = first.Close() })
+	peer, err := newRuntime(ctx, peerDB.Settings, peerDB.E2B, nil, limits.Cleanup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = peer.Close() })
+
+	initial := peer.Resolve(sandbox.ProviderE2B).Defaults.Template
+	changes := []settings.Change{{Key: settings.E2BTemplate, Value: new("peer-refresh-template")}}
+	if _, err := first.Update(ctx, changes); err != nil {
+		t.Fatal(err)
+	}
+	if got := peer.Resolve(sandbox.ProviderE2B).Defaults.Template; got != initial {
+		t.Fatalf("peer changed before its refresh window expired: %q", got)
+	}
+	peer.checkedAt.Store(time.Now().Add(-settingsRefreshTTL).UnixNano())
+	if got := peer.Resolve(sandbox.ProviderE2B).Defaults.Template; got != "peer-refresh-template" || peer.current.Load().revision != 1 {
+		t.Fatalf("peer did not publish the new revision: template %q, revision %d", got, peer.current.Load().revision)
+	}
+}

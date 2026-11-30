@@ -31,7 +31,7 @@ func remoteAgentTool(remote run.Tool) (agent.AgentTool, error) {
 	}, nil
 }
 
-func tools(workspace sandbox.Workspace, writable bool) []agent.AgentTool {
+func tools(workspace sandbox.Workspace, writable bool, step *stepToolControl) []agent.AgentTool {
 	read := []agent.AgentTool{{
 		Name: "read", Label: "read", Description: "Read a text file at a workspace-relative path.",
 		Parameters: toolParameters(ai.Prop("path", ai.String())),
@@ -55,13 +55,16 @@ func tools(workspace sandbox.Workspace, writable bool) []agent.AgentTool {
 		agent.AgentTool{
 			Name: "bash", Label: "bash", Description: "Run a shell command in the workspace. Uses Bash if available, or POSIX sh.",
 			Parameters: toolParameters(ai.Prop("command", ai.String())),
-			Execute: func(ctx context.Context, _ string, args map[string]any, _ agent.ToolUpdateFunc) (agent.AgentToolResult, error) {
+			Execute: func(ctx context.Context, id string, args map[string]any, update agent.ToolUpdateFunc) (agent.AgentToolResult, error) {
 				command := args["command"].(string)
 				if command == "" {
 					return agent.AgentToolResult{}, errors.New("command must be nonempty")
 				}
 				start := time.Now()
-				result, err := workspace.Exec(ctx, sandbox.Shell("-c", command))
+				result, err := runBash(ctx, workspace, step, id, sandbox.Shell("-c", command), update)
+				if errors.Is(err, sandbox.ErrDurableDetached) {
+					return agent.AgentToolResult{}, err
+				}
 				if err != nil {
 					text := fmt.Sprintf("Command failed after %s without an exit code.\n%s%s",
 						time.Since(start).Round(time.Millisecond), clipPart(err.Error(), 1024), failedCommandOutput(result))

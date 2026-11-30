@@ -207,6 +207,29 @@ func (r *ConversationStore) DrainLeasedSteering(ctx context.Context, runID, leas
 	return texts, nil
 }
 
+// CheckpointSteering records delivery only if the messages are in a durable checkpoint.
+func (r *ConversationStore) CheckpointSteering(ctx context.Context, runID, leaseOwner string,
+	build func([]string) (run.StepCheckpoint, error),
+) error {
+	return r.coordinationTransaction(ctx, func(tx *gorm.DB) error {
+		if err := lockSteeringRun(ownedStep(tx, runID, leaseOwner)); err != nil {
+			return err
+		}
+		var texts []string
+		if err := pendingSteering(tx, runID).Order("sequence").Pluck("text", &texts).Error; err != nil {
+			return err
+		}
+		checkpoint, err := build(texts)
+		if err != nil || len(texts) == 0 {
+			return err
+		}
+		if err := saveStepCheckpoint(tx, runID, leaseOwner, checkpoint); err != nil {
+			return err
+		}
+		return pendingSteering(tx, runID).UpdateColumn("delivered", true).Error
+	})
+}
+
 func (r *ConversationStore) ListSteering(ctx context.Context, runID string) ([]run.SteeringMessage, error) {
 	return listSteering(r.read.WithContext(ctx), runID)
 }

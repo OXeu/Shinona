@@ -28,7 +28,7 @@ func (s *Service) TakeSteering(ctx context.Context, owner, sessionID, runID, mes
 func (s *Service) TakeQueued(ctx context.Context, owner, sessionID, turnID string) (PendingDraft, error) {
 	draft, err := s.stores.Turns.TakeQueued(ctx, owner, sessionID, turnID, false, time.Now().UTC())
 	if err == nil {
-		s.controls.wakeQueue()
+		s.dispatchEligible(ctx, owner, sessionID)
 	}
 	return draft, err
 }
@@ -43,7 +43,7 @@ func (s *Service) QueueSteering(ctx context.Context, owner, sessionID, runID, me
 	}
 	err = s.queueSteering(ctx, item, runID, messageID)
 	if err == nil {
-		s.controls.wakeQueue()
+		s.dispatchStep(ctx, item.ID)
 	}
 	return err
 }
@@ -72,7 +72,7 @@ func (s *Service) SteerQueued(ctx context.Context, owner, sessionID, turnID, run
 	if s.stores.Steering != nil {
 		err := s.stores.Steering.SteerQueued(ctx, owner, sessionID, turnID, runID, time.Now().UTC())
 		if err == nil {
-			s.controls.wakeQueue()
+			s.dispatchStep(ctx, runID)
 		}
 		return err
 	}

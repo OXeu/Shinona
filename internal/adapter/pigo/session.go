@@ -20,9 +20,9 @@ type sessionExecution struct {
 	afterCompaction []agent.AgentMessage
 }
 
-func (a *Agent) runSession(ctx context.Context, input run.Input, model ai.Model, reasoning agent.ThinkingLevel,
-	loadout toolLoadout, history sessionHistory,
-) (sessionExecution, error) {
+func (a *Agent) newSession(input run.Input, model ai.Model, reasoning agent.ThinkingLevel,
+	loadout toolLoadout,
+) (*coding.Session, ai.SystemMessage, error) {
 	options := coding.SessionOptions{
 		Model: &model, Cwd: "/", Tools: loadout.tools, SystemPrompt: loadout.prompt,
 		ThinkingLevel: reasoning, Compaction: coding.DefaultCompactionSettings(),
@@ -33,13 +33,15 @@ func (a *Agent) runSession(ctx context.Context, input run.Input, model ai.Model,
 		options.SessionID = hex.EncodeToString(digest[:])
 	}
 	if a.endpoint != nil {
-		options.StreamFn = func(ctx context.Context, model *ai.Model, conversation ai.TranscriptContext, options *ai.SimpleStreamOptions) *ai.AssistantMessageEventStream {
+		options.StreamFn = func(ctx context.Context, model *ai.Model, conversation ai.TranscriptContext,
+			options *ai.SimpleStreamOptions,
+		) *ai.AssistantMessageEventStream {
 			return a.endpoint.stream(ctx, model, conversation, options, input.ReportContext)
 		}
 	}
 	session, err := coding.NewSession(options)
 	if err != nil {
-		return sessionExecution{}, fmt.Errorf("create Pi session: %w", err)
+		return nil, ai.SystemMessage{}, fmt.Errorf("create Pi session: %w", err)
 	}
 
 	engine := session.Agent
@@ -55,6 +57,17 @@ func (a *Agent) runSession(ctx context.Context, input run.Input, model ai.Model,
 		}))
 	}
 	prompt, _ := ai.CreateInitialSystemMessage(loadout.prompt, declarations)
+	return session, prompt, nil
+}
+
+func (a *Agent) runSession(ctx context.Context, input run.Input, model ai.Model, reasoning agent.ThinkingLevel,
+	loadout toolLoadout, history sessionHistory,
+) (sessionExecution, error) {
+	session, prompt, err := a.newSession(input, model, reasoning, loadout)
+	if err != nil {
+		return sessionExecution{}, err
+	}
+	engine := session.Agent
 	initial := history.load(session, prompt)
 
 	// Pi reapplies the same checkpoint until it prunes a larger prefix or
@@ -101,11 +114,7 @@ func (a *Agent) runSession(ctx context.Context, input run.Input, model ai.Model,
 		reportLive(event)
 		return nil
 	})()
-	content := ai.ContentList{ai.TextContent{Text: input.Prompt}}
-	for _, image := range imageBlocks(input.Payload.Images) {
-		content = append(content, image)
-	}
-	prompts := []agent.AgentMessage{ai.UserMessage{Content: content, Timestamp: time.Now().UnixMilli()}}
+	prompts := []agent.AgentMessage{userMessage(input)}
 	prompts = append(prompts, steeringMessages(input.Steering.Drain())...)
 	err = engine.PromptMessages(ctx, prompts)
 	transcript := session.History()
@@ -115,6 +124,14 @@ func (a *Agent) runSession(ctx context.Context, input run.Input, model ai.Model,
 		execution.afterCompaction = transcript[projectedThrough:]
 	}
 	return execution, err
+}
+
+func userMessage(input run.Input) ai.UserMessage {
+	content := ai.ContentList{ai.TextContent{Text: input.Prompt}}
+	for _, image := range imageBlocks(input.Payload.Images) {
+		content = append(content, image)
+	}
+	return ai.UserMessage{Content: content, Timestamp: time.Now().UnixMilli()}
 }
 
 func steeringMessages(messages []string) []agent.AgentMessage {

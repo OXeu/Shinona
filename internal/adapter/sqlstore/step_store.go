@@ -55,14 +55,18 @@ func (r *ConversationStore) SaveLiveProgress(ctx context.Context, runID, leaseOw
 }
 
 func (r *ConversationStore) SaveStepCheckpoint(ctx context.Context, runID, leaseOwner string, checkpoint run.StepCheckpoint) error {
+	return saveStepCheckpoint(r.db.WithContext(ctx), runID, leaseOwner, checkpoint)
+}
+
+func saveStepCheckpoint(db *gorm.DB, runID, leaseOwner string, checkpoint run.StepCheckpoint) error {
 	updates := map[string]any{"step_index": checkpoint.StepIndex, "live_revision": nextLiveRevision()}
-	if err := setRunResult(updates, run.Result{
-		Parts: checkpoint.Parts, AgentMessages: checkpoint.AgentMessages, CompactedContext: checkpoint.CompactedContext,
-		ContextTokens: checkpoint.ContextTokens, ContextWindow: checkpoint.ContextWindow, TokenUsage: checkpoint.TokenUsage,
-	}); err != nil {
+	if err := setRunResult(updates, checkpoint.Result()); err != nil {
 		return err
 	}
-	return updateOwnedStep(r.db.WithContext(ctx), runID, leaseOwner, updates)
+	if err := setRunJSON(updates, "checkpoint_parts", checkpoint.Parts, false); err != nil {
+		return err
+	}
+	return updateOwnedStep(db, runID, leaseOwner, updates)
 }
 
 func (r *ConversationStore) YieldStep(ctx context.Context, runID, leaseOwner string, nextStep int) error {
@@ -91,8 +95,8 @@ func (r *ConversationStore) Complete(ctx context.Context, id string, completion 
 }
 
 func (r *ConversationStore) CompleteStep(ctx context.Context, id, leaseOwner string, completion run.Completion) error {
-	return r.transaction(ctx, func(tx *gorm.DB) error {
-		query := func() *gorm.DB { return runningStep(tx, id, leaseOwner) }
+	return r.coordinationTransaction(ctx, func(tx *gorm.DB) error {
+		query := func() *gorm.DB { return ownedStep(tx, id, leaseOwner) }
 		var item row
 		err := lockRows(query().Select("id", "owner_id", "session_id", "stop_requested_at")).Take(&item).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -104,6 +108,10 @@ func (r *ConversationStore) CompleteStep(ctx context.Context, id, leaseOwner str
 		status := completion.Status
 		if item.StopRequestedAt != nil {
 			status = run.Stopped
+		} else if completion.AwaitSteering {
+			if err := checkFinalSteering(tx, id); err != nil {
+				return err
+			}
 		}
 		updates := terminalStepColumns(status, completion.UpdatedAt)
 		updates["output"] = completion.Output
@@ -117,9 +125,21 @@ func (r *ConversationStore) CompleteStep(ctx context.Context, id, leaseOwner str
 	})
 }
 
+func checkFinalSteering(tx *gorm.DB, id string) error {
+	var pending int64
+	if err := pendingSteering(tx, id).Count(&pending).Error; err != nil {
+		return err
+	}
+	if pending != 0 {
+		return run.ErrPendingSteering
+	}
+	return nil
+}
+
 func terminalStepColumns(status run.Status, now time.Time) map[string]any {
 	return map[string]any{
-		"status": status, "updated_at": now, "lease_owner": nil, "lease_expires_at": nil, "stop_requested_at": nil, "live_context": nil,
+		"status": status, "updated_at": now, "lease_owner": nil, "lease_expires_at": nil, "stop_requested_at": nil,
+		"live_context": nil, "checkpoint_parts": nil,
 	}
 }
 

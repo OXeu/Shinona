@@ -17,6 +17,9 @@ var migrations = [...]func(*gorm.DB) error{
 	func(db *gorm.DB) error { return migrateOIDCOnly(db, schema.SQLite{}) },
 	migrateSQLiteCompactSchema,
 	func(db *gorm.DB) error { return migrateStepRuntimeSchema(db, schema.SQLite{}) },
+	func(db *gorm.DB) error {
+		return ensureCompactColumns(db, schema.SQLite{}, "runs", schema.RunCheckpointColumns)
+	},
 }
 
 func initializeSchema(db *gorm.DB) error {

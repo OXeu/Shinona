@@ -9,6 +9,10 @@ var RunStepColumns = []Column{
 	{Name: "live_context", Kind: KindLongText},
 }
 
+var RunCheckpointColumns = []Column{
+	{Name: "checkpoint_parts", Kind: KindLongText},
+}
+
 var RunLeaseIndex = []string{"status", "lease_expires_at"}
 
 var Tables = []Table{
@@ -181,7 +185,7 @@ var Tables = []Table{
 	},
 	{
 		Name: "runs",
-		Columns: append([]Column{
+		Columns: append(append([]Column{
 			{Name: "id", Kind: KindText, Size: 191, NotNull: true},
 			{Name: "owner_id", Kind: KindText, Size: 191},
 			{Name: "session_id", Kind: KindText, Size: 191},
@@ -204,7 +208,7 @@ var Tables = []Table{
 			{Name: "started_at", Kind: KindTime},
 			{Name: "updated_at", Kind: KindTime, NotNull: true},
 			{Name: "reverted_at", Kind: KindTime},
-		}, RunStepColumns...),
+		}, RunStepColumns...), RunCheckpointColumns...),
 		PrimaryKey: []string{"id"},
 		Indexes: [][]string{
 			{"status", "created_at"}, {"session_id", "sequence"}, {"session_id", "status", "sequence"},

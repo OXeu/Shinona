@@ -33,6 +33,7 @@ type row struct {
 	UpdatedAt        time.Time `gorm:"not null"`
 	RevertedAt       *time.Time
 	StepIndex        int
+	Checkpoint       *run.StepCheckpoint `gorm:"-"`
 	LeaseOwner       string
 	LeaseExpiresAt   *time.Time
 	StopRequestedAt  *time.Time

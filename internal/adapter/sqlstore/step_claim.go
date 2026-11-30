@@ -2,6 +2,7 @@ package sqlstore
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -108,6 +109,11 @@ func (r *ConversationStore) claimCandidate(ctx context.Context, candidate stepCa
 			updates["status"] = run.Running
 			updates["started_at"] = gorm.Expr("COALESCE(started_at, ?)", now)
 			updates["updated_at"] = now
+		} else {
+			// Discard partial output from the previous lease. Older checkpoints
+			// stored their parts in the transcript column itself.
+			updates["parts"] = gorm.Expr(`CASE WHEN checkpoint_parts IS NOT NULL THEN checkpoint_parts
+				WHEN agent_messages IS NULL AND compacted_context IS NULL THEN NULL ELSE parts END`)
 		}
 		if leaseTTL != 0 {
 			updates["lease_owner"], updates["lease_expires_at"] = leaseOwner, now.Add(leaseTTL)
@@ -142,8 +148,37 @@ func (r *ConversationStore) NextEligibleRun(ctx context.Context, ownerID, sessio
 const claimedTurnProject = `(SELECT project_id FROM agent_sessions
 	WHERE owner_id = runs.owner_id AND id = runs.session_id) AS project_id`
 
+// ListEligibleRuns also finds steps whose dispatch was lost after yielding or admission.
+func (r *ConversationStore) ListEligibleRuns(ctx context.Context, now time.Time, limit int) ([]run.Run, error) {
+	var records []row
+	err := eligibleTurns(r.read.WithContext(ctx), now, true).Select("candidate.id").
+		Order("candidate.created_at, candidate.id").Limit(limit).Find(&records).Error
+	items := make([]run.Run, 0, len(records))
+	for _, record := range records {
+		items = append(items, run.Run{ID: record.ID})
+	}
+	return items, err
+}
+
 func readStep(tx *gorm.DB, id string) (run.Run, error) {
-	var record row
-	err := tx.Select("runs.*, "+claimedTurnProject).Take(&record, "runs.id = ?", id).Error
-	return run.Run(record), err
+	var record struct {
+		Turn            row `gorm:"embedded"`
+		CheckpointParts []byte
+	}
+	err := tx.Model(&row{}).Select("runs.*, "+claimedTurnProject).Take(&record, "runs.id = ?", id).Error
+	item := run.Run(record.Turn)
+	if err != nil || (len(record.CheckpointParts) == 0 && len(item.AgentMessages) == 0 && len(item.CompactedContext) == 0) {
+		return item, err
+	}
+	parts := item.Parts
+	if len(record.CheckpointParts) != 0 {
+		if err := json.Unmarshal(record.CheckpointParts, &parts); err != nil {
+			return item, err
+		}
+	}
+	item.Checkpoint = &run.StepCheckpoint{
+		StepIndex: item.StepIndex, Parts: parts, AgentMessages: item.AgentMessages, CompactedContext: item.CompactedContext,
+		ContextTokens: item.ContextTokens, ContextWindow: item.ContextWindow, TokenUsage: item.TokenUsage,
+	}
+	return item, nil
 }

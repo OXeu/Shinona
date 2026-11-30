@@ -15,6 +15,7 @@ import (
 
 type Service struct {
 	logger         atomic.Pointer[slog.Logger]
+	lastStepSweep  atomic.Int64
 	stores         ServiceStores
 	resolve        ResolveTarget
 	projectTargets ListProjectTargets
@@ -57,6 +58,7 @@ func (s *Service) CreateSession(ctx context.Context, owner, projectID string) (S
 }
 
 func (s *Service) Submit(ctx context.Context, owner, sessionID, prompt string, payload Payload, queue bool) (Run, error) {
+	s.sweepSteps(ctx)
 	prompt, err := validatePrompt(prompt, payload.Images)
 	if err != nil {
 		return Run{}, err
@@ -101,7 +103,7 @@ func (s *Service) enqueue(ctx context.Context, item Run, firstTitle string, queu
 		turn, err = s.stores.Turns.EnqueueRetry(ctx, item, *retry)
 	}
 	if err == nil {
-		s.controls.wakeQueue()
+		s.dispatchStep(ctx, turn.ID)
 	}
 	return turn, err
 }
@@ -148,6 +150,7 @@ func (s *Service) Steer(ctx context.Context, owner, sessionID, id, prompt string
 }
 
 func (s *Service) Stop(ctx context.Context, owner, sessionID, id string) error {
+	s.sweepSteps(ctx)
 	if s.stores.RunControl == nil {
 		return s.controls.stop(ctx, s.stores.Turns, owner, sessionID, id)
 	}
@@ -155,7 +158,7 @@ func (s *Service) Stop(ctx context.Context, owner, sessionID, id string) error {
 		return err
 	}
 	s.controls.cancelActive(sessionKey{owner, sessionID}, id)
-	s.controls.wakeQueue()
+	s.dispatchEligible(ctx, owner, sessionID)
 	return nil
 }
 

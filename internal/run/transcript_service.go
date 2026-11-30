@@ -11,6 +11,7 @@ func (s *Service) runningTurnState(ctx context.Context, owner, sessionID string)
 }
 
 func (s *Service) TranscriptUpdate(ctx context.Context, owner, id string, query TranscriptSyncQuery) (*TranscriptUpdate, error) {
+	s.sweepSteps(ctx)
 	activeID, activeRev, err := s.runningTurnState(ctx, owner, id)
 	if err != nil {
 		return nil, err
@@ -35,6 +36,7 @@ func (s *Service) TranscriptUpdate(ctx context.Context, owner, id string, query 
 }
 
 func (s *Service) TranscriptPage(ctx context.Context, owner, id string, beforeSequence int) (*Transcript, error) {
+	s.sweepSteps(ctx)
 	_, revision, err := s.runningTurnState(ctx, owner, id)
 	if err != nil {
 		return nil, err

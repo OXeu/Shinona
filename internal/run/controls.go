@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/OXeu/shinona/internal/keylock"
@@ -39,7 +38,6 @@ type Controls struct {
 	wake         chan struct{}
 	instanceOnce sync.Once
 	instanceID   string
-	claimNumber  atomic.Uint64
 }
 
 type activeTurn struct {
@@ -110,22 +108,20 @@ func (c *Controls) claim(ctx context.Context, repo turnClaimer) (*activeTurn, er
 		return nil, err
 	}
 	defer c.endClaim()
-	now := time.Now().UTC()
-	var item *Run
-	var err error
-	if steps, ok := repo.(StepStore); ok {
-		lease := fmt.Sprintf("%s-%d", c.instance(), c.claimNumber.Add(1))
-		item, err = steps.ClaimStep(ctx, "", lease, now, workerLeaseTTL)
-	} else {
-		item, err = repo.ClaimNext(ctx, now)
-	}
+	item, err := repo.ClaimNext(ctx, time.Now().UTC())
 	if err != nil || item == nil {
 		return nil, err
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	runCtx, cancel := context.WithCancel(ctx)
-	active := &activeTurn{item: *item, ctx: runCtx, cancel: cancel, revision: 1, parts: slices.Clone(item.Parts), usage: item.LiveContext}
+	return c.register(*item, runCtx, cancel), nil
+}
+
+func (c *Controls) register(item Run, ctx context.Context, cancel context.CancelFunc) *activeTurn {
+	parts := item.Parts
+	if item.Checkpoint != nil {
+		parts = item.Checkpoint.Parts
+	}
+	active := &activeTurn{item: item, ctx: ctx, cancel: cancel, revision: 1, parts: slices.Clone(parts), usage: item.LiveContext}
 	key := active.key()
 	active.steering.onDelivery = func() {
 		c.mu.Lock()
@@ -134,11 +130,21 @@ func (c *Controls) claim(ctx context.Context, repo turnClaimer) (*activeTurn, er
 			active.revision++
 		}
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if c.active == nil {
 		c.active = make(map[sessionKey]*activeTurn)
 	}
 	c.active[key] = active
-	return active, nil
+	return active
+}
+
+func (c *Controls) unregister(active *activeTurn) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.active[active.key()] == active {
+		delete(c.active, active.key())
+	}
 }
 
 func (c *Controls) beginClaim(ctx context.Context) error {

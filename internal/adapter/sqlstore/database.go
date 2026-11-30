@@ -53,6 +53,7 @@ func (d *Database) RunStores() run.ServiceStores {
 		Steering:     d.Conversations,
 		RunControl:   d.Conversations,
 		Steps:        d.Conversations,
+		Execution:    d.Conversations,
 		ProjectLocks: d.Projects,
 	}
 }

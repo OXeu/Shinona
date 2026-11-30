@@ -18,6 +18,8 @@ type ServiceStores struct {
 	RunControl   RunControlRepository
 	Steps        StepStore
 	ProjectLocks ProjectLockRepository
+	Execution    ExecutionRepository
+	Dispatcher   StepDispatcher
 }
 
 type SessionRepository interface {
@@ -70,8 +72,12 @@ type PreferenceRepository interface {
 
 type WorkerRepository interface {
 	turnClaimer
-	sessionProjectReader
+	ExecutionRepository
 	Complete(ctx context.Context, id string, completion Completion) error
+}
+
+type ExecutionRepository interface {
+	sessionProjectReader
 	LoadTurnImages(ctx context.Context, turn Run) ([]Image, error)
 	History(ctx context.Context, turn Run, limit int) ([]Exchange, error)
 }

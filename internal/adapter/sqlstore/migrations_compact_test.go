@@ -32,7 +32,7 @@ func TestCompactSchemaMigrationPreservesAllDataAcrossEngines(t *testing.T) {
 
 	migrated, err := Open(ctx, dsn)
 	if err != nil {
-		t.Fatalf("upgrade v2 -> v4: %v", err)
+		t.Fatalf("upgrade v2 -> v5: %v", err)
 	}
 	t.Cleanup(func() { _ = migrated.Close() })
 
@@ -53,7 +53,7 @@ func TestCompactSchemaMigrationPreservesAllDataAcrossEngines(t *testing.T) {
 
 	reopened, err := Open(ctx, dsn)
 	if err != nil {
-		t.Fatalf("reopen v4: %v", err)
+		t.Fatalf("reopen v5: %v", err)
 	}
 	t.Cleanup(func() { _ = reopened.Close() })
 	assertCompactDataPreserved(t, reopened)

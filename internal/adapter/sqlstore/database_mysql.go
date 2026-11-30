@@ -93,6 +93,9 @@ func openMySQL(ctx context.Context, dsn string, storeConfig Config) (*Database, 
 
 var mysqlMigrations = []func(*gorm.DB) error{initializeMySQLSchema, migrateMySQLOIDCOnly, migrateMySQLCompactSchema,
 	func(db *gorm.DB) error { return migrateStepRuntimeSchema(db, schema.MySQL{}) },
+	func(db *gorm.DB) error {
+		return ensureCompactColumns(db, schema.MySQL{}, "runs", schema.RunCheckpointColumns)
+	},
 }
 
 const mysqlMigrationTable = `CREATE TABLE IF NOT EXISTS schema_migrations (

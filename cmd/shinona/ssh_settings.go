@@ -175,7 +175,7 @@ func (r *runtime) ResolveForAccount(ctx context.Context, owner, name string) (ru
 
 func (r *runtime) ProjectTargets(ctx context.Context, owner string) ([]run.Target, error) {
 	targets := make([]run.Target, 0, 2)
-	config := r.current.Load()
+	config := r.ensureFresh()
 	for _, target := range []run.Target{config.e2b, config.ssh} {
 		if _, ok := target.Provider.(sandbox.ManagedProjectProvider); ok {
 			targets = append(targets, target)

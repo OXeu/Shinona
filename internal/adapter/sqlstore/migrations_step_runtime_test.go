@@ -21,7 +21,7 @@ func assertStepRuntimeSchema(t *testing.T, db *gorm.DB) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"step_index", "lease_owner", "lease_expires_at", "stop_requested_at", "live_revision", "live_context"} {
+	for _, want := range []string{"step_index", "lease_owner", "lease_expires_at", "stop_requested_at", "live_revision", "live_context", "checkpoint_parts"} {
 		index := slices.IndexFunc(columns, func(column gorm.ColumnType) bool { return column.Name() == want })
 		if index < 0 {
 			t.Errorf("missing runtime column %s", want)
@@ -54,7 +54,7 @@ func assertStepRuntimeSchema(t *testing.T, db *gorm.DB) {
 
 func assertStepRuntimeVersion(t *testing.T, db *gorm.DB) {
 	t.Helper()
-	const latest = 4
+	const latest = 5
 	if engineOf(db) == engineSQLite {
 		var version int
 		if err := db.Raw("PRAGMA user_version").Row().Scan(&version); err != nil || version != latest {

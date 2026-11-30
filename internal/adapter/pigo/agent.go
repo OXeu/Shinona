@@ -58,7 +58,7 @@ func (a *Agent) Run(ctx context.Context, input run.Input, workspace sandbox.Work
 	if len(input.Payload.Images) > 0 && !slices.Contains(model.Input, "image") {
 		return result, fmt.Errorf("%w: the selected model does not accept images", run.ErrModelResponse)
 	}
-	loadout, closeTools, err := a.openTools(ctx, input, workspace)
+	loadout, closeTools, err := a.openTools(ctx, input, workspace, nil)
 	if err != nil {
 		return result, err
 	}
@@ -99,11 +99,13 @@ type toolLoadout struct {
 	tools  []agent.AgentTool
 }
 
-func (a *Agent) openTools(ctx context.Context, input run.Input, workspace sandbox.Workspace) (toolLoadout, func(), error) {
+func (a *Agent) openTools(ctx context.Context, input run.Input, workspace sandbox.Workspace,
+	step *stepToolControl,
+) (toolLoadout, func(), error) {
 	options := input.Payload.Options
 	loadout := toolLoadout{
 		prompt: basePrompt + processSyncPrompt,
-		tools:  tools(workspace, options.Permission != run.ReadOnly),
+		tools:  tools(workspace, options.Permission != run.ReadOnly, step),
 	}
 	if options.ArrowJS {
 		loadout.tools = append(loadout.tools, arrowRenderTool())
@@ -168,11 +170,12 @@ func turnResult(ctx context.Context, result run.Result, execution sessionExecuti
 	if encodeErr != nil {
 		return result, errors.Join(err, fmt.Errorf("save agent messages: %w", encodeErr))
 	}
+	return finalAnswer(result, message, err)
+}
+
+func finalAnswer(result run.Result, message *ai.AssistantMessage, err error) (run.Result, error) {
 	if err != nil {
 		return result, fmt.Errorf("%w: %w", run.ErrModelResponse, err)
-	}
-	if len(messages) == 0 {
-		return result, fmt.Errorf("%w: pi returned no messages", run.ErrModelResponse)
 	}
 	if message == nil {
 		return result, run.ErrModelResponse

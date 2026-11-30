@@ -249,19 +249,21 @@ type Run struct {
 	StartedAt        *time.Time
 	UpdatedAt        time.Time
 	RevertedAt       *time.Time
-	StepIndex        int        `json:"-"`
-	LeaseOwner       string     `json:"-"`
-	LeaseExpiresAt   *time.Time `json:"-"`
-	StopRequestedAt  *time.Time `json:"-"`
-	LiveRevision     int64      `json:"-"`
+	StepIndex        int             `json:"-"`
+	Checkpoint       *StepCheckpoint `json:"-"`
+	LeaseOwner       string          `json:"-"`
+	LeaseExpiresAt   *time.Time      `json:"-"`
+	StopRequestedAt  *time.Time      `json:"-"`
+	LiveRevision     int64           `json:"-"`
 }
 
 type Completion struct {
 	Result
-	Steering  []SteeringMessage
-	Status    Status
-	UpdatedAt time.Time
-	Unstarted bool // The claim was stopped before it began.
+	Steering      []SteeringMessage
+	Status        Status
+	UpdatedAt     time.Time
+	AwaitSteering bool // Reject a final answer if steering arrived during completion.
+	Unstarted     bool // The claim was stopped before it began.
 }
 
 type Exchange struct {
@@ -274,6 +276,15 @@ type Exchange struct {
 }
 
 type Input struct {
+	RunID          string
+	Checkpoint     *StepCheckpoint
+	DrainSteering  func(context.Context) ([]string, error)
+	SaveCheckpoint func(context.Context, StepCheckpoint) error
+	IsYieldCancel  func() bool
+	OnProgress     func([]TurnPart, ContextUsage)
+	// CheckpointSteering commits delivery and its resulting checkpoint together.
+	CheckpointSteering func(context.Context, func([]string) (StepCheckpoint, error)) error
+
 	OwnerID   string
 	SessionID string
 	Prompt    string
@@ -301,6 +312,35 @@ type TokenUsage struct {
 	Input  int32 `json:"input"`
 	Cached int32 `json:"cached"`
 	Output int32 `json:"output"`
+}
+
+type StepOutcome uint8
+
+const (
+	StepDone StepOutcome = iota
+	StepContinue
+	StepYielded
+	StepStopped
+	StepFailed
+)
+
+type StepResult struct {
+	Outcome    StepOutcome
+	StepIndex  int
+	Checkpoint *StepCheckpoint
+	Result     Result
+}
+
+type StepAgent interface {
+	RunStep(ctx context.Context, input Input, workspace sandbox.Workspace) (StepResult, error)
+}
+
+type StepEvent struct {
+	RunID string
+}
+
+type StepDispatcher interface {
+	DispatchStep(ctx context.Context, event StepEvent) error
 }
 
 type Agent interface {

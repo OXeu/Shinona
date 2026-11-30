@@ -2,9 +2,12 @@ package run
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 )
+
+var ErrPendingSteering = errors.New("steering arrived before the turn finished")
 
 type StepCheckpoint struct {
 	StepIndex        int
@@ -14,6 +17,14 @@ type StepCheckpoint struct {
 	ContextTokens    int
 	ContextWindow    int
 	TokenUsage       *TokenUsage
+}
+
+// Result returns the durable portion of the turn at a step boundary.
+func (c StepCheckpoint) Result() Result {
+	return Result{
+		Parts: c.Parts, AgentMessages: c.AgentMessages, CompactedContext: c.CompactedContext,
+		ContextTokens: c.ContextTokens, ContextWindow: c.ContextWindow, TokenUsage: c.TokenUsage,
+	}
 }
 
 type SteeringRepository interface {
@@ -41,6 +52,8 @@ type StepStore interface {
 	CompleteStep(ctx context.Context, runID, leaseOwner string, completion Completion) error
 	SweepExpiredLeases(ctx context.Context, now time.Time, limit int) ([]Run, error)
 	NextEligibleRun(ctx context.Context, ownerID, sessionID string) (*Run, error)
+	// ListEligibleRuns includes queued and unleased running heads whose events may have been lost.
+	ListEligibleRuns(ctx context.Context, now time.Time, limit int) ([]Run, error)
 }
 
 type ProjectLockRepository interface {

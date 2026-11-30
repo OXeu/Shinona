@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -30,6 +31,8 @@ type instanceSettings struct {
 	buildSSH   func(settings.Values) (sandbox.Provider, error)
 	agent      func(context.Context, string) (run.Agent, error)
 	current    atomic.Pointer[runtimeConfig]
+	checkedAt  atomic.Int64
+	refreshing sync.Mutex
 }
 
 type runtimeConfig struct {
@@ -69,6 +72,7 @@ func (r *instanceSettings) initialize(ctx context.Context) error {
 			next.revision++
 		}
 		r.current.Store(next)
+		r.checkedAt.Store(time.Now().UnixNano())
 		return nil
 	}
 }
@@ -127,8 +131,25 @@ func sameSettings(a, b settings.Values, keys ...settings.Key) bool {
 	return true
 }
 
+const settingsRefreshTTL = 5 * time.Second
+
+func (r *instanceSettings) ensureFresh() *runtimeConfig {
+	now := time.Now()
+	if now.Sub(time.Unix(0, r.checkedAt.Load())) < settingsRefreshTTL || !r.refreshing.TryLock() {
+		return r.current.Load()
+	}
+	defer r.refreshing.Unlock()
+	if now.Sub(time.Unix(0, r.checkedAt.Load())) >= settingsRefreshTTL {
+		r.checkedAt.Store(now.UnixNano())
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_, _ = r.reload(ctx, r.current.Load())
+	}
+	return r.current.Load()
+}
+
 func (r *instanceSettings) Resolve(name string) run.Target {
-	config := r.current.Load()
+	config := r.ensureFresh()
 	switch name {
 	case "":
 		if config.e2b.Provider == nil && config.ssh.Provider != nil {
@@ -148,10 +169,10 @@ func (r *instanceSettings) Mode() string { return r.Resolve("").Name }
 
 func (r *instanceSettings) Host() string { return r.origin.Host }
 
-func (r *instanceSettings) Auth() httpauth.Config { return r.current.Load().auth }
+func (r *instanceSettings) Auth() httpauth.Config { return r.ensureFresh().auth }
 
 func (r *instanceSettings) Fields() []settings.Field {
-	config := r.current.Load()
+	config := r.ensureFresh()
 	return settings.Fields(config.values, config.overrides)
 }
 

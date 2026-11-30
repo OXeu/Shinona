@@ -98,7 +98,13 @@ func serve(ctx context.Context, logger *slog.Logger, environment environment) er
 	lifetime, stop := context.WithCancel(ctx)
 	defer stop()
 	controls := &run.Controls{}
-	service := run.NewService(repository.RunStores(), config.ResolveForAccount, uuid.NewString, controls, config.ProjectTargets, workspace)
+	stores := repository.RunStores()
+	dispatcher := run.NewLocalStepDispatcher(lifetime, run.StepRunner{
+		Stores: stores, Resolve: config.ResolveForAccount, Controls: controls, Workspace: workspace, Logger: logger,
+	}, parallelism)
+	defer dispatcher.Close()
+	stores.Dispatcher = dispatcher
+	service := run.NewService(stores, config.ResolveForAccount, uuid.NewString, controls, config.ProjectTargets, workspace)
 	service.SetLogger(logger)
 
 	authConfig := func() httpauth.Config {
@@ -126,9 +132,8 @@ func serve(ctx context.Context, logger *slog.Logger, environment environment) er
 	workerDone := make(chan struct{})
 	go func() {
 		defer close(workerDone)
-		run.NewWorker(
-			repository.Conversations, repository.Projects, config.ResolveForAccount, logger, controls, parallelism, workspace,
-		).Serve(lifetime)
+		<-lifetime.Done()
+		dispatcher.Close()
 	}()
 
 	serverDone := make(chan error, 1)
