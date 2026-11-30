@@ -221,6 +221,8 @@ The session list uses `GET /api/v1/sessions`. Clients can send `If-None-Match` f
 
 `POST /api/v1/sessions/{id}/transcript` accepts a Protobuf `TranscriptSyncRequest` (`application/protobuf`) carrying `known_turns` (up to 64 `TurnVersion` entries), `include_earlier_turn`, and `running_revision`. It returns a `TranscriptSyncResponse` containing `turn_ids`, `changed_turns`, `earlier_turn_id`, `stop_code`, and the current `running_revision`. Changed turns include records new to the caller and records whose status, timestamp, or database-backed running revision differs.
 
+The latest paged GET and successful sync responses include an opaque `X-Shinona-Sync-Tag` header when the session is visible. Keep the tag with the transcript snapshot and send it in the same header on the next sync. Set `include_earlier_turn=true` when using the tag from a GET. If the transcript and sandbox settings still match, the server returns `204 No Content` with an empty body and the client can keep its snapshot. A missing tag, a changed snapshot, or an unavailable session returns the usual `200` Protobuf response, including `TRANSCRIPT_STOP_NOT_FOUND` for an unavailable session.
+
 If the latest page contains only submissions that have never started, it can carry the most recent started turn in `earlier_turn`. Older pages still follow the cursor, and can include that turn in their normal sequence. Sync clients can set `include_earlier_turn` to receive the same record and its updates via `earlier_turn_id` using the usual version checks.
 
 With `paged=false`, the response uses `application/vnd.shinona.transcript-stream+protobuf`. Each unsigned varint length is followed by one `TranscriptExportFrame`. The stream starts with a header, delivers the turns in sequence, and finishes with an end frame whose `failure` is `NONE` on success. An end frame with `LIMIT`, `TIMEOUT`, or `INTERNAL` reports an export that stopped after streaming began. EOF without an end frame means the transfer was interrupted. Errors before streaming starts use the normal JSON error response with an HTTP status.
@@ -296,7 +298,7 @@ Shinona uses the [Apache License 2.0](../LICENSE). See [Contributing](../CONTRIB
 
 ## Deploy
 
-[The deploy workflow](../.github/workflows/deploy.yml) builds and checks a shared archive for Tencent Cloud SCF. It deploys on pushes or manual runs on `main` when `SCF_DEPLOY_ENABLED=true`. Pull requests run the same build, tests, and packaging checks and upload the workflow artifact.
+[The deploy workflow](../.github/workflows/deploy.yml) runs on a `self-hosted` runner to build and check a shared archive for Tencent Cloud SCF. It triggers on pushes to `main` and manual runs, and deploys when running on `main` with `SCF_DEPLOY_ENABLED=true`.
 
 The workflow builds `web/dist` with Node.js 24 and compiles a static Linux amd64 binary with `CGO_ENABLED=0` and `-tags "nosqlite embedweb"`. It tests the deployment script and embedded frontend and checks that the binary refuses SQLite paths. A MySQL startup probe runs `scf_bootstrap` and verifies the SPA routes and bundles return HTTP `200` and unknown API, auth, and asset routes return `404`. The archive contains `shinona`, `scf_bootstrap`, and `bootstrap` and must be under 50,000,000 bytes. A default Go build includes SQLite and omits the embedded web assets.
 

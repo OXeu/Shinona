@@ -3,7 +3,6 @@ name: Deploy
 on:
   push:
     branches: [main]
-  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -15,7 +14,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     outputs:
       archive: ${{ steps.archive.outputs.value }}
     env:
@@ -42,6 +41,7 @@ jobs:
           go-version-file: go.mod
       - name: Prepare workspace temporary directory
         run: |
+          rm -rf .tmp
           mkdir -p .tmp
           printf '%s=%s\n' TMPDIR "$PWD/.tmp" TMP "$PWD/.tmp" TEMP "$PWD/.tmp" GOTMPDIR "$PWD/.tmp" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v6
@@ -90,7 +90,7 @@ jobs:
           SHINONA_DATABASE="$PROBE_DATABASE" \
             .tmp/scf/scf_bootstrap > .tmp/scf.log 2>&1 &
           pid=$!
-          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
           status=failed
           for attempt in $(seq 1 40); do
             if curl --silent --output /dev/null http://127.0.0.1:9000/api/v1/mode; then
@@ -145,7 +145,7 @@ jobs:
   deploy:
     needs: build
     if: github.ref == 'refs/heads/main' && vars.SCF_DEPLOY_ENABLED == 'true'
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     environment: production
     env:
       TENCENT_SECRET_ID: ${{ secrets.TENCENT_SECRET_ID }}
@@ -167,6 +167,7 @@ jobs:
           sparse-checkout: .github/scf
       - name: Prepare workspace temporary directory
         run: |
+          rm -rf .tmp
           mkdir -p .tmp
           printf '%s=%s\n' TMPDIR "$PWD/.tmp" TMP "$PWD/.tmp" TEMP "$PWD/.tmp" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v5
