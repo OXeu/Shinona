@@ -53,12 +53,9 @@ jobs:
         run: |
           npm ci
           npm run build
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.15'
       - name: Test the deployment script
         run: |
-          python -m venv .tmp/scf-venv
+          python3 -m venv .tmp/scf-venv
           .tmp/scf-venv/bin/pip install --disable-pip-version-check \
             "tencentcloud-sdk-python-scf==3.1.100" "cos-python-sdk-v5==1.9.38"
           .tmp/scf-venv/bin/python -m unittest discover -s .github/scf -p 'test_*.py' -v
@@ -184,12 +181,9 @@ jobs:
           test -n "$SCF_COS_BUCKET"
           test -s .tmp/scf-package.zip
           test -f .github/scf/deploy.py
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.15'
       - name: Install the Tencent client
         run: |
-          python -m venv .tmp/scf-venv
+          python3 -m venv .tmp/scf-venv
           .tmp/scf-venv/bin/pip install --disable-pip-version-check \
             "tencentcloud-sdk-python-scf==3.1.100" "cos-python-sdk-v5==1.9.38"
       - name: Deploy the functions
