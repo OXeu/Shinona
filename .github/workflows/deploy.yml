@@ -44,6 +44,15 @@ jobs:
         run: |
           mkdir -p .tmp
           printf '%s=%s\n' TMPDIR "$PWD/.tmp" TMP "$PWD/.tmp" TEMP "$PWD/.tmp" >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Test the deployment script
+        run: |
+          python -m venv .tmp/scf-venv
+          .tmp/scf-venv/bin/pip install --disable-pip-version-check \
+            "tencentcloud-sdk-python-scf==3.1.100" "cos-python-sdk-v5==1.9.38"
+          .tmp/scf-venv/bin/python -m unittest discover -s .github/scf -p 'test_*.py' -v
       - name: Build the static binary
         run: |
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
@@ -64,8 +73,12 @@ jobs:
           fi
       - name: Start the binary against MySQL
         run: |
-          SHINONA_DATABASE="$PROBE_DATABASE" SHINONA_ADDR=0.0.0.0:9000 \
-            .tmp/scf/shinona > .tmp/scf.log 2>&1 &
+          cp .github/scf/scf_bootstrap .tmp/scf/scf_bootstrap
+          chmod +x .tmp/scf/scf_bootstrap
+          SHINONA_DATABASE="$PROBE_DATABASE" \
+            .tmp/scf/scf_bootstrap > .tmp/scf.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
           status=failed
           for attempt in $(seq 1 40); do
             if curl --silent --output /dev/null http://127.0.0.1:9000/api/v1/mode; then
@@ -108,6 +121,7 @@ jobs:
       SCF_SUBNET_ID: ${{ vars.SCF_SUBNET_ID }}
       SCF_COS_BUCKET: ${{ vars.SCF_COS_BUCKET }}
       SCF_COS_REGION: ${{ vars.SCF_COS_REGION }}
+      SCF_COS_ACCELERATE: ${{ vars.SCF_COS_ACCELERATE }}
     steps:
       - uses: actions/checkout@v6
         with:
