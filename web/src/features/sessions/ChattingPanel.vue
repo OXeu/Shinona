@@ -34,6 +34,7 @@ const props = defineProps<{
   hasOlder: boolean
   loadingOlder: boolean
   refreshPaused: boolean
+  revealingTurnIds?: ReadonlySet<string>
   errors: Readonly<Partial<Record<string, string>>>
 }>()
 const emit = defineEmits<{
@@ -234,6 +235,7 @@ const messages = computed(() => {
               v-else-if="item.kind === 'agent'"
               :turn="item.turn"
               :now="now"
+              :revealing="!!revealingTurnIds?.has(item.turn.id)"
               @error="emit('error', 'copy', $event)"
             />
             <ChatSystemMessage

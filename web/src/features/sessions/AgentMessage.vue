@@ -16,7 +16,7 @@ import { activityCategories, activityIcons, hasSettled, messageChunks } from './
 import { formatCompactTokens } from './presentation'
 import type { Turn, TurnPart } from './sessionApi'
 
-const props = defineProps<{ turn: Turn; now: number }>()
+const props = defineProps<{ turn: Turn; now: number; revealing?: boolean }>()
 const AgentRichContent = defineAsyncComponent(() => import('./AgentRichContent.vue'))
 const emit = defineEmits<{ error: [message: string] }>()
 const processId = useId()
@@ -24,11 +24,11 @@ const openGroups = ref(new Set<number>())
 const copied = ref(false)
 let copiedTimer: number | undefined
 onUnmounted(() => window.clearTimeout(copiedTimer))
-const settled = computed(() => hasSettled(props.turn))
+const settled = computed(() => hasSettled(props.turn) && !props.revealing)
 watch(settled, (isSettled) => {
   if (isSettled) openGroups.value.clear()
 })
-const completed = computed(() => props.turn.status === 'SUCCEEDED')
+const completed = computed(() => props.turn.status === 'SUCCEEDED' && !props.revealing)
 const tokenUsage = computed(() => {
   const usage = props.turn.tokenUsage
   return usage ? t('chat.tokenUsage', {

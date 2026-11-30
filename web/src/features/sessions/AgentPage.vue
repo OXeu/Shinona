@@ -13,6 +13,7 @@ import { sessionTitle } from './presentation'
 import { projectTargetFromId } from './projectScope'
 import { useSessionStore } from './sessionStore'
 import { useComposerCatalog } from './useComposerCatalog'
+import { usePacedTranscript } from './usePacedTranscript'
 import { useSessionTranscript } from './useSessionTranscript'
 import { useTurnActions } from './useTurnActions'
 import type { TurnActionError } from './useTurnActions'
@@ -49,6 +50,7 @@ const transcript = useSessionTranscript(sessionId, {
   loadError: (message) => setChatError('load', message),
 })
 const { session, summary, chatSession, hasOlder, loadingOlder, refreshPaused, resume: resumeSession, updateSummary: updated } = transcript
+const { displayedSession, revealingTurnIds } = usePacedTranscript(chatSession)
 const {
   prompt, images, submitting, reverting, revertOpen,
   submit, retryTurn, stop, changePending, askRevert, revertMessage,
@@ -170,7 +172,8 @@ onUnmounted(() => {
           <ChattingPanel
             v-model="prompt"
             v-model:images="images"
-            :session="chatSession"
+            :session="displayedSession"
+            :revealing-turn-ids="revealingTurnIds"
             :has-older="hasOlder"
             :loading-older="loadingOlder"
             :refresh-paused="refreshPaused"
