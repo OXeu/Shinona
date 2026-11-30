@@ -3,7 +3,6 @@
 package sqlstore
 
 import (
-	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -16,6 +15,7 @@ import (
 var migrations = [...]func(*gorm.DB) error{
 	initializeSchema,
 	func(db *gorm.DB) error { return migrateOIDCOnly(db, schema.SQLite{}) },
+	migrateSQLiteCompactSchema,
 }
 
 func initializeSchema(db *gorm.DB) error {
@@ -24,7 +24,7 @@ func initializeSchema(db *gorm.DB) error {
 			return fmt.Errorf("%w: %s", err, statement)
 		}
 	}
-	if err := db.Exec("INSERT INTO instance_settings_revision (id, revision) VALUES (1, 0)").Error; err != nil {
+	if err := db.Exec("INSERT INTO instance_state (id, settings_revision, oidc_claimed) VALUES (?, ?, ?)", 1, 0, false).Error; err != nil {
 		return err
 	}
 	return installSessionListRevisionTriggers(db, "")
@@ -41,8 +41,7 @@ func migrateTo(db *gorm.DB, target int) error {
 	}
 	return db.Connection(func(conn *gorm.DB) (err error) {
 		defer func() {
-			restore := conn.WithContext(context.WithoutCancel(conn.Statement.Context))
-			err = errors.Join(err, restore.Exec("PRAGMA foreign_keys = ON; PRAGMA legacy_alter_table = OFF").Error)
+			err = errors.Join(err, withoutCancelDB(conn).Exec("PRAGMA foreign_keys = ON; PRAGMA legacy_alter_table = OFF").Error)
 		}()
 		if err := conn.Exec("PRAGMA foreign_keys = OFF; PRAGMA legacy_alter_table = ON").Error; err != nil {
 			return err
@@ -51,6 +50,15 @@ func migrateTo(db *gorm.DB, target int) error {
 			version, err := schemaVersion(tx)
 			if err != nil {
 				return err
+			}
+			if version == 0 && target == len(migrations) {
+				if err := migrations[0](tx); err != nil {
+					return fmt.Errorf("SQLite migration 1: %w", err)
+				}
+				if err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", target)).Error; err != nil {
+					return err
+				}
+				return checkForeignKeys(tx)
 			}
 			for index := version; index < target; index++ {
 				if err := migrations[index](tx); err != nil {

@@ -2,38 +2,40 @@ package sqlstore
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 
 	"github.com/OXeu/shinona/internal/run"
 )
 
-type composerDefaultsRow struct {
-	OwnerID    string `gorm:"primaryKey"`
-	Model      string `gorm:"not null"`
-	Permission string `gorm:"not null"`
-	Thinking   string `gorm:"not null"`
-}
-
-func (composerDefaultsRow) TableName() string { return "composer_defaults" }
-
 func (r *SettingsStore) ComposerDefaults(ctx context.Context, ownerID string) (*run.ComposerDefaults, error) {
-	var record composerDefaultsRow
-	err := r.read.WithContext(ctx).Take(&record, "owner_id = ?", ownerID).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	var model, permission, thinking sql.NullString
+	err := r.read.WithContext(ctx).
+		Raw("SELECT composer_model, composer_permission, composer_thinking FROM users WHERE id = ?", ownerID).
+		Row().Scan(&model, &permission, &thinking)
+	if errors.Is(err, sql.ErrNoRows) || errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	return &run.ComposerDefaults{Model: record.Model, Permission: record.Permission, Thinking: record.Thinking}, nil
+	if !model.Valid && !permission.Valid && !thinking.Valid {
+		return nil, nil
+	}
+	return &run.ComposerDefaults{Model: model.String, Permission: permission.String, Thinking: thinking.String}, nil
 }
 
 func (r *SettingsStore) SaveComposerDefaults(ctx context.Context, ownerID string, defaults run.ComposerDefaults) error {
-	record := composerDefaultsRow{OwnerID: ownerID, Model: defaults.Model, Permission: defaults.Permission, Thinking: defaults.Thinking}
-	return r.db.WithContext(ctx).Clauses(clause.OnConflict{
-		Columns: []clause.Column{{Name: "owner_id"}}, DoUpdates: clause.AssignmentColumns([]string{"model", "permission", "thinking"}),
-	}).Create(&record).Error
+	return r.transaction(ctx, func(tx *gorm.DB) error {
+		if err := lockRows(tx).Select("id").Take(&userRow{}, "id = ?", ownerID).Error; err != nil {
+			return err
+		}
+		return tx.Model(&userRow{}).Where("id = ?", ownerID).UpdateColumns(map[string]any{
+			"composer_model":      defaults.Model,
+			"composer_permission": defaults.Permission,
+			"composer_thinking":   defaults.Thinking,
+		}).Error
+	})
 }

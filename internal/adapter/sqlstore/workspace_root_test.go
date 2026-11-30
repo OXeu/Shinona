@@ -208,9 +208,13 @@ func TestWorkspaceRootIsSharedOnlyWithinTheOwnersProject(t *testing.T) {
 	if err := repo.db.Take(&archived, "id = ?", "archived-project-session").Error; err != nil || archived.ProjectID != "" || archived.ArchivedAt == nil {
 		t.Fatalf("archived conversation was lost or reassigned incorrectly: %+v, %v", archived, err)
 	}
-	for _, table := range []string{"project_sandbox_settings", "project_workspace_roots", "e2b_project_workspaces"} {
+	for _, table := range []string{"projects", "e2b_project_workspaces"} {
 		var count int64
-		if err := repo.db.Table(table).Where("owner_id = ? AND project_id = ?", "owner", "project").Count(&count).Error; err != nil || count != 0 {
+		column := "project_id"
+		if table == "projects" {
+			column = "id"
+		}
+		if err := repo.db.Table(table).Where("owner_id = ? AND "+column+" = ?", "owner", "project").Count(&count).Error; err != nil || count != 0 {
 			t.Fatalf("%s has %d rows after project deletion: %v", table, count, err)
 		}
 	}
@@ -224,7 +228,7 @@ func TestWorkspaceRootIsSharedOnlyWithinTheOwnersProject(t *testing.T) {
 		t.Fatalf("root of a session moved to default: %q, %v", selection.Root, err)
 	}
 	var count int64
-	if err := repo.db.Model(&workspaceRootRow{}).Where("project_id = ?", "project").Count(&count).Error; err != nil || count != 0 {
+	if err := repo.db.Table("projects").Where("id = ? AND workspace_root IS NOT NULL", "project").Count(&count).Error; err != nil || count != 0 {
 		t.Fatalf("root rows after project deletion: %d, %v", count, err)
 	}
 	if selection, err := repo.Projects.WorkspaceSelection(ctx, "owner", "session"); err != nil || selection.Root != "packages/api" {
@@ -248,12 +252,12 @@ func TestWorkspaceRootRejectsUnknownSessions(t *testing.T) {
 	if err := repo.Projects.SetWorkspaceRoot(ctx, "owner", "missing", "", "api"); !errors.Is(err, run.ErrSession) {
 		t.Fatalf("missing session write: %v", err)
 	}
-	// A missing session must not leave a row behind.
+	// A missing session must not leave a workspace root behind.
 	var count int64
-	if err := repo.db.Model(&workspaceRootRow{}).Count(&count).Error; err != nil {
+	if err := repo.db.Table("projects").Where("workspace_root IS NOT NULL").Count(&count).Error; err != nil {
 		t.Fatal(err)
 	}
 	if count != 0 {
-		t.Fatalf("stale rows: %d", count)
+		t.Fatalf("stale roots: %d", count)
 	}
 }

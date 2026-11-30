@@ -101,13 +101,17 @@ func inspectSQLite(t *testing.T, db *gorm.DB) schemaModel {
 		var indexes []struct {
 			Name       string `gorm:"column:name"`
 			UniqueFlag int    `gorm:"column:unique_flag"`
+			Origin     string `gorm:"column:origin"`
 			Partial    int    `gorm:"column:partial"`
 		}
-		if err := store.db.Raw(`SELECT name, "unique" AS unique_flag, partial FROM pragma_index_list(?)`, name).
+		if err := store.db.Raw(`SELECT name, "unique" AS unique_flag, origin, partial FROM pragma_index_list(?)`, name).
 			Scan(&indexes).Error; err != nil {
 			t.Fatalf("index list %s: %v", name, err)
 		}
 		for _, index := range indexes {
+			if index.Origin == "pk" {
+				continue
+			}
 			var defined []struct {
 				Name string
 			}

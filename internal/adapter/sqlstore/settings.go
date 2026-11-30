@@ -2,10 +2,10 @@ package sqlstore
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 
 	"github.com/OXeu/shinona/internal/sandbox"
 	"github.com/OXeu/shinona/internal/settings"
@@ -31,20 +31,16 @@ func (r *SettingsStore) SettingOverrides(ctx context.Context) (settings.Override
 		Value    string
 	}
 	err := r.read.WithContext(ctx).Raw(`
-		SELECT revision, setting_key, COALESCE(value, '') AS value
-		FROM instance_settings_revision
-		LEFT JOIN (
-			SELECT setting_key, value FROM instance_setting_values
-			UNION ALL
-			SELECT setting_key, value FROM instance_setting_secrets
-		) AS merged_settings ON 1 = 1
+		SELECT settings_revision AS revision, setting_key, COALESCE(value, '') AS value
+		FROM instance_state
+		LEFT JOIN instance_settings ON 1 = 1
 		WHERE id = 1
 	`).Scan(&rows).Error
 	if err != nil {
 		return settings.OverrideSnapshot{}, err
 	}
 	if len(rows) == 0 {
-		return settings.OverrideSnapshot{}, errors.New("missing instance settings revision")
+		return settings.OverrideSnapshot{}, errors.New("missing instance state")
 	}
 	result := settings.OverrideSnapshot{Revision: rows[0].Revision, Values: make(settings.Values, len(rows))}
 	for _, row := range rows {
@@ -58,15 +54,12 @@ func (r *SettingsStore) SettingOverrides(ctx context.Context) (settings.Override
 func (r *SettingsStore) SaveSettingOverrides(ctx context.Context, expectedRevision int64, values settings.Values) (bool, error) {
 	var updated bool
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		result := tx.Exec(`UPDATE instance_settings_revision SET revision = revision + 1
-			WHERE id = 1 AND revision = ?`, expectedRevision)
+		result := tx.Exec(`UPDATE instance_state SET settings_revision = settings_revision + 1
+			WHERE id = 1 AND settings_revision = ?`, expectedRevision)
 		if result.Error != nil || result.RowsAffected == 0 {
 			return result.Error
 		}
-		if err := tx.Exec("DELETE FROM instance_setting_values").Error; err != nil {
-			return err
-		}
-		if err := tx.Exec("DELETE FROM instance_setting_secrets").Error; err != nil {
+		if err := tx.Exec("DELETE FROM instance_settings").Error; err != nil {
 			return err
 		}
 		if err := insertInstanceSettings(tx, values); err != nil {
@@ -80,10 +73,8 @@ func (r *SettingsStore) SaveSettingOverrides(ctx context.Context, expectedRevisi
 
 func (r *SettingsStore) ModelSettings(ctx context.Context, owner string) (settings.Values, error) {
 	return readSettingValues(r.read.WithContext(ctx).Raw(`
-		SELECT setting_key, value FROM model_setting_values WHERE owner_id = ?
-		UNION ALL
-		SELECT setting_key, value FROM model_setting_secrets WHERE owner_id = ?
-	`, owner, owner))
+		SELECT setting_key, value FROM model_settings WHERE owner_id = ?
+	`, owner))
 }
 
 func (r *SettingsStore) SaveModelSettings(ctx context.Context, owner string, values settings.Values) error {
@@ -93,10 +84,7 @@ func (r *SettingsStore) SaveModelSettings(ctx context.Context, owner string, val
 				return err
 			}
 		}
-		if err := tx.Exec("DELETE FROM model_setting_values WHERE owner_id = ?", owner).Error; err != nil {
-			return err
-		}
-		if err := tx.Exec("DELETE FROM model_setting_secrets WHERE owner_id = ?", owner).Error; err != nil {
+		if err := tx.Exec("DELETE FROM model_settings WHERE owner_id = ?", owner).Error; err != nil {
 			return err
 		}
 		return insertModelSettings(tx, owner, values)
@@ -116,68 +104,43 @@ func readSettingValues(query *gorm.DB) (settings.Values, error) {
 }
 
 func insertInstanceSettings(tx *gorm.DB, values settings.Values) error {
-	var public, secrets []settingValue
+	if len(values) == 0 {
+		return nil
+	}
+	entries := make([]settingValue, 0, len(values))
 	for key, value := range values {
-		entry := settingValue{Key: key, Value: value}
-		if key.IsPublic() {
-			public = append(public, entry)
-		} else {
-			secrets = append(secrets, entry)
-		}
+		entries = append(entries, settingValue{Key: key, Value: value})
 	}
-	if len(public) != 0 {
-		if err := tx.Table("instance_setting_values").CreateInBatches(public, 100).Error; err != nil {
-			return err
-		}
-	}
-	if len(secrets) != 0 {
-		return tx.Table("instance_setting_secrets").CreateInBatches(secrets, 100).Error
-	}
-	return nil
+	return tx.Table("instance_settings").CreateInBatches(entries, 100).Error
 }
 
 func insertModelSettings(tx *gorm.DB, owner string, values settings.Values) error {
-	var public, secrets []modelSettingValue
+	if len(values) == 0 {
+		return nil
+	}
+	entries := make([]modelSettingValue, 0, len(values))
 	for key, value := range values {
-		entry := modelSettingValue{OwnerID: owner, Key: key, Value: value}
-		if key.IsPublic() {
-			public = append(public, entry)
-		} else {
-			secrets = append(secrets, entry)
-		}
+		entries = append(entries, modelSettingValue{OwnerID: owner, Key: key, Value: value})
 	}
-	if len(public) != 0 {
-		if err := tx.Table("model_setting_values").CreateInBatches(public, 100).Error; err != nil {
-			return err
-		}
-	}
-	if len(secrets) != 0 {
-		return tx.Table("model_setting_secrets").CreateInBatches(secrets, 100).Error
-	}
-	return nil
+	return tx.Table("model_settings").CreateInBatches(entries, 100).Error
 }
-
-type settingsRow struct {
-	OwnerID string         `gorm:"primaryKey"`
-	Policy  sandbox.Policy `gorm:"not null"`
-}
-
-func (settingsRow) TableName() string { return "sandbox_settings" }
 
 func (r *SettingsStore) Policy(ctx context.Context, ownerID string) (sandbox.Policy, error) {
-	var record settingsRow
-	err := r.read.WithContext(ctx).First(&record, "owner_id = ?", ownerID).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	var policy string
+	err := r.read.WithContext(ctx).Raw("SELECT COALESCE(sandbox_policy, '') FROM users WHERE id = ?", ownerID).Row().Scan(&policy)
+	if errors.Is(err, sql.ErrNoRows) || errors.Is(err, gorm.ErrRecordNotFound) {
 		return "", nil
 	}
-	return record.Policy, err
+	return sandbox.Policy(policy), err
 }
 
 func (r *SettingsStore) SetPolicy(ctx context.Context, ownerID string, choice sandbox.Policy) error {
-	record := settingsRow{OwnerID: ownerID, Policy: choice}
-	return r.db.WithContext(ctx).Clauses(clause.OnConflict{
-		Columns: []clause.Column{{Name: "owner_id"}}, DoUpdates: clause.AssignmentColumns([]string{"policy"}),
-	}).Create(&record).Error
+	return r.transaction(ctx, func(tx *gorm.DB) error {
+		if err := lockRows(tx).Select("id").Take(&userRow{}, "id = ?", ownerID).Error; err != nil {
+			return err
+		}
+		return tx.Model(&userRow{}).Where("id = ?", ownerID).UpdateColumn("sandbox_policy", string(choice)).Error
+	})
 }
 
 var _ settings.Repository = (*SettingsStore)(nil)

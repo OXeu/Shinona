@@ -89,7 +89,7 @@ func openMySQL(ctx context.Context, dsn string, storeConfig Config) (*Database, 
 	return newDatabase(db, db, storeConfig.TranscriptCacheBytes), nil
 }
 
-var mysqlMigrations = []func(*gorm.DB) error{initializeMySQLSchema, migrateMySQLOIDCOnly}
+var mysqlMigrations = []func(*gorm.DB) error{initializeMySQLSchema, migrateMySQLOIDCOnly, migrateMySQLCompactSchema}
 
 const mysqlMigrationTable = `CREATE TABLE IF NOT EXISTS schema_migrations (
 	version INT NOT NULL PRIMARY KEY,

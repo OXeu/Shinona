@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/OXeu/shinona/internal/adapter/sqlstore/schema"
 	"github.com/OXeu/shinona/internal/auth"
 	"github.com/OXeu/shinona/internal/dbtest"
 )
@@ -72,10 +73,37 @@ func TestUpgradePreservesAccountsAndRequiresOIDCSignIn(t *testing.T) {
 
 func seedOIDCLegacySchema(t *testing.T, old *Database) {
 	t.Helper()
-	// Restore the v1 columns and constraints on an initialized database.
-	version := "DELETE FROM schema_migrations WHERE version = 2"
-	if engineOf(old.db) == engineSQLite {
-		version = "PRAGMA user_version = 1"
+	dialect := testSchemaDialect(old.db)
+	legacyTables := []schema.Table{
+		{
+			Name: "instance_setting_values",
+			Columns: []schema.Column{
+				{Name: "setting_key", Kind: schema.KindText, Size: 191, NotNull: true},
+				{Name: "value", Kind: schema.KindLongText, NotNull: true},
+			},
+			PrimaryKey: []string{"setting_key"},
+		},
+		{
+			Name: "instance_setting_secrets",
+			Columns: []schema.Column{
+				{Name: "setting_key", Kind: schema.KindText, Size: 191, NotNull: true},
+				{Name: "value", Kind: schema.KindLongText, NotNull: true},
+			},
+			PrimaryKey: []string{"setting_key"},
+		},
+		{
+			Name: "instance_settings_revision",
+			Columns: []schema.Column{
+				{Name: "id", Kind: schema.KindInteger, NotNull: true},
+				{Name: "revision", Kind: schema.KindInteger, NotNull: true},
+			},
+			PrimaryKey: []string{"id"},
+		},
+	}
+	for _, statement := range schema.Render(legacyTables, dialect) {
+		if err := old.db.Exec(statement).Error; err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
 	}
 	for _, statement := range []string{
 		"ALTER TABLE users ADD COLUMN login VARCHAR(191)",
@@ -88,12 +116,25 @@ func seedOIDCLegacySchema(t *testing.T, old *Database) {
 		"INSERT INTO account_email_challenges (id) VALUES ('legacy-challenge')",
 		"INSERT INTO instance_setting_values (setting_key, value) VALUES ('mailFrom', 'old@example.test')",
 		"INSERT INTO instance_setting_secrets (setting_key, value) VALUES ('mailApiKey', 'old-key')",
-		"DROP TABLE oidc_bootstrap",
-		version,
+		"INSERT INTO instance_settings_revision (id, revision) VALUES (1, 0)",
+		"DROP TABLE IF EXISTS instance_state",
+		"DROP TABLE IF EXISTS instance_settings",
 	} {
 		if err := old.db.Exec(statement).Error; err != nil {
 			t.Fatalf("%s: %v", statement, err)
 		}
+	}
+	if engineOf(old.db) == engineSQLite {
+		if err := old.db.Exec("PRAGMA user_version = 1").Error; err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	if err := old.db.Exec("DELETE FROM schema_migrations").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := old.db.Exec("INSERT INTO schema_migrations (version, applied_at) VALUES (1, ?)", time.Now().UTC()).Error; err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -109,16 +150,20 @@ func assertOIDCSchemaMigrated(t *testing.T, repo *Database) {
 			t.Errorf("legacy column remained: %s.%s", legacy.table, legacy.column)
 		}
 	}
-	if repo.db.Migrator().HasTable("account_email_challenges") {
-		t.Error("legacy email challenge table remained")
-	}
-	for _, query := range []string{
-		"SELECT count(*) FROM instance_setting_values WHERE setting_key = 'mailFrom'",
-		"SELECT count(*) FROM instance_setting_secrets WHERE setting_key = 'mailApiKey'",
+	for _, legacyTable := range []string{
+		"account_email_challenges",
+		"oidc_bootstrap",
+		"instance_setting_values",
+		"instance_setting_secrets",
+		"instance_settings_revision",
 	} {
-		var count int
-		if err := repo.db.Raw(query).Row().Scan(&count); err != nil || count != 0 {
-			t.Errorf("legacy setting remained: %s = %d, %v", query, count, err)
+		if repo.db.Migrator().HasTable(legacyTable) {
+			t.Errorf("legacy table remained: %s", legacyTable)
 		}
+	}
+	var count int
+	if err := repo.db.Raw("SELECT count(*) FROM instance_settings WHERE setting_key IN ('mailFrom', 'mailApiKey')").
+		Row().Scan(&count); err != nil || count != 0 {
+		t.Errorf("legacy mail setting remained: %d, %v", count, err)
 	}
 }

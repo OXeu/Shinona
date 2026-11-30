@@ -162,26 +162,19 @@ func (p *mysqlProvider) clearTables(t testing.TB, database sharedDatabase) error
 	if _, err := connection.ExecContext(ctx, "SET FOREIGN_KEY_CHECKS = 0"); err != nil {
 		return err
 	}
-	seed := false
-	bootstrap := false
+	hasState := false
 	for _, table := range tables {
 		if table == migrationTable {
 			continue
 		}
-		seed = seed || table == seedTable
-		bootstrap = bootstrap || table == "oidc_bootstrap"
+		hasState = hasState || table == stateTable
 		if _, err := connection.ExecContext(ctx, "DELETE FROM `"+table+"`"); err != nil {
 			return err
 		}
 	}
-	if bootstrap {
-		if _, err := connection.ExecContext(ctx, "INSERT INTO oidc_bootstrap (id, claimed) VALUES (1, FALSE)"); err != nil {
-			return err
-		}
-	}
-	if seed {
+	if hasState {
 		if _, err := connection.ExecContext(ctx,
-			"INSERT INTO "+seedTable+" (id, revision) VALUES (1, 0)"); err != nil {
+			"INSERT INTO "+stateTable+" (id, settings_revision, oidc_claimed) VALUES (1, 0, FALSE)"); err != nil {
 			return err
 		}
 	}

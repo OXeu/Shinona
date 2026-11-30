@@ -25,7 +25,8 @@ func TestInstanceOverrideRevisionAndValuesCommitTogether(t *testing.T) {
 	if saved, err := repo.Settings.SaveSettingOverrides(ctx, 0, replacement); err != nil || saved {
 		t.Fatalf("stale save: %t, %v", saved, err)
 	}
-	if err := repo.db.Exec(`CREATE TRIGGER refuse_instance_secret BEFORE INSERT ON instance_setting_secrets
+	if err := repo.db.Exec(`CREATE TRIGGER refuse_instance_secret BEFORE INSERT ON instance_settings
+		WHEN NEW.setting_key = '` + string(settings.OAuthSecret) + `'
 		BEGIN SELECT RAISE(ABORT, 'fixture failure'); END`).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +57,8 @@ func TestSaveModelSettingsRollsBackConfigWhenSecretWriteFails(t *testing.T) {
 	if err := repo.Settings.SaveModelSettings(ctx, "alice", saved); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.db.Exec(`CREATE TRIGGER refuse_secret BEFORE INSERT ON model_setting_secrets
+	if err := repo.db.Exec(`CREATE TRIGGER refuse_secret BEFORE INSERT ON model_settings
+		WHEN NEW.setting_key = 'modelApiKey'
 		BEGIN SELECT RAISE(ABORT, 'fixture failure'); END`).Error; err != nil {
 		t.Fatal(err)
 	}

@@ -11,6 +11,8 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
+
+	"github.com/OXeu/shinona/internal/adapter/sqlstore/schema"
 )
 
 const postgresScheme = "postgres://"
@@ -52,7 +54,7 @@ func openPostgres(ctx context.Context, dsn string, storeConfig Config) (*Databas
 	return newDatabase(db, db, storeConfig.TranscriptCacheBytes), nil
 }
 
-var postgresMigrations = []func(*gorm.DB) error{initializePostgresSchema, migratePostgresOIDCOnly}
+var postgresMigrations = []func(*gorm.DB) error{initializePostgresSchema, migratePostgresOIDCOnly, migratePostgresCompactSchema}
 
 func postgresDriverDSN(dsn string) (string, error) {
 	parsed, err := url.Parse(dsn)
@@ -73,9 +75,13 @@ func initializePostgresSchema(db *gorm.DB) error {
 			return fmt.Errorf("%w: %s", err, statement)
 		}
 	}
-	if err := db.Exec(`INSERT INTO instance_settings_revision (id, revision) VALUES (1, 0)
+	if err := db.Exec(`INSERT INTO instance_state (id, settings_revision, oidc_claimed) VALUES (1, 0, FALSE)
 		ON CONFLICT (id) DO NOTHING`).Error; err != nil {
 		return err
 	}
 	return installPostgresRevisionTriggers(db)
+}
+
+func migratePostgresCompactSchema(db *gorm.DB) error {
+	return db.Transaction(func(tx *gorm.DB) error { return migrateCompactSchema(tx, schema.Postgres{}) })
 }

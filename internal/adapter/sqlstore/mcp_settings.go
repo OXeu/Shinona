@@ -15,18 +15,11 @@ type mcpServerRow struct {
 	Position int
 	// An empty client ID uses OAuth discovery. A nil value disables OAuth.
 	OAuthClientID *string `gorm:"column:oauth_client_id"`
+	BearerToken   string
+	ClientSecret  string
 }
 
 func (mcpServerRow) TableName() string { return "mcp_servers" }
-
-type mcpServerSecretRow struct {
-	OwnerID      string
-	Name         string
-	BearerToken  string
-	ClientSecret string
-}
-
-func (mcpServerSecretRow) TableName() string { return "mcp_server_secrets" }
 
 func (r *SettingsStore) MCPConfig(ctx context.Context, owner string) (settings.MCPConfig, error) {
 	var rows []struct {
@@ -37,11 +30,10 @@ func (r *SettingsStore) MCPConfig(ctx context.Context, owner string) (settings.M
 		ClientSecret  string
 	}
 	err := r.read.WithContext(ctx).Raw(`
-		SELECT s.name, s.url, s.oauth_client_id,
-			COALESCE(c.bearer_token, '') AS bearer_token, COALESCE(c.client_secret, '') AS client_secret
-		FROM mcp_servers s
-		LEFT JOIN mcp_server_secrets c ON c.owner_id = s.owner_id AND c.name = s.name
-		WHERE s.owner_id = ? ORDER BY s.position
+		SELECT name, url, oauth_client_id,
+			COALESCE(bearer_token, '') AS bearer_token, COALESCE(client_secret, '') AS client_secret
+		FROM mcp_servers
+		WHERE owner_id = ? ORDER BY position
 	`, owner).Scan(&rows).Error
 	if err != nil {
 		return nil, err
@@ -85,26 +77,15 @@ func insertMCPConfig(tx *gorm.DB, owner string, config settings.MCPConfig) error
 		return nil
 	}
 	servers := make([]mcpServerRow, 0, len(config))
-	var secrets []mcpServerSecretRow
 	for i, server := range config {
-		row := mcpServerRow{OwnerID: owner, Name: server.Name, URL: server.URL, Position: i}
-		credentials := mcpServerSecretRow{OwnerID: owner, Name: server.Name, BearerToken: server.Token}
+		row := mcpServerRow{OwnerID: owner, Name: server.Name, URL: server.URL, Position: i, BearerToken: server.Token}
 		if server.OAuth != nil {
 			row.OAuthClientID = &server.OAuth.ClientID
-			credentials.ClientSecret = server.OAuth.ClientSecret
+			row.ClientSecret = server.OAuth.ClientSecret
 		}
 		servers = append(servers, row)
-		if credentials.BearerToken != "" || credentials.ClientSecret != "" {
-			secrets = append(secrets, credentials)
-		}
 	}
-	if err := tx.Create(&servers).Error; err != nil {
-		return err
-	}
-	if len(secrets) != 0 {
-		return tx.Create(&secrets).Error
-	}
-	return nil
+	return tx.Create(&servers).Error
 }
 
 var _ settings.MCPRepository = (*SettingsStore)(nil)

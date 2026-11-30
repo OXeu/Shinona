@@ -191,13 +191,6 @@ func definitionFor(key Key) (definition, bool) {
 	return definition{}, false
 }
 
-// IsPublic reports whether a known setting may be stored with public configuration.
-// Unrecognized keys are kept with secrets until their meaning is known.
-func (key Key) IsPublic() bool {
-	field, known := definitionFor(key)
-	return known && !field.secret
-}
-
 type Field struct {
 	Key        string  `json:"key"`
 	Value      *string `json:"value"`

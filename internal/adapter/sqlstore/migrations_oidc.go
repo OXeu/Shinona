@@ -1,7 +1,6 @@
 package sqlstore
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -10,6 +9,15 @@ import (
 
 	"github.com/OXeu/shinona/internal/adapter/sqlstore/schema"
 )
+
+var oidcBootstrapSchemaTable = schema.Table{
+	Name: "oidc_bootstrap",
+	Columns: []schema.Column{
+		{Name: "id", Kind: schema.KindInteger, NotNull: true},
+		{Name: "claimed", Kind: schema.KindBool, NotNull: true},
+	},
+	PrimaryKey: []string{"id"},
+}
 
 func migratePostgresOIDCOnly(db *gorm.DB) error {
 	return db.Transaction(func(tx *gorm.DB) error { return migrateOIDCOnly(tx, schema.Postgres{}) })
@@ -22,20 +30,33 @@ func migrateOIDCOnly(db *gorm.DB, dialect schema.Dialect) error {
 		"DELETE FROM login_sessions",
 		"DROP TABLE IF EXISTS account_email_challenges",
 		"DROP TABLE IF EXISTS oauth_flows",
-		"DELETE FROM instance_setting_values WHERE setting_key = 'mailFrom'",
-		"DELETE FROM instance_setting_secrets WHERE setting_key = 'mailApiKey'",
 	} {
 		if err := db.Exec(statement).Error; err != nil {
 			return err
 		}
 	}
-	if err := createOIDCMigrationTable(db, dialect, "oauth_flows"); err != nil {
+	for _, legacy := range []struct{ table, key string }{
+		{"instance_setting_values", "mailFrom"},
+		{"instance_setting_secrets", "mailApiKey"},
+	} {
+		exists, err := tableExists(db, legacy.table)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			continue
+		}
+		if err := db.Exec("DELETE FROM "+dialect.Quote(legacy.table)+" WHERE setting_key = ?", legacy.key).Error; err != nil {
+			return err
+		}
+	}
+	if err := createSchemaTable(db, dialect, "oauth_flows", false); err != nil {
 		return err
 	}
 	if err := removePasswordColumns(db, dialect); err != nil {
 		return err
 	}
-	if err := createOIDCMigrationTable(db, dialect, "oidc_bootstrap"); err != nil {
+	if err := createSchemaTable(db, dialect, "oidc_bootstrap", true); err != nil {
 		return err
 	}
 	// Existing deployments retain their original administrator assignments.
@@ -46,7 +67,7 @@ func migrateOIDCOnly(db *gorm.DB, dialect schema.Dialect) error {
 }
 
 func removePasswordColumns(db *gorm.DB, dialect schema.Dialect) error {
-	userColumns, err := oidcMigrationColumns(db, dialect, "users")
+	userColumns, err := oidcMigrationColumns(db, "users")
 	if err != nil {
 		return err
 	}
@@ -64,20 +85,47 @@ func removePasswordColumns(db *gorm.DB, dialect schema.Dialect) error {
 			return err
 		}
 	}
-	sessionColumns, err := oidcMigrationColumns(db, dialect, "login_sessions")
+	sessionColumns, err := oidcMigrationColumns(db, "login_sessions")
 	if err != nil || !slices.Contains(sessionColumns, "authenticated_at") {
 		return err
 	}
 	return dropOIDCLegacyColumn(db, dialect, "login_sessions", "authenticated_at")
 }
 
-func oidcMigrationColumns(db *gorm.DB, dialect schema.Dialect, table string) ([]string, error) {
-	rows, err := db.Raw("SELECT * FROM " + dialect.Quote(table) + " LIMIT 0").Rows()
-	if err != nil {
-		return nil, err
+func tableExists(db *gorm.DB, table string) (bool, error) {
+	var exists bool
+	var err error
+	switch engineOf(db) {
+	case engineMySQL:
+		err = db.Raw(`SELECT EXISTS (SELECT 1 FROM information_schema.TABLES
+			WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?)`, table).Row().Scan(&exists)
+	case enginePostgres:
+		err = db.Raw(`SELECT to_regclass(?) IS NOT NULL`, table).Row().Scan(&exists)
+	default:
+		err = db.Raw(`SELECT EXISTS (SELECT 1 FROM sqlite_master
+			WHERE type = 'table' AND name = ?)`, table).Row().Scan(&exists)
 	}
-	columns, err := rows.Columns()
-	return columns, errors.Join(err, rows.Close())
+	return exists, err
+}
+
+func oidcMigrationColumns(db *gorm.DB, table string) ([]string, error) {
+	var columns []string
+	var err error
+	switch engineOf(db) {
+	case engineMySQL:
+		err = db.Raw(`SELECT COLUMN_NAME FROM information_schema.COLUMNS
+			WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION`, table).
+			Scan(&columns).Error
+	case enginePostgres:
+		err = db.Raw(`SELECT a.attname FROM pg_attribute a
+			WHERE a.attrelid = to_regclass(?) AND a.attnum > 0 AND NOT a.attisdropped
+			ORDER BY a.attnum`, table).
+			Scan(&columns).Error
+	default:
+		err = db.Raw(`SELECT name FROM pragma_table_xinfo(?) ORDER BY cid`, table).
+			Scan(&columns).Error
+	}
+	return columns, err
 }
 
 func rebuildSQLiteUsers(db *gorm.DB, dialect schema.Dialect) error {
@@ -87,7 +135,7 @@ func rebuildSQLiteUsers(db *gorm.DB, dialect schema.Dialect) error {
 	if err := db.Exec("ALTER TABLE users RENAME TO users_before_oidc").Error; err != nil {
 		return err
 	}
-	if err := createOIDCMigrationTable(db, dialect, "users"); err != nil {
+	if err := createSchemaTable(db, dialect, "users", false); err != nil {
 		return err
 	}
 	if err := db.Exec("INSERT INTO users (id, email, name, avatar_url, avatar_version, admin, disabled) " +
@@ -101,20 +149,26 @@ func dropOIDCLegacyColumn(db *gorm.DB, dialect schema.Dialect, table, column str
 	return db.Exec("ALTER TABLE " + dialect.Quote(table) + " DROP COLUMN " + dialect.Quote(column)).Error
 }
 
-func createOIDCMigrationTable(db *gorm.DB, dialect schema.Dialect, name string) error {
+func createSchemaTable(db *gorm.DB, dialect schema.Dialect, name string, ifNotExists bool) error {
+	if name == oidcBootstrapSchemaTable.Name {
+		return execSchemaTable(db, oidcBootstrapSchemaTable, dialect, ifNotExists)
+	}
 	for _, table := range schema.Tables {
-		if table.Name != name {
-			continue
+		if table.Name == name {
+			return execSchemaTable(db, table, dialect, ifNotExists)
 		}
-		for _, statement := range schema.Render([]schema.Table{table}, dialect) {
-			if name == "oidc_bootstrap" {
-				statement = strings.Replace(statement, "CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ", 1)
-			}
-			if err := db.Exec(statement).Error; err != nil {
-				return err
-			}
-		}
-		return nil
 	}
 	return fmt.Errorf("missing schema definition for %s", name)
+}
+
+func execSchemaTable(db *gorm.DB, table schema.Table, dialect schema.Dialect, ifNotExists bool) error {
+	for _, statement := range schema.Render([]schema.Table{table}, dialect) {
+		if ifNotExists {
+			statement = strings.Replace(statement, "CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ", 1)
+		}
+		if err := db.Exec(statement).Error; err != nil {
+			return err
+		}
+	}
+	return nil
 }

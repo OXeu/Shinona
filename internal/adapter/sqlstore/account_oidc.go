@@ -72,6 +72,9 @@ func createOIDCAccount(tx *gorm.DB, identity auth.Identity, user *userRow) error
 	if err := tx.Create(user).Error; err != nil {
 		return err
 	}
+	if err := tx.Create(&projectRow{OwnerID: user.ID, ID: "", Name: ""}).Error; err != nil {
+		return err
+	}
 	return insertOIDCIdentity(tx, identity, user.ID)
 }
 
@@ -139,7 +142,7 @@ func (r *AccountStore) SaveOAuthSession(ctx context.Context, key, ownerID string
 func claimOIDCBootstrap(tx *gorm.DB, account *userRow) error {
 	// The singleton row arbitrates across processes even when users is empty.
 	// On PostgreSQL a competing write can require a repeatable-read retry.
-	claim := tx.Exec("UPDATE oidc_bootstrap SET claimed = ? WHERE id = 1 AND claimed = ?", true, false)
+	claim := tx.Exec("UPDATE instance_state SET oidc_claimed = ? WHERE id = 1 AND oidc_claimed = ?", true, false)
 	if claim.Error != nil || claim.RowsAffected == 0 || account.Admin {
 		return claim.Error
 	}

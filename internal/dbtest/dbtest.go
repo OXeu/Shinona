@@ -21,7 +21,7 @@ var processName = func() string {
 
 const migrationTable = "schema_migrations"
 
-const seedTable = "instance_settings_revision"
+const stateTable = "instance_state"
 
 const (
 	EngineSQLite   = "sqlite"

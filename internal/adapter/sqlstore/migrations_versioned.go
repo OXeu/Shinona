@@ -1,6 +1,9 @@
 package sqlstore
 
 import (
+	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -9,28 +12,99 @@ import (
 	"github.com/OXeu/shinona/internal/adapter/sqlstore/schema"
 )
 
+const (
+	mysqlMigrationLockName = "shinona_schema_migration"
+	postgresMigrationLock  = int64(7349182746192837)
+)
+
 func postgresStatements() []string {
 	return schema.Render(schema.Tables, schema.Postgres{})
 }
 
 func migrateVersioned(db *gorm.DB, migrations []func(*gorm.DB) error, createTable string) error {
-	if err := db.Exec(createTable).Error; err != nil {
-		return err
-	}
-	version, err := versionedSchemaVersion(db, len(migrations))
-	if err != nil || version >= len(migrations) {
-		return err
-	}
-	for index := version; index < len(migrations); index++ {
-		if err := migrations[index](db); err != nil {
-			return fmt.Errorf("migration %d: %w", index+1, err)
-		}
-		if err := db.Exec("INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)",
-			index+1, time.Now().UTC()).Error; err != nil {
+	return db.Connection(func(conn *gorm.DB) (err error) {
+		unlock, err := acquireMigrationLock(conn)
+		if err != nil {
 			return err
 		}
+		defer func() {
+			err = errors.Join(err, unlock())
+		}()
+		if err := conn.Exec(createTable).Error; err != nil {
+			return err
+		}
+		version, err := versionedSchemaVersion(conn, len(migrations))
+		if err != nil || version >= len(migrations) {
+			return err
+		}
+		if version == 0 {
+			if err := migrations[0](conn); err != nil {
+				return fmt.Errorf("migration 1: %w", err)
+			}
+			return conn.Exec("INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)",
+				len(migrations), time.Now().UTC()).Error
+		}
+		for index := version; index < len(migrations); index++ {
+			if err := migrations[index](conn); err != nil {
+				return fmt.Errorf("migration %d: %w", index+1, err)
+			}
+			if err := conn.Exec("INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)",
+				index+1, time.Now().UTC()).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func acquireMigrationLock(conn *gorm.DB) (func() error, error) {
+	cleanup := func() error { return nil }
+	switch engineOf(conn) {
+	case engineMySQL:
+		var acquired sql.NullInt64
+		if err := conn.Raw("SELECT GET_LOCK(?, 60)", mysqlMigrationLockName).Row().Scan(&acquired); err != nil {
+			return nil, err
+		}
+		if !acquired.Valid || acquired.Int64 != 1 {
+			return nil, fmt.Errorf("timed out waiting for MySQL migration lock %q", mysqlMigrationLockName)
+		}
+		return func() error {
+			var released sql.NullInt64
+			restore := withoutCancelDB(conn)
+			if err := restore.Raw("SELECT RELEASE_LOCK(?)", mysqlMigrationLockName).Row().Scan(&released); err != nil {
+				return err
+			}
+			if !released.Valid || released.Int64 != 1 {
+				return fmt.Errorf("failed to release MySQL migration lock %q: status=%v", mysqlMigrationLockName, released)
+			}
+			return nil
+		}, nil
+	case enginePostgres:
+		if err := conn.Exec("SELECT pg_advisory_lock(?)", postgresMigrationLock).Error; err != nil {
+			return nil, err
+		}
+		return func() error {
+			var unlocked bool
+			restore := withoutCancelDB(conn)
+			if err := restore.Raw("SELECT pg_advisory_unlock(?)", postgresMigrationLock).Row().Scan(&unlocked); err != nil {
+				return err
+			}
+			if !unlocked {
+				return fmt.Errorf("PostgreSQL migration lock %d was not held on unlock", postgresMigrationLock)
+			}
+			return nil
+		}, nil
+	default:
+		return cleanup, nil
 	}
-	return nil
+}
+
+func withoutCancelDB(db *gorm.DB) *gorm.DB {
+	ctx := db.Statement.Context
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return db.WithContext(context.WithoutCancel(ctx))
 }
 
 func versionedSchemaVersion(db *gorm.DB, total int) (int, error) {

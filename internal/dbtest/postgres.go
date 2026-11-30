@@ -140,14 +140,12 @@ func (p *postgresProvider) clearTables(t testing.TB, database sharedPostgres) er
 		return err
 	}
 	kept := make([]string, 0, len(tables))
-	seed := false
-	bootstrap := false
+	hasState := false
 	for _, table := range tables {
 		if table == migrationTable {
 			continue
 		}
-		seed = seed || table == seedTable
-		bootstrap = bootstrap || table == "oidc_bootstrap"
+		hasState = hasState || table == stateTable
 		kept = append(kept, table)
 	}
 	if len(kept) != 0 {
@@ -155,13 +153,9 @@ func (p *postgresProvider) clearTables(t testing.TB, database sharedPostgres) er
 			return err
 		}
 	}
-	if bootstrap {
-		if _, err := pool.ExecContext(ctx, "INSERT INTO oidc_bootstrap (id, claimed) VALUES (1, FALSE)"); err != nil {
-			return err
-		}
-	}
-	if seed {
-		if _, err := pool.ExecContext(ctx, "INSERT INTO "+seedTable+" (id, revision) VALUES (1, 0)"); err != nil {
+	if hasState {
+		if _, err := pool.ExecContext(ctx,
+			"INSERT INTO "+stateTable+" (id, settings_revision, oidc_claimed) VALUES (1, 0, FALSE)"); err != nil {
 			return err
 		}
 	}
