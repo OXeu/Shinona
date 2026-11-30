@@ -76,7 +76,7 @@ Coordinate REST route and response changes with the clients in `web/src/features
 
 ## Performance benchmarks
 
-The [Benchmarks workflow](.github/workflows/benchmarks.yml) runs the core API, compression, load, SSH/Docker, and web benchmarks on pushes to `main`, pull requests targeting `main`, and manual runs. The `go-bench` artifact contains Go benchmark output, web measurements, and the combined Bencher Metric Format (BMF) JSON. Go benchmarks report `ns/op`, `B/op`, and `allocs/op`. The loopback HTTP benchmarks include response reads and client decoding where indicated. Account setup, fixture creation, and state resets run outside the timer.
+The [Benchmarks workflow](.github/workflows/benchmarks.yml) runs on a `self-hosted` runner to execute the core API, compression, load, SSH/Docker, and web benchmarks on pushes to `main` and manual runs. The `go-bench` artifact contains Go benchmark output, web measurements, and the combined Bencher Metric Format (BMF) JSON. Go benchmarks report `ns/op`, `B/op`, and `allocs/op`. The loopback HTTP benchmarks include response reads and client decoding where indicated. Account setup, fixture creation, and state resets run outside the timer.
 
 | Benchmark | API and fixture |
 | --- | --- |
@@ -157,7 +157,7 @@ go test -p 1 -cpu 2 -run '^$' -bench '^BenchmarkSandboxAPI$/^e2b$' \
   -benchmem -benchtime=5x -count=1 ./cmd/shinona
 ```
 
-Set the `BENCHER_API_KEY` repository secret to a project key for [Shinona](https://bencher.dev/console/projects/shinona). CI registers custom measures with units and publishes core, SSH, and web results to a testbed named after the runner CPU, such as `github-ubuntu-24.04-x64-amd-epyc-7763`, because hosted runners mix CPU models with different speeds. Same-repository PR reports use `pr-<number>` with the target branch as their start point. Fork PRs and runs without a key still produce the artifacts. Bencher alerts on increases of 5% for wire bytes, 15% for allocated bytes, 10% for allocation counts, and 3% for gzip size after five samples. Mean latency alerts use a t-test. Tail latency and CPU are observational on shared runners. The Arrow gzip budget and report validation are enforced by CI.
+Set the `BENCHER_API_KEY` repository secret to a project key for [Shinona](https://bencher.dev/console/projects/shinona). CI registers custom measures with units and publishes core, SSH, and web results to a testbed named after the runner architecture and CPU, such as `self-hosted-linux-x64-amd-epyc-7763`, so hardware differences stay separated. Runs without a key still produce the artifacts. Bencher alerts on increases of 5% for wire bytes, 15% for allocated bytes, 10% for allocation counts, and 3% for gzip size after five samples. Mean latency alerts use a t-test. Tail latency and CPU are observational when host background load varies. The Arrow gzip budget and report validation are enforced by CI.
 
 To run E2B in Actions, configure the `SHINONA_BENCH_E2B_API_KEY` repository secret and the `SHINONA_BENCH_E2B_TEMPLATE` repository variable, then dispatch the workflow on `main` with `e2b` enabled. It produces a `go-bench-e2b` artifact and publishes to the same CPU testbed name with an `-e2b` suffix.
 

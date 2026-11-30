@@ -3,8 +3,6 @@ name: Benchmarks
 on:
   push:
     branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
     inputs:
       e2b:
@@ -15,22 +13,26 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: benchmarks
+  cancel-in-progress: false
+
 jobs:
   benchmark:
-    runs-on: ubuntu-24.04
+    runs-on: self-hosted
     timeout-minutes: 15
     permissions:
       contents: read
       checks: write
-      pull-requests: write
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Prepare benchmark directory
         run: |
           mkdir -p .tmp
+          rm -f .tmp/go-bench* .tmp/web-sizes.json .tmp/web-bench.json .tmp/benchmarks.json .tmp/core-read-load.* .tmp/bencher-load-response.json
           find -P .tmp -mindepth 1 -depth ! -type d -amin +120 -mmin +120 -delete
           find -P .tmp -mindepth 1 -depth -type d -empty -amin +120 -mmin +120 -delete
           for name in TMPDIR TMP TEMP GOTMPDIR; do
@@ -38,7 +40,7 @@ jobs:
           done >> "$GITHUB_ENV"
       - name: Select Bencher testbed for the runner CPU
         run: |
-          # Hosted runners mix CPU generations; keep each model on its own baseline.
+          # Self-hosted hosts can vary in hardware; track each architecture and CPU model separately.
           model=$(sed -n 's/^model name[[:space:]]*: //p' /proc/cpuinfo | head -n 1)
           cpu=$(printf '%s' "$model" | tr '[:upper:]' '[:lower:]' \
             | sed -E 's/\((r|tm)\)//g; s/ cpu @.*$//; s/[0-9]+-core|processor//g; s/[^a-z0-9]+/-/g; s/^-+|-+$//g')
@@ -46,8 +48,13 @@ jobs:
             echo "::error::Cannot identify the runner CPU model."
             exit 1
           fi
-          echo "Runner CPU: $model"
-          echo "BENCHER_TESTBED=github-ubuntu-24.04-x64-$cpu" >> "$GITHUB_ENV"
+          case "$(uname -m)" in
+            x86_64|amd64) arch=x64 ;;
+            aarch64|arm64) arch=arm64 ;;
+            *) arch=$(uname -m) ;;
+          esac
+          echo "Runner CPU: $model ($arch)"
+          echo "BENCHER_TESTBED=self-hosted-linux-$arch-$cpu" >> "$GITHUB_ENV"
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
@@ -65,12 +72,18 @@ jobs:
       - name: Run live SSH sandbox API benchmarks
         run: |
           set -o pipefail
+          if ! command -v sshd >/dev/null && [[ -x /usr/sbin/sshd ]]; then
+            PATH="/usr/sbin:$PATH"
+            printf '/usr/sbin\n' >> "$GITHUB_PATH"
+          fi
           if ! command -v sshd >/dev/null; then
             sudo apt-get update
             sudo apt-get install -y openssh-server
           fi
           # Ubuntu's OpenSSH requires this directory even for a separate daemon.
-          sudo install -d -o root -g root -m 0755 /run/sshd
+          if [ ! -d /run/sshd ]; then
+            sudo install -d -o root -g root -m 0755 /run/sshd
+          fi
           bash .github/scripts/benchmark-ssh.sh bash -e -c '
             go test -p 1 -cpu 2 -run "^\$" -bench "^BenchmarkSandboxAPI\$/^ssh\$/^(FileList|GitChanges|GitHistory|WorkspacePreview|PTYRoundTrip)\$" \
               -benchmem -benchtime=1s -count=1 ./cmd/shinona
@@ -120,9 +133,9 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
       - uses: bencherdev/bencher@b2484bc6734c8e6da4fad141bd13527a11da3988 # v0.6.17
-        if: github.repository == 'OXeu/Shinona' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        if: github.repository == 'OXeu/Shinona'
       - name: Register Bencher measures with units
-        if: github.repository == 'OXeu/Shinona' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        if: github.repository == 'OXeu/Shinona'
         env:
           BENCHER_API_KEY: ${{ secrets.BENCHER_API_KEY }}
         run: |
@@ -130,23 +143,15 @@ jobs:
             bash .github/scripts/benchmark-measures.sh
           fi
       - name: Publish to Bencher
-        if: github.repository == 'OXeu/Shinona' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        if: github.repository == 'OXeu/Shinona'
         env:
           BENCHER_API_KEY: ${{ secrets.BENCHER_API_KEY }}
           GITHUB_TOKEN: ${{ github.token }}
-          BENCHMARK_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BENCHMARK_SHA: ${{ github.sha }}
         run: |
           if [[ -z "$BENCHER_API_KEY" ]]; then
             echo "::warning::Set the BENCHER_API_KEY repository secret to publish benchmark results."
             exit 0
-          fi
-
-          branch="$GITHUB_REF_NAME"
-          options=()
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            branch="pr-$PR_NUMBER"
-            options+=(--start-point "$GITHUB_BASE_REF" --ci-number "$PR_NUMBER")
           fi
 
           thresholds=()
@@ -159,15 +164,14 @@ jobs:
             --threshold-min-sample-size 5 --threshold-max-sample-size 20 --threshold-upper-boundary 0.99)
 
           # The CLI's json adapter follows the project's BMF version.
-          bencher run --project shinona --branch "$branch" --hash "$BENCHMARK_SHA" \
+          bencher run --project shinona --branch "$GITHUB_REF_NAME" --hash "$BENCHMARK_SHA" \
             --testbed "$BENCHER_TESTBED" --adapter json --file .tmp/benchmarks.json \
-            --github-actions "$GITHUB_TOKEN" "${thresholds[@]}" "${options[@]}"
+            --github-actions "$GITHUB_TOKEN" "${thresholds[@]}"
       - name: Publish core load variants to Bencher
-        if: github.repository == 'OXeu/Shinona' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        if: github.repository == 'OXeu/Shinona'
         env:
           BENCHER_API_KEY: ${{ secrets.BENCHER_API_KEY }}
-          BENCHMARK_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BENCHMARK_SHA: ${{ github.sha }}
           STARTED_AT: ${{ steps.core-read-load.outputs.started_at }}
           ENDED_AT: ${{ steps.core-read-load.outputs.ended_at }}
         run: |
@@ -177,20 +181,12 @@ jobs:
             exit 0
           fi
 
-          branch="$GITHUB_REF_NAME"
-          base=""
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            branch="pr-$PR_NUMBER"
-            base="$GITHUB_BASE_REF"
-          fi
-
           # Select BMF v1 explicitly so the report preserves named percentiles.
-          if ! jq -n --arg branch "$branch" --arg base "$base" --arg hash "$BENCHMARK_SHA" \
+          if ! jq -n --arg branch "$GITHUB_REF_NAME" --arg hash "$BENCHMARK_SHA" \
             --arg testbed "$BENCHER_TESTBED" \
             --arg start "$STARTED_AT" --arg end "$ENDED_AT" --rawfile results .tmp/core-read-load.json '
               {bmf_version: 1, branch: $branch, hash: $hash, testbed: $testbed,
                start_time: $start, end_time: $end, settings: {adapter: "json_v1"}, results: [$results]}
-              + (if $base == "" then {} else {start_point: {branch: $base}} end)
             ' | curl --silent --show-error --fail-with-body --max-time 60 \
               -H "Authorization: Bearer $BENCHER_API_KEY" -H 'Content-Type: application/json' \
               --data-binary @- https://api.bencher.dev/v0/projects/shinona/reports > .tmp/bencher-load-response.json; then
