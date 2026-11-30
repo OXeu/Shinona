@@ -14,12 +14,17 @@ import time
 from qcloud_cos import CosConfig, CosS3Client
 from qcloud_cos.cos_exception import CosClientError, CosServiceError
 from tencentcloud.common import credential
+from tencentcloud.common.exception.tencent_cloud_sdk_exception import TencentCloudSDKException
 from tencentcloud.common.profile.client_profile import ClientProfile
 from tencentcloud.scf.v20180416 import models, scf_client
 
 SETTLE_SECONDS = 300
 POLL_SECONDS = 5
 SETTLE_GRACE_SECONDS = 2
+
+DEFAULT_NAMESPACE = "default"
+DEFAULT_MEMORY_SIZE = 512
+DEFAULT_TIMEOUT = 300
 
 UPLOAD_PART_MIB = 1
 UPLOAD_THREADS = 2
@@ -38,6 +43,10 @@ NON_RETRYABLE_COS_CODES = frozenset({
     "InvalidBucketName",
 })
 
+FUNCTION_NOT_FOUND_CODES = frozenset({
+    "ResourceNotFound.Function",
+    "ResourceNotFound.FunctionName",
+})
 PENDING_STATUSES = frozenset({"Creating", "Updating", "Publishing", "Deleting"})
 FAILED_STATUSES = frozenset({"CreateFailed", "UpdateFailed", "DeleteFailed", "PublishFailed"})
 
@@ -63,6 +72,9 @@ class Config:
     vpc_id: str
     subnet_id: str
     environment_file: str
+    namespace: str = DEFAULT_NAMESPACE
+    memory_size: int = DEFAULT_MEMORY_SIZE
+    timeout: int = DEFAULT_TIMEOUT
 
 
 def validate_cos_bucket(bucket: str) -> str:
@@ -80,6 +92,34 @@ def scf_bucket_name(bucket: str) -> str:
     return TRAILING_APPID_RE.sub("", bucket)
 
 
+def parse_memory_size(raw: str) -> int:
+    """Validate optional SCF_MEMORY_SIZE (64 or 128..3072 in steps of 128)."""
+    if not raw:
+        return DEFAULT_MEMORY_SIZE
+    try:
+        value = int(raw)
+    except ValueError:
+        sys.exit(f"SCF_MEMORY_SIZE must be an integer, not {raw!r}")
+    if value != 64 and not (128 <= value <= 3072 and value % 128 == 0):
+        sys.exit(
+            f"SCF_MEMORY_SIZE must be 64 or a multiple of 128 between 128 and 3072, not {value}"
+        )
+    return value
+
+
+def parse_timeout(raw: str) -> int:
+    """Validate optional SCF_TIMEOUT (1..900 seconds)."""
+    if not raw:
+        return DEFAULT_TIMEOUT
+    try:
+        value = int(raw)
+    except ValueError:
+        sys.exit(f"SCF_TIMEOUT must be an integer, not {raw!r}")
+    if not 1 <= value <= 900:
+        sys.exit(f"SCF_TIMEOUT must be between 1 and 900 seconds, not {value}")
+    return value
+
+
 def load_config(environ=None) -> Config:
     """Load deployment configuration from environment variables."""
     env = os.environ if environ is None else environ
@@ -87,6 +127,9 @@ def load_config(environ=None) -> Config:
     bucket = validate_cos_bucket(env["SCF_COS_BUCKET"])
     bucket_region = (env.get("SCF_COS_REGION") or "").strip() or region
     accelerate = (env.get("SCF_COS_ACCELERATE") or "").strip().lower() in {"1", "true", "yes"}
+    namespace = (env.get("SCF_NAMESPACE") or "").strip() or DEFAULT_NAMESPACE
+    memory_size = parse_memory_size((env.get("SCF_MEMORY_SIZE") or "").strip())
+    timeout = parse_timeout((env.get("SCF_TIMEOUT") or "").strip())
     tmpdir = env.get("TMPDIR") or ".tmp"
     return Config(
         secret_id=env["TENCENT_SECRET_ID"],
@@ -100,19 +143,22 @@ def load_config(environ=None) -> Config:
         vpc_id=env["SCF_VPC_ID"],
         subnet_id=env["SCF_SUBNET_ID"],
         environment_file=os.path.join(tmpdir, "runtime.env"),
+        namespace=namespace,
+        memory_size=memory_size,
+        timeout=timeout,
     )
 
 
 def configure_logging() -> None:
-    """Flush stdout immediately and surface qcloud_cos warnings."""
+    """Flush stdout immediately and surface qcloud_cos errors."""
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(line_buffering=True)
     logger = logging.getLogger("qcloud_cos")
-    logger.setLevel(logging.WARNING)
+    logger.setLevel(logging.ERROR)
     logger.propagate = False
     if not any(getattr(handler, "_shinona_cos_handler", False) for handler in logger.handlers):
         handler = logging.StreamHandler(sys.stderr)
-        handler.setLevel(logging.WARNING)
+        handler.setLevel(logging.ERROR)
         handler._shinona_cos_handler = True
         logger.addHandler(handler)
 
@@ -318,8 +364,19 @@ def upload(cos, config: Config, digest: str, sleep=time.sleep) -> str:
 def get_function(scf, config: Config):
     request = models.GetFunctionRequest()
     request.FunctionName = config.function
+    request.Namespace = config.namespace
     request.ShowCode = "FALSE"
     return scf.GetFunction(request)
+
+
+def get_function_if_exists(scf, config: Config):
+    """Fetch function details, or return None when the function does not exist."""
+    try:
+        return get_function(scf, config)
+    except TencentCloudSDKException as failure:
+        if failure.get_code() in FUNCTION_NOT_FOUND_CODES:
+            return None
+        raise
 
 
 def format_status_reason(function) -> str:
@@ -337,17 +394,18 @@ def format_status_reason(function) -> str:
     return "; ".join(parts)
 
 
-def wait_for_idle(scf, config: Config, sleep=time.sleep):
+def wait_for_idle(scf, config: Config, sleep=time.sleep, initial=None):
     """Ensure the function is not mid-operation before starting a new update."""
     deadline = time.monotonic() + SETTLE_SECONDS
     first = True
     while first or time.monotonic() < deadline:
-        function = get_function(scf, config)
+        function = initial if first and initial is not None else get_function(scf, config)
         status = function.Status
         reason = format_status_reason(function)
         if first:
             print(
                 f"current function={config.function} "
+                f"namespace={getattr(function, 'Namespace', '') or config.namespace} "
                 f"type={getattr(function, 'Type', '') or ''} "
                 f"runtime={getattr(function, 'Runtime', '') or ''} "
                 f"status={status or ''} "
@@ -390,19 +448,69 @@ def settle(scf, config: Config, sleep=time.sleep, grace_seconds=SETTLE_GRACE_SEC
     sys.exit(f"{config.function} did not become active within {SETTLE_SECONDS} seconds")
 
 
+def build_code(config: Config, key: str) -> models.Code:
+    code = models.Code()
+    code.CosBucketName = scf_bucket_name(config.bucket)
+    code.CosObjectName = "/" + key
+    code.CosBucketRegion = config.bucket_region
+    return code
+
+
+def build_environment(settings: dict[str, str]) -> models.Environment:
+    variables = []
+    for name, value in settings.items():
+        variable = models.Variable()
+        variable.Key = name
+        variable.Value = value
+        variables.append(variable)
+    environment = models.Environment()
+    environment.Variables = variables
+    return environment
+
+
+def build_vpc_config(config: Config) -> models.VpcConfig:
+    vpc = models.VpcConfig()
+    vpc.VpcId = config.vpc_id
+    vpc.SubnetId = config.subnet_id
+    return vpc
+
+
+def create_function(scf, config: Config, settings: dict[str, str], key: str) -> None:
+    """Create a missing HTTP CustomRuntime SCF function from the COS archive."""
+    bucket_prefix = scf_bucket_name(config.bucket)
+    public_net = models.PublicNetConfigIn()
+    public_net.PublicNetStatus = "ENABLE"
+    eip = models.EipConfigIn()
+    eip.EipStatus = "DISABLE"
+    public_net.EipConfig = eip
+
+    request = models.CreateFunctionRequest()
+    request.FunctionName = config.function
+    request.Namespace = config.namespace
+    request.Type = "HTTP"
+    request.Runtime = "CustomRuntime"
+    request.Code = build_code(config, key)
+    request.Environment = build_environment(settings)
+    request.VpcConfig = build_vpc_config(config)
+    request.MemorySize = config.memory_size
+    request.Timeout = config.timeout
+    request.PublicNetConfig = public_net
+
+    response = scf.CreateFunction(request)
+    print(
+        f"created HTTP CustomRuntime function {config.function} in namespace "
+        f"{config.namespace} from {bucket_prefix}/{key} "
+        f"({config.bucket_region}): {response.RequestId}"
+    )
+
+
 def update_code(scf, config: Config, key: str, current) -> None:
     """Update function code from the uploaded COS object."""
     bucket_prefix = scf_bucket_name(config.bucket)
-    code = models.Code()
-    code.CosBucketName = bucket_prefix
-    code.CosObjectName = "/" + key
-    code.CosBucketRegion = config.bucket_region
     request = models.UpdateFunctionCodeRequest()
     request.FunctionName = config.function
-    request.Code = code
-    namespace = getattr(current, "Namespace", None)
-    if namespace:
-        request.Namespace = namespace
+    request.Namespace = getattr(current, "Namespace", None) or config.namespace
+    request.Code = build_code(config, key)
     handler = getattr(current, "Handler", None)
     if getattr(current, "Type", None) != "HTTP" and handler:
         request.Handler = handler
@@ -415,24 +523,11 @@ def update_code(scf, config: Config, key: str, current) -> None:
 
 def update_configuration(scf, config: Config, settings: dict[str, str], current) -> None:
     """Update function environment variables and VPC configuration."""
-    variables = []
-    for name, value in settings.items():
-        variable = models.Variable()
-        variable.Key = name
-        variable.Value = value
-        variables.append(variable)
-    environment = models.Environment()
-    environment.Variables = variables
-    vpc = models.VpcConfig()
-    vpc.VpcId = config.vpc_id
-    vpc.SubnetId = config.subnet_id
     request = models.UpdateFunctionConfigurationRequest()
     request.FunctionName = config.function
-    namespace = getattr(current, "Namespace", None)
-    if namespace:
-        request.Namespace = namespace
-    request.Environment = environment
-    request.VpcConfig = vpc
+    request.Namespace = getattr(current, "Namespace", None) or config.namespace
+    request.Environment = build_environment(settings)
+    request.VpcConfig = build_vpc_config(config)
     response = scf.UpdateFunctionConfiguration(request)
     print(
         f"updated configuration for {config.function} in "
@@ -447,20 +542,29 @@ def deploy(
     sleep=time.sleep,
     grace_seconds=SETTLE_GRACE_SECONDS,
 ) -> dict[str, str]:
-    """Run the full COS upload + SCF code and configuration deployment."""
+    """Run COS upload, then create or update the SCF function and settle."""
     settings = runtime_environment(config.environment_file)
     if not os.path.exists(config.archive):
         sys.exit(f"SCF_ARCHIVE does not exist: {config.archive}")
     cos = cos_client(config) if cos is None else cos
     scf = scf_client_for(config) if scf is None else scf
     key = upload(cos, config, archive_digest(config.archive), sleep=sleep)
-    current = wait_for_idle(scf, config, sleep=sleep)
-    update_code(scf, config, key, current)
-    current = settle(scf, config, sleep=sleep, grace_seconds=grace_seconds)
-    update_configuration(scf, config, settings, current)
-    settle(scf, config, sleep=sleep, grace_seconds=grace_seconds)
+    existing = get_function_if_exists(scf, config)
+    if existing is None:
+        create_function(scf, config, settings, key)
+        settle(scf, config, sleep=sleep, grace_seconds=grace_seconds)
+        action = "created"
+    else:
+        current = wait_for_idle(scf, config, sleep=sleep, initial=existing)
+        update_code(scf, config, key, current)
+        current = settle(scf, config, sleep=sleep, grace_seconds=grace_seconds)
+        update_configuration(scf, config, settings, current)
+        settle(scf, config, sleep=sleep, grace_seconds=grace_seconds)
+        action = "updated"
     summary = {
         "function": config.function,
+        "namespace": config.namespace,
+        "action": action,
         "object": f"{config.bucket}/{key}",
         "scf_bucket": scf_bucket_name(config.bucket),
         "region": config.region,

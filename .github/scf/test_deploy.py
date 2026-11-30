@@ -10,6 +10,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 from qcloud_cos.cos_exception import CosClientError, CosServiceError
+from tencentcloud.common.exception.tencent_cloud_sdk_exception import TencentCloudSDKException
 from tencentcloud.scf.v20180416 import models
 
 SCF_DIR = Path(__file__).resolve().parent
@@ -111,14 +112,23 @@ class FakeScfClient:
     def __init__(self, get_responses):
         self.get_responses = list(get_responses)
         self.calls = []
+        self.create_requests = []
         self.code_requests = []
         self.config_requests = []
 
     def GetFunction(self, request):
         self.calls.append(("GetFunction", request._serialize()))
-        if len(self.get_responses) > 1:
-            return self.get_responses.pop(0)
-        return self.get_responses[0]
+        outcome = self.get_responses.pop(0) if len(self.get_responses) > 1 else self.get_responses[0]
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    def CreateFunction(self, request):
+        self.calls.append(("CreateFunction", request._serialize()))
+        self.create_requests.append(request)
+        resp = models.CreateFunctionResponse()
+        resp.from_json_string(json.dumps({"RequestId": "req-create-1"}))
+        return resp
 
     def UpdateFunctionCode(self, request):
         self.calls.append(("UpdateFunctionCode", request._serialize()))
@@ -266,8 +276,112 @@ class DeployTests(unittest.TestCase):
         for forbidden in ("Code", "Ode", "Handler", "Andler", "Runtime"):
             self.assertNotIn(forbidden, cfg_payload)
 
+        self.assertEqual(summary["action"], "updated")
+        self.assertEqual(summary["namespace"], "default")
         self.assertEqual(summary["scf_bucket"], "build-artifacts")
         self.assertEqual(summary["object"], f"build-artifacts-1305064538/shinona/{digest}.zip")
+
+    def test_deploy_creates_missing_http_function(self):
+        cfg = deploy.load_config(self.base_env())
+        archive_size = self.archive_path.stat().st_size
+        digest = deploy.archive_digest(str(self.archive_path))
+        cos = FakeCosClient(
+            location={"LocationConstraint": ""},
+            head_results=[{"Content-Length": str(archive_size)}],
+        )
+        scf = FakeScfClient(
+            [
+                TencentCloudSDKException("ResourceNotFound.Function", "not found", "req-nf"),
+                make_get_function_response(status="Creating", func_type="HTTP", handler="", namespace="default"),
+                make_get_function_response(status="Active", func_type="HTTP", handler="", namespace="default"),
+            ]
+        )
+        with redirect_stdout(io.StringIO()):
+            summary = deploy.deploy(cfg, cos=cos, scf=scf, sleep=lambda _: None, grace_seconds=0)
+
+        self.assertEqual(
+            [name for name, _ in scf.calls],
+            ["GetFunction", "CreateFunction", "GetFunction", "GetFunction"],
+        )
+        self.assertEqual(scf.code_requests, [])
+        self.assertEqual(scf.config_requests, [])
+
+        payload = scf.create_requests[0]._serialize()
+        self.assertEqual(payload["FunctionName"], "shinona")
+        self.assertEqual(payload["Namespace"], "default")
+        self.assertEqual(payload["Type"], "HTTP")
+        self.assertEqual(payload["Runtime"], "CustomRuntime")
+        self.assertEqual(payload["MemorySize"], 512)
+        self.assertEqual(payload["Timeout"], 300)
+        self.assertEqual(
+            payload["Code"],
+            {
+                "CosBucketName": "build-artifacts",
+                "CosObjectName": f"/shinona/{digest}.zip",
+                "CosBucketRegion": "ap-guangzhou",
+            },
+        )
+        self.assertEqual(
+            payload["VpcConfig"],
+            {"VpcId": "vpc-25umiwgx", "SubnetId": "subnet-f45jyt7a"},
+        )
+        self.assertEqual(
+            payload["PublicNetConfig"],
+            {"PublicNetStatus": "ENABLE", "EipConfig": {"EipStatus": "DISABLE"}},
+        )
+        self.assertEqual(
+            payload["Environment"],
+            {
+                "Variables": [
+                    {"Key": "SHINONA_DATABASE", "Value": "mysql://user:pass@10.0.0.5:3306/shinona"},
+                    {"Key": "SHINONA_WEB_ORIGIN", "Value": "https://shinona.example.com"},
+                ]
+            },
+        )
+        for forbidden in ("Handler", "Ode", "Andler"):
+            self.assertNotIn(forbidden, payload)
+        self.assertEqual(summary["action"], "created")
+        self.assertEqual(summary["namespace"], "default")
+
+    def test_deploy_propagates_non_notfound_scf_error(self):
+        cfg = deploy.load_config(self.base_env())
+        archive_size = self.archive_path.stat().st_size
+        cos = FakeCosClient(
+            location={"LocationConstraint": ""},
+            head_results=[{"Content-Length": str(archive_size)}],
+        )
+        scf = FakeScfClient(
+            [TencentCloudSDKException("AuthFailure.SignatureFailure", "bad sig", "req-auth")]
+        )
+        with redirect_stdout(io.StringIO()):
+            with self.assertRaises(TencentCloudSDKException) as ctx:
+                deploy.deploy(cfg, cos=cos, scf=scf, sleep=lambda _: None, grace_seconds=0)
+        self.assertEqual(ctx.exception.get_code(), "AuthFailure.SignatureFailure")
+        self.assertEqual(scf.create_requests, [])
+
+    def test_optional_creation_config_validation(self):
+        default_cfg = deploy.load_config(self.base_env())
+        self.assertEqual(default_cfg.namespace, "default")
+        self.assertEqual(default_cfg.memory_size, 512)
+        self.assertEqual(default_cfg.timeout, 300)
+
+        custom_cfg = deploy.load_config(
+            self.base_env(SCF_NAMESPACE="prod", SCF_MEMORY_SIZE="1024", SCF_TIMEOUT="60")
+        )
+        self.assertEqual(custom_cfg.namespace, "prod")
+        self.assertEqual(custom_cfg.memory_size, 1024)
+        self.assertEqual(custom_cfg.timeout, 60)
+
+        min_mem_cfg = deploy.load_config(self.base_env(SCF_MEMORY_SIZE="64"))
+        self.assertEqual(min_mem_cfg.memory_size, 64)
+
+        for bad_mem in ("100", "4096", "abc"):
+            with self.assertRaises(SystemExit):
+                deploy.load_config(self.base_env(SCF_MEMORY_SIZE=bad_mem))
+
+        for bad_timeout in ("0", "901", "xyz"):
+            with self.assertRaises(SystemExit):
+                deploy.load_config(self.base_env(SCF_TIMEOUT=bad_timeout))
 
     def test_event_function_preserves_handler(self):
         cfg = deploy.load_config(self.base_env())
