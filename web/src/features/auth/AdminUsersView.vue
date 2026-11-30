@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 
 import { messageFor } from '../../shared/errors'
 import { t } from '../../shared/i18n'
@@ -7,10 +7,9 @@ import type { MessageKey } from '../../shared/i18n'
 import { notify } from '../../shared/notifications'
 import UiAvatar from '../../shared/ui/UiAvatar.vue'
 import UiDialog from '../../shared/ui/UiDialog.vue'
-import UiInput from '../../shared/ui/UiInput.vue'
 import UiMoreMenu from '../../shared/ui/UiMoreMenu.vue'
 import UiSearchField from '../../shared/ui/UiSearchField.vue'
-import { UiBox, UiButton, UiForm, UiHeader, UiHeading, UiInline, UiList, UiListItem, UiSubheading } from '../../shared/ui/elements'
+import { UiBox, UiButton, UiForm, UiHeading, UiInline, UiList, UiListItem, UiSubheading } from '../../shared/ui/elements'
 import { accountApi } from './accountApi'
 import { useAuthStore } from './authStore'
 import type { User } from './authStore'
@@ -25,13 +24,9 @@ const total = ref(0)
 const loading = ref(false)
 const loaded = ref(false)
 const busy = ref(false)
-const createOpen = ref(false)
 const accessOpen = ref(false)
 type AccountAction = 'admin' | 'disabled' | 'delete'
 const action = ref<{ user: User; field: AccountAction }>()
-const createEmail = ref('')
-const createName = ref('')
-const createPassword = ref('')
 let request: AbortController | undefined
 
 const pageLabel = computed(() => t('adminUsers.page', {
@@ -113,38 +108,13 @@ async function updateAccess() {
   }
 }
 
-async function create() {
-  if (busy.value) return
-  busy.value = true
-  try {
-    const user = await accountApi.createUser(createEmail.value, createPassword.value, createName.value)
-    createOpen.value = false
-    search.value = user.email
-    notify.success(t('adminUsers.created'))
-    await searchUsers()
-  } catch (error) {
-    notify.error(messageFor(error, 'adminUsers.saveFailed'))
-  } finally {
-    busy.value = false
-  }
-}
-
-watch(createOpen, (open) => {
-  if (open) return
-  createEmail.value = ''
-  createName.value = ''
-  createPassword.value = ''
-})
 onMounted(() => load())
 onUnmounted(() => request?.abort())
 </script>
 
 <template>
   <UiBox class="page admin-users">
-    <UiHeader class="admin-users-header">
-      <UiHeading>{{ t('adminUsers.title') }}</UiHeading>
-      <UiButton :disabled="busy" @click="createOpen = true">{{ t('adminUsers.create') }}</UiButton>
-    </UiHeader>
+    <UiHeading>{{ t('adminUsers.title') }}</UiHeading>
     <UiForm class="admin-user-search ui-form--custom" @submit.prevent="searchUsers">
       <UiSearchField v-model="search" :label="t('adminUsers.search')" />
       <UiButton class="secondary-button" :disabled="loading" type="submit">{{ t('adminUsers.searchAction') }}</UiButton>
@@ -191,36 +161,6 @@ onUnmounted(() => request?.abort())
       </UiBox>
     </UiBox>
 
-    <UiDialog v-model="createOpen" :label="t('adminUsers.create')" :busy="busy">
-      <UiSubheading>{{ t('adminUsers.create') }}</UiSubheading>
-      <UiForm @submit.prevent="create">
-        <UiInput
-          id="admin-create-name"
-          v-model="createName"
-          :label="t('account.nickname')"
-          :disabled="busy"
-        />
-        <UiInput
-          id="admin-create-email"
-          v-model="createEmail"
-          :label="t('auth.email')"
-          type="email"
-          :disabled="busy"
-        />
-        <UiInput
-          id="admin-create-password"
-          v-model="createPassword"
-          :label="t('account.newPassword')"
-          type="password"
-          autocomplete="new-password"
-          :disabled="busy"
-        />
-        <UiBox class="form-actions">
-          <UiButton class="ghost-button" :disabled="busy" @click="createOpen = false">{{ t('common.cancel') }}</UiButton>
-          <UiButton type="submit" :disabled="busy || !createEmail.trim() || !createPassword">{{ t('adminUsers.create') }}</UiButton>
-        </UiBox>
-      </UiForm>
-    </UiDialog>
     <UiDialog v-model="accessOpen" :label="actionLabel" :busy="busy">
       <UiSubheading>{{ actionLabel }}</UiSubheading>
       <UiInline class="dialog-message">

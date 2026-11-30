@@ -3,30 +3,12 @@ import { t } from './i18n'
 import type { MessageKey } from './i18n'
 
 const errorKeys: Readonly<Partial<Record<string, MessageKey>>> = {
-  AUTH_CREDENTIALS: 'auth.credentialsIncorrect',
   AUTH_INVALID_REQUEST: 'auth.invalidRequest',
-  AUTH_RATE_LIMITED: 'auth.rateLimited',
-  AUTH_BUSY: 'auth.busy',
   AUTH_UNAVAILABLE: 'auth.serviceUnavailable',
   ACCOUNT_INVALID_NAME: 'account.invalidName',
   ACCOUNT_INVALID_AVATAR: 'account.invalidAvatar',
-  ACCOUNT_INVALID_EMAIL: 'account.invalidEmail',
-  ACCOUNT_INVALID_PASSWORD: 'account.invalidPassword',
-  ACCOUNT_PASSWORD_INCORRECT: 'account.passwordIncorrect',
-  ACCOUNT_RECENT_SIGN_IN: 'account.recentSignIn',
-  ACCOUNT_BIND_EMAIL: 'account.bindEmailFirst',
-  ACCOUNT_EMAIL_IN_USE: 'account.emailInUse',
-  ACCOUNT_EMAIL_UNCHANGED: 'account.emailUnchanged',
-  ACCOUNT_EMAIL_CODE: 'account.badCode',
-  ACCOUNT_EMAIL_WAIT: 'account.emailWait',
-  ACCOUNT_EMAIL_DISABLED: 'account.emailDisabled',
-  ACCOUNT_EMAIL_DELIVERY: 'account.emailDeliveryFailed',
-  ACCOUNT_CHANGED: 'account.changed',
   ACCOUNT_ADMIN_SELF: 'adminUsers.selfAccess',
   ACCOUNT_NOT_FOUND: 'adminUsers.notFound',
-  ACCOUNT_OAUTH_DISABLED: 'account.oauthDisabled',
-  ACCOUNT_OAUTH_LINKED: 'account.oauthAlreadyLinked',
-  ACCOUNT_OAUTH_NEEDS_PASSWORD: 'account.oauthNeedsPassword',
   INVALID_PROMPT: 'chat.invalidPrompt',
   INVALID_SESSION_TITLE: 'sessions.invalidTitle',
   SESSION_NOT_FOUND: 'sessions.notFound',
@@ -100,7 +82,6 @@ const errorKeys: Readonly<Partial<Record<string, MessageKey>>> = {
   TERMINAL_LIMIT: 'terminal.limit',
   MISSING_OAUTH_CONFIG: 'settings.missingOAuth',
   INVALID_OAUTH_ISSUER: 'settings.invalidIssuer',
-  INVALID_MAIL_FROM: 'settings.invalidMailFrom',
   OAUTH_DISCOVERY_FAILED: 'settings.discoveryFailed',
 }
 

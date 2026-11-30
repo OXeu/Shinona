@@ -15,7 +15,7 @@ import type { McpSettings } from './mcpSettingsApi'
 import { settingsApi } from './settingsApi'
 import type { SettingField, SSHServer } from './settingsApi'
 
-type Section = 'preferences' | 'model' | 'sandbox' | 'ssh' | 'mcp' | 'oauth' | 'mail'
+type Section = 'preferences' | 'model' | 'sandbox' | 'ssh' | 'mcp' | 'oauth'
 
 const savingInstance = ref(false)
 const fields = ref<SettingField[]>([])
@@ -35,7 +35,6 @@ const sections = computed(() => {
     { id: 'ssh', label: t('ssh.servers'), visible: true },
     { id: 'mcp', label: t('composer.mcp'), visible: mcp.value !== null },
     { id: 'oauth', label: t('settings.singleSignOn'), visible: administrator },
-    { id: 'mail', label: t('settings.mail'), visible: administrator },
   ]
   return entries.filter(({ visible }) => visible)
 })
