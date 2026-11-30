@@ -46,10 +46,6 @@ func main() {
 }
 
 func serve(ctx context.Context, logger *slog.Logger, environment environment) error {
-	hasher, err := passwordHasher(environment)
-	if err != nil {
-		return err
-	}
 	authenticationLimits, err := authLimits(environment)
 	if err != nil {
 		return err
@@ -115,7 +111,7 @@ func serve(ctx context.Context, logger *slog.Logger, environment environment) er
 		current.TrustedProxies = proxies
 		return current
 	}
-	authHandler := httpauth.NewWithConfig(auth.New(repository.Accounts, hasher, uuid.NewString), authConfig, authenticationLimits, logger)
+	authHandler := httpauth.NewWithConfig(auth.New(repository.Accounts, uuid.NewString), authConfig, authenticationLimits, logger)
 	router := newAPIRouter(lifetime, config.origin.String(), service, config, authHandler, logger, routesConfig)
 	config.registerOAuth(httpserver.GinRoutes{IRoutes: router}, authHandler.RequireUser,
 		config.origin.Scheme == "https", logger)

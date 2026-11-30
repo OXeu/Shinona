@@ -17,11 +17,11 @@ func TestInstanceOverrideRevisionAndValuesCommitTogether(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = repo.Close() })
-	original := settings.Values{settings.MailFrom: "old-sender", settings.MailAPIKey: "old-key"}
+	original := settings.Values{settings.OAuthIssuer: "old-sender", settings.OAuthSecret: "old-key"}
 	if saved, err := repo.Settings.SaveSettingOverrides(ctx, 0, original); err != nil || !saved {
 		t.Fatalf("initial save: %t, %v", saved, err)
 	}
-	replacement := settings.Values{settings.MailFrom: "new-sender", settings.MailAPIKey: "new-key"}
+	replacement := settings.Values{settings.OAuthIssuer: "new-sender", settings.OAuthSecret: "new-key"}
 	if saved, err := repo.Settings.SaveSettingOverrides(ctx, 0, replacement); err != nil || saved {
 		t.Fatalf("stale save: %t, %v", saved, err)
 	}

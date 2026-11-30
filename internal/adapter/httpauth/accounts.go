@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
-	"time"
 
 	"github.com/OXeu/shinona/internal/adapter/httpserver"
 	"github.com/OXeu/shinona/internal/auth"
@@ -18,17 +17,7 @@ func (h *Handler) accountRoutes(mux httpserver.Routes, post func(http.Handler) h
 	accountPost := func(handler http.HandlerFunc) http.Handler { return post(h.RequireUser(handler)) }
 	mux.Handle("POST /auth/account/profile", accountPost(h.profile))
 	mux.Handle("GET /auth/account/avatar/{owner}/{version}", h.RequireUser(http.HandlerFunc(h.avatar)))
-	mux.Handle("POST /auth/account/password", accountPost(h.changePassword))
-	mux.Handle("POST /auth/account/email/start", accountPost(h.startEmailBinding))
-	mux.Handle("POST /auth/account/email/verify", accountPost(h.verifyEmailBinding))
-	mux.Handle("GET /auth/account/oauth", h.RequireUser(http.HandlerFunc(h.oauthStatus)))
-	linkOAuth := accountPost(h.startOAuthLink)
-	mux.Handle("POST /auth/account/oauth/link", linkOAuth)
-	// A cached frontend may still post to the earlier path.
-	mux.Handle("POST /auth/oauth/link", linkOAuth)
-	mux.Handle("POST /auth/account/oauth/unlink", accountPost(h.unlinkOAuth))
 	mux.Handle("GET /auth/admin/users", h.RequireUser(http.HandlerFunc(h.accounts)))
-	mux.Handle("POST /auth/admin/users", accountPost(h.createAccount))
 	mux.Handle("POST /auth/admin/users/{id}/access", accountPost(h.changeAccess))
 	mux.Handle("POST /auth/admin/users/{id}/delete", accountPost(h.deleteAccount))
 }
@@ -80,62 +69,6 @@ func (h *Handler) avatar(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (h *Handler) changePassword(w http.ResponseWriter, r *http.Request) {
-	var input struct{ CurrentPassword, Password string }
-	if !accountInput(w, r, &input, 4096) || !h.accountPasswordSlot(w, r) {
-		return
-	}
-	defer func() { <-h.passwordSlots }()
-	err := h.service.ChangePassword(r.Context(), readCookie(r, sessionCookie), input.CurrentPassword, input.Password)
-	h.accountSession(w, r, err)
-}
-
-func (h *Handler) startEmailBinding(w http.ResponseWriter, r *http.Request) {
-	var input struct{ Email, CurrentPassword string }
-	if !accountInput(w, r, &input, 4096) {
-		return
-	}
-	mailer := h.config().Mailer
-	if mailer == nil {
-		h.accountError(w, auth.ErrEmailDisabled)
-		return
-	}
-	if !h.accountPasswordSlot(w, r) {
-		return
-	}
-	verification, err := func() (auth.EmailVerification, error) {
-		defer func() { <-h.passwordSlots }()
-		return h.service.PrepareEmailCode(r.Context(), readCookie(r, sessionCookie), input.CurrentPassword, input.Email)
-	}()
-	if err == nil {
-		err = verification.Send(r.Context(), mailer)
-	}
-	if err != nil {
-		h.accountError(w, err)
-		return
-	}
-	h.writeJSON(w, struct {
-		Request string `json:"request"`
-	}{verification.RequestID})
-}
-
-func (h *Handler) verifyEmailBinding(w http.ResponseWriter, r *http.Request) {
-	var input struct{ Request, Code string }
-	if !accountInput(w, r, &input, 4096) {
-		return
-	}
-	err := h.service.VerifyEmailCode(r.Context(), readCookie(r, sessionCookie), input.Request, input.Code)
-	h.accountSession(w, r, err)
-}
-
-func (h *Handler) accountSession(w http.ResponseWriter, r *http.Request, err error) {
-	if err != nil {
-		h.accountError(w, err)
-		return
-	}
-	h.session(w, r)
-}
-
 func (h *Handler) accounts(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	search, offset := query.Get("search"), 0
@@ -165,24 +98,6 @@ func (h *Handler) accounts(w http.ResponseWriter, r *http.Request) {
 		Total int64          `json:"total"`
 		Limit int            `json:"limit"`
 	}{users, page.Total, adminPageSize})
-}
-
-func (h *Handler) createAccount(w http.ResponseWriter, r *http.Request) {
-	if !auth.CurrentUser(r.Context()).Admin {
-		h.accountError(w, auth.ErrAdminRequired)
-		return
-	}
-	var input struct{ Email, Password, Name string }
-	if !accountInput(w, r, &input, 4096) || !h.accountPasswordSlot(w, r) {
-		return
-	}
-	defer func() { <-h.passwordSlots }()
-	user, err := h.service.CreateManagedAccount(r.Context(), input.Email, input.Password, input.Name)
-	if err != nil {
-		h.accountError(w, err)
-		return
-	}
-	h.writeJSON(w, publicUser(user))
 }
 
 func (h *Handler) changeAccess(w http.ResponseWriter, r *http.Request) {
@@ -217,20 +132,6 @@ func (h *Handler) deleteAccount(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (h *Handler) accountPasswordSlot(w http.ResponseWriter, r *http.Request) bool {
-	if !h.accountRate.allow(auth.CurrentUser(r.Context()).ID, time.Now()) {
-		authError(w, "AUTH_RATE_LIMITED", "Too many account requests. Try again shortly.", http.StatusTooManyRequests)
-		return false
-	}
-	select {
-	case h.passwordSlots <- struct{}{}:
-		return true
-	default:
-		authError(w, "AUTH_BUSY", "Authentication is busy. Try again shortly.", http.StatusTooManyRequests)
-		return false
-	}
-}
-
 func accountInput(w http.ResponseWriter, r *http.Request, input any, size int64) bool {
 	if err := httpserver.DecodeStrictJSON(w, r, size, input); err == nil {
 		return true
@@ -247,44 +148,12 @@ func (h *Handler) accountError(w http.ResponseWriter, err error) {
 		code = "ACCOUNT_INVALID_NAME"
 	case errors.Is(err, auth.ErrAvatar):
 		code = "ACCOUNT_INVALID_AVATAR"
-	case errors.Is(err, auth.ErrEmail):
-		code = "ACCOUNT_INVALID_EMAIL"
-	case errors.Is(err, auth.ErrPassword):
-		code = "ACCOUNT_INVALID_PASSWORD"
-	case errors.Is(err, auth.ErrCurrent):
-		code, status = "ACCOUNT_PASSWORD_INCORRECT", http.StatusForbidden
-	case errors.Is(err, auth.ErrRecentSignIn):
-		code, status = "ACCOUNT_RECENT_SIGN_IN", http.StatusForbidden
 	case errors.Is(err, auth.ErrAdminRequired):
 		code, status = "ADMIN_REQUIRED", http.StatusForbidden
 	case errors.Is(err, auth.ErrAdminSelf):
 		code, status = "ACCOUNT_ADMIN_SELF", http.StatusForbidden
 	case errors.Is(err, auth.ErrAccountMissing):
 		code, status = "ACCOUNT_NOT_FOUND", http.StatusNotFound
-	case errors.Is(err, auth.ErrOAuthDisabled):
-		code, status = "ACCOUNT_OAUTH_DISABLED", http.StatusServiceUnavailable
-	case errors.Is(err, auth.ErrOAuthLinked):
-		code, status = "ACCOUNT_OAUTH_LINKED", http.StatusConflict
-	case errors.Is(err, auth.ErrOAuthPassword):
-		code, status = "ACCOUNT_OAUTH_NEEDS_PASSWORD", http.StatusConflict
-	case errors.Is(err, auth.ErrBindEmail):
-		code = "ACCOUNT_BIND_EMAIL"
-	case errors.Is(err, auth.ErrEmailInUse):
-		code, status = "ACCOUNT_EMAIL_IN_USE", http.StatusConflict
-	case errors.Is(err, auth.ErrEmailUnchanged):
-		code = "ACCOUNT_EMAIL_UNCHANGED"
-	case errors.Is(err, auth.ErrEmailCode):
-		code = "ACCOUNT_EMAIL_CODE"
-	case errors.Is(err, auth.ErrEmailWait):
-		code, status = "ACCOUNT_EMAIL_WAIT", http.StatusTooManyRequests
-	case errors.Is(err, auth.ErrEmailDisabled):
-		code, status = "ACCOUNT_EMAIL_DISABLED", http.StatusServiceUnavailable
-	case errors.Is(err, auth.ErrEmailDelivery):
-		h.logger.Warn("verification email delivery failed", "error", err)
-		authError(w, "ACCOUNT_EMAIL_DELIVERY", auth.ErrEmailDelivery.Error(), http.StatusBadGateway)
-		return
-	case errors.Is(err, auth.ErrAccountChanged):
-		code, status = "ACCOUNT_CHANGED", http.StatusConflict
 	default:
 		h.failure(w, err)
 		return

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -11,10 +10,12 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
-	"golang.org/x/term"
 
 	"github.com/OXeu/shinona/internal/auth"
 )
+
+const commandUsage = "usage: shinona [create-oidc-user ISSUER SUBJECT EMAIL | bind-oidc-user USER_ID ISSUER SUBJECT | " +
+	"adopt-legacy USER_ID | grant-admin USER_ID | revoke-admin USER_ID]"
 
 func execute(ctx context.Context, logger *slog.Logger, args []string) error {
 	environment, err := readEnvironment(".env")
@@ -24,11 +25,15 @@ func execute(ctx context.Context, logger *slog.Logger, args []string) error {
 	if len(args) == 0 {
 		return serve(ctx, logger, environment)
 	}
-	if len(args) != 2 || (args[0] != "create-user" && args[0] != "adopt-legacy" && args[0] != "grant-admin" && args[0] != "revoke-admin") {
-		return errors.New("usage: shinona [create-user EMAIL | adopt-legacy USER_ID | grant-admin USER_ID | revoke-admin USER_ID]")
+	return runCommand(ctx, logger, environment, args, os.Stdout)
+}
+
+func runCommand(ctx context.Context, logger *slog.Logger, env environment, args []string, output io.Writer) error {
+	if err := validateCommand(args); err != nil {
+		return err
 	}
 
-	repository, err := openDatabase(ctx, environment)
+	repository, err := openDatabase(ctx, env)
 	if err != nil {
 		return err
 	}
@@ -39,22 +44,18 @@ func execute(ctx context.Context, logger *slog.Logger, args []string) error {
 	}()
 
 	switch args[0] {
-	case "create-user":
-		value, err := readPassword()
+	case "create-oidc-user":
+		service := auth.New(repository.Accounts, uuid.NewString)
+		identity := auth.Identity{Issuer: args[1], Subject: args[2], Email: args[3]}
+		user, err := service.CreateOIDCUser(ctx, identity)
 		if err != nil {
 			return err
 		}
-		hasher, err := passwordHasher(environment)
-		if err != nil {
-			return err
-		}
-		service := auth.New(repository.Accounts, hasher, uuid.NewString)
-		user, err := service.CreatePasswordUser(ctx, args[1], value)
-		if err != nil {
-			return err
-		}
-		_, err = fmt.Fprintf(os.Stdout, "Created %s (%s)\n", user.Email, user.ID)
+		_, err = fmt.Fprintln(output, user.ID)
 		return err
+	case "bind-oidc-user":
+		service := auth.New(repository.Accounts, uuid.NewString)
+		return service.BindOIDCUser(ctx, args[1], auth.Identity{Issuer: args[2], Subject: args[3]})
 	case "grant-admin", "revoke-admin":
 		return repository.Accounts.SetAdmin(ctx, args[1], args[0] == "grant-admin")
 	default:
@@ -62,24 +63,28 @@ func execute(ctx context.Context, logger *slog.Logger, args []string) error {
 		if err != nil {
 			return err
 		}
-		_, err = fmt.Fprintf(os.Stdout, "Imported %d legacy runs.\n", count)
+		_, err = fmt.Fprintf(output, "Imported %d legacy runs.\n", count)
 		return err
 	}
 }
 
-func readPassword() (string, error) {
-	fd := int(os.Stdin.Fd())
-	if term.IsTerminal(fd) {
-		_, _ = fmt.Fprint(os.Stderr, "Password: ")
-		value, err := term.ReadPassword(fd)
-		_, _ = fmt.Fprintln(os.Stderr)
-		return string(value), err
+func validateCommand(args []string) error {
+	if len(args) == 0 {
+		return errors.New(commandUsage)
 	}
-	const lineEndingAndOverflow = len("\r\n") + 1
-	reader := bufio.NewReader(io.LimitReader(os.Stdin, int64(auth.MaxPasswordBytes+lineEndingAndOverflow)))
-	line, err := reader.ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
-		return "", err
+	switch args[0] {
+	case "create-oidc-user":
+		if len(args) == 4 {
+			return nil
+		}
+	case "bind-oidc-user":
+		if len(args) == 4 && strings.TrimSpace(args[1]) != "" {
+			return nil
+		}
+	case "adopt-legacy", "grant-admin", "revoke-admin":
+		if len(args) == 2 && strings.TrimSpace(args[1]) != "" {
+			return nil
+		}
 	}
-	return strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r"), nil
+	return errors.New(commandUsage)
 }

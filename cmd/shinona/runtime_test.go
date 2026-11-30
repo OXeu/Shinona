@@ -53,7 +53,7 @@ func TestInstanceSettingsRebaseWhileEarlierCommitAwaitsPublication(t *testing.T)
 	}
 	firstDone := make(chan error, 1)
 	go func() {
-		_, err := app.Update(ctx, []settings.Change{{Key: settings.MailFrom, Value: new("one@example.test")}})
+		_, err := app.Update(ctx, []settings.Change{{Key: settings.E2BDomain, Value: new("first.example.test")}})
 		firstDone <- err
 	}()
 	release := sync.OnceFunc(func() { close(repo.publish) })
@@ -81,7 +81,7 @@ func TestInstanceSettingsRebaseWhileEarlierCommitAwaitsPublication(t *testing.T)
 	stored, err := db.Settings.SettingOverrides(ctx)
 	current := app.current.Load()
 	if err != nil || current.revision != 2 || stored.Revision != 2 ||
-		stored.Values[settings.MailFrom] != "one@example.test" || current.values[settings.MailFrom] != "one@example.test" ||
+		stored.Values[settings.E2BDomain] != "first.example.test" || current.values[settings.E2BDomain] != "first.example.test" ||
 		stored.Values[settings.E2BTemplate] != "second-template" || current.e2b.Defaults.Template != "second-template" {
 		t.Fatalf("later publication did not preserve both committed changes: %v", err)
 	}
@@ -202,7 +202,7 @@ func TestRuntimeSettingsAuthorizeRedactAndSwitchProviders(t *testing.T) {
 		t.Fatalf("unexpected settings mutation result: %s", saved)
 	}
 	owner := auth.WithUser(ctx, auth.User{ID: "owner"})
-	if err := repository.Accounts.CreatePasswordUser(ctx, auth.User{ID: "owner", Email: "owner@example.test"}, []byte("test-hash")); err != nil {
+	if _, err := repository.Accounts.OAuthUser(ctx, auth.Identity{Issuer: "https://fixture.example.test", Subject: "owner", Email: "owner@example.test"}, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := app.UpdateModelSettings(owner, []settings.Change{

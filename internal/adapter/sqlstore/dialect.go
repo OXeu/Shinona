@@ -84,3 +84,13 @@ func (p pools) transaction(ctx context.Context, apply func(*gorm.DB) error) erro
 	}
 	return err
 }
+
+func uniqueViolation(err error) bool {
+	if mysqlErr, ok := errors.AsType[*mysqldriver.MySQLError](err); ok {
+		return mysqlErr.Number == 1062
+	}
+	if postgresErr, ok := errors.AsType[*pgconn.PgError](err); ok {
+		return postgresErr.Code == "23505"
+	}
+	return sqliteUniqueViolation(err)
+}

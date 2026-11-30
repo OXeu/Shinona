@@ -13,22 +13,6 @@ var Tables = []Table{
 		ForeignKeys: []ForeignKey{{Columns: []string{"owner_id"}, Table: "users", RefColumns: []string{"id"}, OnDelete: "CASCADE"}},
 	},
 	{
-		Name: "account_email_challenges",
-		Columns: []Column{
-			{Name: "id", Kind: KindText, Size: 191},
-			{Name: "owner_id", Kind: KindText, Size: 191, NotNull: true},
-			{Name: "session_key", Kind: KindText, Size: 191},
-			{Name: "email", Kind: KindText, Size: 191},
-			{Name: "code_hash", Kind: KindText, Size: 191},
-			{Name: "sent_at", Kind: KindTime},
-			{Name: "expires_at", Kind: KindTime},
-			{Name: "attempts", Kind: KindInteger},
-		},
-		PrimaryKey:  []string{"owner_id"},
-		Indexes:     [][]string{{"expires_at"}},
-		ForeignKeys: []ForeignKey{{Columns: []string{"owner_id"}, Table: "users", RefColumns: []string{"id"}, OnDelete: "CASCADE"}},
-	},
-	{
 		Name: "agent_sessions",
 		Columns: []Column{
 			{Name: "id", Kind: KindText, Size: 191, NotNull: true},
@@ -104,7 +88,6 @@ var Tables = []Table{
 			{Name: "session_key", Kind: KindText, Size: 191, NotNull: true},
 			{Name: "owner_id", Kind: KindText, Size: 191, NotNull: true},
 			{Name: "expires_at", Kind: KindTime, NotNull: true},
-			{Name: "authenticated_at", Kind: KindTime},
 		},
 		PrimaryKey:  []string{"session_key"},
 		Indexes:     [][]string{{"expires_at"}, {"owner_id"}},
@@ -172,12 +155,9 @@ var Tables = []Table{
 			{Name: "verifier", Kind: KindText, Size: 191, NotNull: true},
 			{Name: "expires_at", Kind: KindTime, NotNull: true},
 			{Name: "version", Kind: KindText, Size: 191},
-			{Name: "owner_id", Kind: KindText, Size: 191},
-			{Name: "session_key", Kind: KindText, Size: 191},
 		},
-		PrimaryKey:  []string{"flow_key"},
-		Indexes:     [][]string{{"expires_at"}, {"owner_id"}},
-		ForeignKeys: []ForeignKey{{Columns: []string{"owner_id"}, Table: "users", RefColumns: []string{"id"}, OnDelete: "CASCADE"}},
+		PrimaryKey: []string{"flow_key"},
+		Indexes:    [][]string{{"expires_at"}},
 	},
 	{
 		Name: "oauth_identities",
@@ -189,6 +169,14 @@ var Tables = []Table{
 		PrimaryKey:  []string{"issuer", "subject"},
 		Indexes:     [][]string{{"owner_id"}},
 		ForeignKeys: []ForeignKey{{Columns: []string{"owner_id"}, Table: "users", RefColumns: []string{"id"}, OnDelete: "CASCADE"}},
+	},
+	{
+		Name: "oidc_bootstrap",
+		Columns: []Column{
+			{Name: "id", Kind: KindInteger, NotNull: true},
+			{Name: "claimed", Kind: KindBool, NotNull: true},
+		},
+		PrimaryKey: []string{"id"},
 	},
 	{
 		Name: "projects",
@@ -311,12 +299,9 @@ var Tables = []Table{
 			{Name: "name", Kind: KindText, Size: 191},
 			{Name: "avatar_url", Kind: KindLongText},
 			{Name: "avatar_version", Kind: KindText, Size: 191},
-			{Name: "login", Kind: KindText, Size: 191},
-			{Name: "password_hash", Kind: KindBlob},
 			{Name: "admin", Kind: KindBool},
 			{Name: "disabled", Kind: KindBool, NotNull: true},
 		},
 		PrimaryKey: []string{"id"},
-		Uniques:    [][]string{{"login"}},
 	},
 }

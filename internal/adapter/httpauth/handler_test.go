@@ -24,7 +24,6 @@ import (
 
 	"github.com/OXeu/shinona/internal/adapter/httpauth"
 	"github.com/OXeu/shinona/internal/adapter/oidc"
-	"github.com/OXeu/shinona/internal/adapter/password"
 	"github.com/OXeu/shinona/internal/adapter/sqlstore"
 	"github.com/OXeu/shinona/internal/auth"
 	"github.com/OXeu/shinona/internal/dbtest"
@@ -33,10 +32,10 @@ import (
 const tokenAvatar = "https://images.example.test/token.webp"
 const userInfoAvatar = "https://images.example.test/userinfo.webp"
 
-func TestPasswordAndOAuthSignIn(t *testing.T) {
+func TestOIDCSignIn(t *testing.T) {
 	var signingEnabled atomic.Bool
-	issuer, authorization := oidcFixture(t, &signingEnabled)
-	provider, err := oidc.NewWithClient(t.Context(), issuer, "test-client", "test-secret", "https://shinona.example/auth/oauth/callback", http.DefaultClient)
+	issuer, authorization, client := oidcFixture(t, &signingEnabled)
+	provider, err := oidc.NewWithClient(t.Context(), issuer, "test-client", "test-secret", "https://shinona.example/auth/oauth/callback", client)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,9 +48,10 @@ func TestPasswordAndOAuthSignIn(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	service := auth.New(repo.Accounts, password.Argon2id{}, uuid.NewString)
-	user, err := service.CreatePasswordUser(t.Context(), "reviewer@example.test", "example-password-42")
-	if err != nil {
+	service := auth.New(repo.Accounts, uuid.NewString)
+	const otherID = "same-email-account"
+	other := auth.Identity{Issuer: issuer, Subject: "another-subject", Email: "reviewer@example.test"}
+	if err := repo.Accounts.CreateOIDCUser(t.Context(), other, otherID); err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
@@ -61,26 +61,7 @@ func TestPasswordAndOAuthSignIn(t *testing.T) {
 		_, _ = io.WriteString(w, auth.CurrentUser(r.Context()).ID)
 	})))
 
-	passwordBody := `{"email":"reviewer@example.test","password":"example-password-42"}`
 	assertStatus(t, perform(t, mux, "POST", "/test/protected", "{}"), http.StatusUnauthorized)
-	wrongPassword := perform(t, mux, "POST", "/auth/password", `{"email":"reviewer@example.test","password":"wrong"}`)
-	assertStatus(t, wrongPassword, http.StatusUnauthorized)
-	if wrongPassword.Header().Get("X-Shinona-Error-Code") != "AUTH_CREDENTIALS" {
-		t.Fatal("missing credential error code")
-	}
-	login := perform(t, mux, "POST", "/auth/password", passwordBody)
-	assertStatus(t, login, http.StatusOK)
-	cookie := login.Result().Cookies()[0]
-	if !cookie.HttpOnly || !cookie.Secure || cookie.SameSite != http.SameSiteLaxMode {
-		t.Fatalf("unexpected session cookie: %v", cookie)
-	}
-	protected := perform(t, mux, "POST", "/test/protected", "{}", cookie)
-	assertStatus(t, protected, http.StatusOK)
-	if protected.Body.String() != user.ID {
-		t.Fatal("password session resolved to a different account")
-	}
-	assertStatus(t, perform(t, mux, "POST", "/auth/logout", "{}", cookie), http.StatusNoContent)
-	assertStatus(t, perform(t, mux, "POST", "/test/protected", "{}", cookie), http.StatusUnauthorized)
 
 	oauthStart := startOAuth(t, mux, authorization)
 	callback := "/auth/oauth/callback?state=" + url.QueryEscape(oauthStart.Value)
@@ -106,20 +87,28 @@ func TestPasswordAndOAuthSignIn(t *testing.T) {
 	}
 	var oauthSession *http.Cookie
 	for _, resultCookie := range loggedIn.Result().Cookies() {
-		if resultCookie.Name == cookie.Name {
+		if resultCookie.Name == "shinona_session" {
 			oauthSession = resultCookie
 		}
 	}
 	if oauthSession == nil {
 		t.Fatal("OAuth login did not create a session")
 	}
-	protected = perform(t, mux, "POST", "/test/protected", "{}", oauthSession)
+	if !oauthSession.HttpOnly || !oauthSession.Secure || oauthSession.SameSite != http.SameSiteLaxMode {
+		t.Fatalf("unexpected session cookie: %v", oauthSession)
+	}
+	protected := perform(t, mux, "POST", "/test/protected", "{}", oauthSession)
 	assertStatus(t, protected, http.StatusOK)
-	if protected.Body.String() == user.ID {
-		t.Fatal("OAuth must not attach to an existing password account by email")
+	if protected.Body.String() == otherID {
+		t.Fatal("OAuth must not attach to an existing account by email")
 	}
 	oauthUserID := protected.Body.String()
 	assertAvatar(t, mux, oauthSession, oauthUserID, tokenAvatar)
+	payload := accountResponse(t, perform(t, mux, "GET", "/auth/session", "", oauthSession))
+	user, ok := payload["user"].(map[string]any)
+	if !ok || user["admin"] != true {
+		t.Fatalf("first OIDC session did not receive admin privileges: %+v", payload)
+	}
 	replay := perform(t, mux, "GET", callback, "", oauthStart)
 	if replay.Header().Get("Location") != "/login?oauth=failed" {
 		t.Fatal("OAuth callback accepted replayed state")
@@ -136,6 +125,8 @@ func TestPasswordAndOAuthSignIn(t *testing.T) {
 		}
 		assertAvatar(t, mux, oauthSession, oauthUserID, attempt.avatar)
 	}
+	assertStatus(t, perform(t, mux, "POST", "/auth/logout", "{}", oauthSession), http.StatusNoContent)
+	assertStatus(t, perform(t, mux, "POST", "/test/protected", "{}", oauthSession), http.StatusUnauthorized)
 }
 
 func assertAvatar(t *testing.T, mux *http.ServeMux, cookie *http.Cookie, id, avatar string) {
@@ -182,7 +173,7 @@ func startOAuth(t *testing.T, mux *http.ServeMux, authorization *atomic.Value) *
 	return cookie
 }
 
-func oidcFixture(t *testing.T, signingEnabled *atomic.Bool) (string, *atomic.Value) {
+func oidcFixture(t *testing.T, signingEnabled *atomic.Bool) (string, *atomic.Value, *http.Client) {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -191,16 +182,15 @@ func oidcFixture(t *testing.T, signingEnabled *atomic.Bool) (string, *atomic.Val
 	var required atomic.Value
 	required.Store(challenge{})
 	mux := http.NewServeMux()
-	server := httptest.NewServer(mux)
-	t.Cleanup(server.Close)
+	const issuer = "https://fixture-issuer.example.test"
 
 	mux.HandleFunc("GET /.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
 		metadata := map[string]any{
-			"issuer": server.URL, "authorization_endpoint": server.URL + "/authorize", "token_endpoint": server.URL + "/token",
-			"userinfo_endpoint": server.URL + "/userinfo",
+			"issuer": issuer, "authorization_endpoint": issuer + "/authorize", "token_endpoint": issuer + "/token",
+			"userinfo_endpoint": issuer + "/userinfo",
 		}
 		if signingEnabled.Load() {
-			metadata["jwks_uri"] = server.URL + "/keys"
+			metadata["jwks_uri"] = issuer + "/keys"
 			metadata["id_token_signing_alg_values_supported"] = []string{"RS256"}
 		}
 		sendJSON(t, w, metadata)
@@ -241,7 +231,7 @@ func oidcFixture(t *testing.T, signingEnabled *atomic.Bool) (string, *atomic.Val
 		if code == "good-code" {
 			avatar = tokenAvatar
 		}
-		token, err := signedToken(key, server.URL, nonce, avatar)
+		token, err := signedToken(key, issuer, nonce, avatar)
 		if err != nil {
 			t.Errorf("sign ID token: %v", err)
 			http.Error(w, "signing failed", http.StatusInternalServerError)
@@ -249,7 +239,17 @@ func oidcFixture(t *testing.T, signingEnabled *atomic.Bool) (string, *atomic.Val
 		}
 		sendJSON(t, w, map[string]any{"access_token": code, "token_type": "Bearer", "id_token": token})
 	})
-	return server.URL, &required
+	return issuer, &required, &http.Client{Transport: fixtureTransport{mux}}
+}
+
+// fixtureTransport runs discovery, token exchange and JWKS through HTTP handlers
+// without a listening socket or external issuer.
+type fixtureTransport struct{ http.Handler }
+
+func (f fixtureTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	response := httptest.NewRecorder()
+	f.ServeHTTP(response, r)
+	return response.Result(), nil
 }
 
 func signedToken(key *rsa.PrivateKey, issuer, nonce, avatar string) (string, error) {

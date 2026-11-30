@@ -92,7 +92,7 @@ func TestPiDeliversSteeringBatchesAcrossModelRequests(t *testing.T) {
 	}
 	service := run.NewService(repo.RunStores(), resolve, uuid.NewString, controls, nil, run.DefaultWorkspaceTimeouts())
 	const owner, prompt = "owner", "Inspect the test."
-	if err := repo.Accounts.CreatePasswordUser(lifetime, auth.User{ID: owner, Email: "owner@example.test"}, []byte("test-hash")); err != nil {
+	if _, err := repo.Accounts.OAuthUser(lifetime, auth.Identity{Issuer: "https://fixture.example.test", Subject: owner, Email: "owner@example.test"}, owner); err != nil {
 		t.Fatal(err)
 	}
 	session, err := service.CreateSession(lifetime, owner, "")

@@ -43,7 +43,7 @@ func openComposerRepository(t *testing.T, ctx context.Context) *sqlstore.Databas
 			t.Error(err)
 		}
 	})
-	if err := repository.Accounts.CreatePasswordUser(ctx, auth.User{ID: "owner", Email: "owner@example.test"}, []byte("test-hash")); err != nil {
+	if _, err := repository.Accounts.OAuthUser(ctx, auth.Identity{Issuer: "https://fixture.example.test", Subject: "owner", Email: "owner@example.test"}, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	return repository

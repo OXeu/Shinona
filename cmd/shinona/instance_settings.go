@@ -5,17 +5,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"net/http"
-	"net/mail"
 	"net/url"
 	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/OXeu/shinona/internal/adapter/e2b"
-	"github.com/OXeu/shinona/internal/adapter/email"
 	"github.com/OXeu/shinona/internal/adapter/httpauth"
 	"github.com/OXeu/shinona/internal/adapter/rest"
-	"github.com/OXeu/shinona/internal/auth"
 	"github.com/OXeu/shinona/internal/run"
 	"github.com/OXeu/shinona/internal/sandbox"
 	"github.com/OXeu/shinona/internal/settings"
@@ -26,8 +23,6 @@ type instanceSettings struct {
 	repo       settings.Repository
 	defaults   settings.Values
 	origin     *url.URL
-	publicHTTP *http.Client
-	mailConfig email.ResendConfig
 	e2bHTTP    *http.Client
 	e2bStore   e2b.WorkspaceStore
 	e2bCleanup time.Duration
@@ -80,16 +75,6 @@ func (r *instanceSettings) initialize(ctx context.Context) error {
 
 func (r *instanceSettings) prepare(ctx context.Context, overrides settings.Values, previous *runtimeConfig) (*runtimeConfig, error) {
 	values := settings.Effective(r.defaults, overrides)
-	var mailer auth.VerificationMailer
-	from, mailKey := values[settings.MailFrom], values[settings.MailAPIKey]
-	if from != "" {
-		if address, err := mail.ParseAddress(from); err != nil || !strings.Contains(address.Address, "@") || strings.ContainsAny(from, "\r\n") {
-			return nil, settings.Invalid("INVALID_MAIL_FROM", "enter a valid sender email address")
-		}
-		if mailKey != "" {
-			mailer = email.Resend{APIKey: mailKey, From: from, Client: r.publicHTTP, Config: r.mailConfig}
-		}
-	}
 	e2bDefaults, err := e2bSandboxDefaults(values)
 	if err != nil {
 		return nil, err
@@ -128,7 +113,7 @@ func (r *instanceSettings) prepare(ctx context.Context, overrides settings.Value
 	fingerprint := sha256.Sum256([]byte(strings.Join([]string{
 		r.origin.String(), values[settings.OAuthIssuer], values[settings.OAuthClientID],
 	}, "\x00")))
-	authConfig := httpauth.Config{OAuth: oauth, Mailer: mailer, Secure: r.origin.Scheme == "https",
+	authConfig := httpauth.Config{OAuth: oauth, Secure: r.origin.Scheme == "https",
 		FlowVersion: hex.EncodeToString(fingerprint[:])}
 	return &runtimeConfig{overrides: overrides, values: values, e2b: e2bTarget, ssh: sshTarget, auth: authConfig}, nil
 }

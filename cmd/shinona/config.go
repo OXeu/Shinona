@@ -17,14 +17,12 @@ import (
 	"github.com/joho/godotenv"
 
 	"github.com/OXeu/shinona/internal/adapter/e2b"
-	"github.com/OXeu/shinona/internal/adapter/email"
 	"github.com/OXeu/shinona/internal/adapter/httpauth"
-	"github.com/OXeu/shinona/internal/adapter/httpclient"
 	"github.com/OXeu/shinona/internal/adapter/oidc"
-	"github.com/OXeu/shinona/internal/adapter/password"
 	"github.com/OXeu/shinona/internal/adapter/rest"
 	"github.com/OXeu/shinona/internal/adapter/sqlstore"
 	"github.com/OXeu/shinona/internal/adapter/sshsandbox"
+	"github.com/OXeu/shinona/internal/auth"
 	"github.com/OXeu/shinona/internal/run"
 	"github.com/OXeu/shinona/internal/sandbox"
 	"github.com/OXeu/shinona/internal/settings"
@@ -78,50 +76,13 @@ func openDatabase(ctx context.Context, e environment) (*sqlstore.Database, error
 	return sqlstore.OpenWithConfig(ctx, e.value("SHINONA_DATABASE", "shinona.db"), config)
 }
 
-func passwordHasher(e environment) (password.Argon2id, error) {
-	defaults := password.DefaultParameters()
-	timeCost, err := e.boundedInt("SHINONA_ARGON2_TIME", int(defaults.Time), 1, 10)
-	if err != nil {
-		return password.Argon2id{}, err
-	}
-	memory, err := e.boundedInt("SHINONA_ARGON2_MEMORY_KIB", int(defaults.MemoryKiB), 16*1024, 256*1024)
-	if err != nil {
-		return password.Argon2id{}, err
-	}
-	threads, err := e.boundedInt("SHINONA_ARGON2_THREADS", int(defaults.Threads), 1, 8)
-	if err != nil {
-		return password.Argon2id{}, err
-	}
-	return password.New(password.Parameters{Time: uint32(timeCost), MemoryKiB: uint32(memory), Threads: uint8(threads)})
-}
-
 func authLimits(e environment) (httpauth.Limits, error) {
 	defaults := httpauth.DefaultLimits()
-	passwords, err := e.boundedInt("SHINONA_AUTH_PASSWORD_CONCURRENCY", defaults.PasswordConcurrency, 1, 64)
-	if err != nil {
-		return httpauth.Limits{}, err
-	}
 	entries, err := e.boundedInt("SHINONA_AUTH_RATE_LIMIT_ENTRIES", defaults.RateLimitEntries, 1, 262144)
 	if err != nil {
 		return httpauth.Limits{}, err
 	}
-	return httpauth.Limits{PasswordConcurrency: passwords, RateLimitEntries: entries}, nil
-}
-
-func resendConfig(e environment) (email.ResendConfig, error) {
-	config := email.DefaultResendConfig()
-	config.Endpoint = e.value("SHINONA_RESEND_API_URL", config.Endpoint)
-	endpoint, err := url.Parse(config.Endpoint)
-	if err != nil || endpoint.Scheme != "https" || endpoint.User != nil || endpoint.ForceQuery || endpoint.RawQuery != "" ||
-		strings.Contains(config.Endpoint, "#") || httpclient.CheckHost(endpoint.Hostname()) != nil {
-		return email.ResendConfig{}, errors.New("SHINONA_RESEND_API_URL must be a public HTTPS URL without credentials, a query, or a fragment")
-	}
-	seconds, err := e.boundedInt("SHINONA_RESEND_TIMEOUT_SECONDS", int(config.Timeout/time.Second), 1, 60)
-	if err != nil {
-		return email.ResendConfig{}, err
-	}
-	config.Timeout = time.Duration(seconds) * time.Second
-	return config, nil
+	return httpauth.Limits{RateLimitEntries: entries}, nil
 }
 
 func apiConfig(e environment) (rest.Config, error) {
@@ -294,11 +255,8 @@ func oauthProvider(ctx context.Context, values settings.Values, origin *url.URL)
 	if issuer == "" || id == "" || secret == "" {
 		return nil, settings.Invalid("MISSING_OAUTH_CONFIG", "OAuth requires an issuer, client ID, and client secret")
 	}
-	endpoint, err := url.Parse(issuer)
-	if err != nil || endpoint.Hostname() == "" || endpoint.User != nil || endpoint.RawQuery != "" ||
-		endpoint.ForceQuery || endpoint.Fragment != "" ||
-		endpoint.Scheme != "https" {
-		return nil, settings.Invalid("INVALID_OAUTH_ISSUER", "OAuth issuer must use HTTPS")
+	if err := auth.ValidateOIDCIssuer(issuer); err != nil {
+		return nil, settings.Invalid("INVALID_OAUTH_ISSUER", err.Error())
 	}
 	discovery, stop := context.WithTimeout(ctx, 8*time.Second)
 	defer stop()

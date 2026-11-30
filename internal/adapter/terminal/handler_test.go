@@ -31,7 +31,7 @@ func TestTerminalSocketReplaysBeforeRunningAndJoinsInputOnShutdown(t *testing.T)
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	user := auth.User{ID: owner, Email: "owner@example.test"}
-	if err := db.Accounts.CreatePasswordUser(ctx, user, []byte("fixture")); err != nil {
+	if _, err := db.Accounts.OAuthUser(ctx, auth.Identity{Issuer: "https://fixture.example.test", Subject: user.ID, Email: user.Email}, user.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Conversations.CreateSession(ctx, run.Session{ID: session, OwnerID: owner}); err != nil {

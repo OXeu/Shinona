@@ -163,12 +163,19 @@ func (p *mysqlProvider) clearTables(t testing.TB, database sharedDatabase) error
 		return err
 	}
 	seed := false
+	bootstrap := false
 	for _, table := range tables {
 		if table == migrationTable {
 			continue
 		}
 		seed = seed || table == seedTable
+		bootstrap = bootstrap || table == "oidc_bootstrap"
 		if _, err := connection.ExecContext(ctx, "DELETE FROM `"+table+"`"); err != nil {
+			return err
+		}
+	}
+	if bootstrap {
+		if _, err := connection.ExecContext(ctx, "INSERT INTO oidc_bootstrap (id, claimed) VALUES (1, FALSE)"); err != nil {
 			return err
 		}
 	}

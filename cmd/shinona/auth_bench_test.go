@@ -82,7 +82,7 @@ func benchmarkAuthSession(b *testing.B) {
 		defer transport.CloseIdleConnections()
 		client := &http.Client{Transport: transport}
 		for i := range headers {
-			token, err := a.accounts.StartSession(b.Context(), auth.User{ID: a.owner})
+			token, err := a.accounts.StartOAuthSession(b.Context(), auth.User{ID: a.owner}, a.identity)
 			if err != nil {
 				b.Fatal(err)
 			}

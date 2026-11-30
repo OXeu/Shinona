@@ -20,3 +20,7 @@ func initializeMySQLSchema(db *gorm.DB) error {
 	}
 	return installMySQLRevisionTriggers(db)
 }
+
+func migrateMySQLOIDCOnly(db *gorm.DB) error {
+	return migrateOIDCOnly(db, schema.MySQL{})
+}

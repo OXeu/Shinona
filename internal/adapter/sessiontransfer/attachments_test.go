@@ -25,7 +25,7 @@ func TestAttachmentServesOnlyTheOwnersVisibleTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = repo.Close() })
-	if err := repo.Accounts.CreatePasswordUser(ctx, auth.User{ID: "owner", Email: "owner@example.test"}, []byte("test-hash")); err != nil {
+	if _, err := repo.Accounts.OAuthUser(ctx, auth.Identity{Issuer: "https://fixture.example.test", Subject: "owner", Email: "owner@example.test"}, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()

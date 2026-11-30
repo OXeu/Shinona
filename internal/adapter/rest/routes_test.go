@@ -51,7 +51,7 @@ func restFixtureWithConfig(t *testing.T, config Config) (*sqlstore.Database, *gi
 	}
 	t.Cleanup(func() { _ = repo.Close() })
 	for _, id := range []string{"alice", "bob"} {
-		if err := repo.Accounts.CreatePasswordUser(t.Context(), auth.User{ID: id, Email: id + "@example.test"}, []byte("test-hash")); err != nil {
+		if _, err := repo.Accounts.OAuthUser(t.Context(), auth.Identity{Issuer: "https://fixture.example.test", Subject: id, Email: id + "@example.test"}, id); err != nil {
 			t.Fatal(err)
 		}
 	}

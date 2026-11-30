@@ -42,7 +42,7 @@ func settingsTestApp(t *testing.T, legacy settings.Values) (*runtime, *sqlstore.
 		}
 	}
 	for _, id := range []string{"alice", "bob"} {
-		if err := repo.Accounts.CreatePasswordUser(t.Context(), auth.User{ID: id, Email: id + "@example.test"}, []byte("test-hash")); err != nil {
+		if _, err := repo.Accounts.OAuthUser(t.Context(), auth.Identity{Issuer: "https://fixture.example.test", Subject: id, Email: id + "@example.test"}, id); err != nil {
 			t.Fatal(err)
 		}
 	}

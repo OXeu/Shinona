@@ -32,7 +32,7 @@ func TestOAuthToolAccessAndRefresh(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 	for _, id := range []string{"owner", "other"} {
-		if err := store.Accounts.CreatePasswordUser(ctx, auth.User{ID: id, Email: id + "@example.test"}, []byte("test-hash")); err != nil {
+		if _, err := store.Accounts.OAuthUser(ctx, auth.Identity{Issuer: "https://fixture.example.test", Subject: id, Email: id + "@example.test"}, id); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -234,7 +234,7 @@ func TestOAuthRefreshDuringCallerOrGrantChanges(t *testing.T) {
 			}
 			t.Cleanup(func() { _ = store.Close() })
 			const owner = "owner"
-			if err := store.Accounts.CreatePasswordUser(ctx, auth.User{ID: owner, Email: "owner@example.test"}, []byte("test-hash")); err != nil {
+			if _, err := store.Accounts.OAuthUser(ctx, auth.Identity{Issuer: "https://fixture.example.test", Subject: owner, Email: "owner@example.test"}, owner); err != nil {
 				t.Fatal(err)
 			}
 			started, reply := make(chan struct{}), make(chan struct{})
@@ -359,7 +359,7 @@ func TestMCPRefreshPersistsRotatedTokenAfterRequestEnds(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 	const owner = "owner"
-	if err := store.Accounts.CreatePasswordUser(ctx, auth.User{ID: owner, Email: "owner@example.test"}, []byte("test-hash")); err != nil {
+	if _, err := store.Accounts.OAuthUser(ctx, auth.Identity{Issuer: "https://fixture.example.test", Subject: owner, Email: "owner@example.test"}, owner); err != nil {
 		t.Fatal(err)
 	}
 	issuer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -459,7 +459,7 @@ func TestDisconnectCancelsPendingOAuthRequests(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 	const owner = "owner"
-	if err := store.Accounts.CreatePasswordUser(t.Context(), auth.User{ID: owner, Email: "owner@example.test"}, []byte("test-hash")); err != nil {
+	if _, err := store.Accounts.OAuthUser(t.Context(), auth.Identity{Issuer: "https://fixture.example.test", Subject: owner, Email: "owner@example.test"}, owner); err != nil {
 		t.Fatal(err)
 	}
 	discovering := make(chan struct{})

@@ -30,7 +30,6 @@ import (
 	"github.com/OXeu/shinona/internal/adapter/demo"
 	"github.com/OXeu/shinona/internal/adapter/httpauth"
 	"github.com/OXeu/shinona/internal/adapter/httpserver"
-	"github.com/OXeu/shinona/internal/adapter/password"
 	"github.com/OXeu/shinona/internal/adapter/rest"
 	"github.com/OXeu/shinona/internal/adapter/sessiontransfer"
 	"github.com/OXeu/shinona/internal/adapter/sessiontransfer/sessionpb"
@@ -83,6 +82,7 @@ type benchmarkAPI struct {
 	owner        string
 	newHandler   func() http.Handler
 	accounts     *auth.Service
+	identity     auth.Identity
 }
 
 func benchmarkRepository(b testing.TB) *sqlstore.Database {
@@ -124,9 +124,9 @@ func newBenchmarkAPI(b testing.TB, repo *sqlstore.Database, target run.Target, n
 			b.Error(err)
 		}
 	})
-	accounts := auth.New(repo.Accounts, password.Argon2id{}, newID)
-	const email, secret = "benchmark@example.invalid", "local benchmark password"
-	owner, err := accounts.CreatePasswordUser(ctx, email, secret)
+	accounts := auth.New(repo.Accounts, newID)
+	identity := auth.Identity{Issuer: "https://benchmark.example.invalid", Subject: "owner", Email: "benchmark@example.invalid"}
+	owner, err := accounts.OAuthUser(ctx, identity)
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -146,9 +146,17 @@ func newBenchmarkAPI(b testing.TB, repo *sqlstore.Database, target run.Target, n
 	}
 	fixture := &benchmarkAPI{
 		Server: server, repo: repo, service: service, fixtures: service, controls: controls, resolve: resolve,
-		logger: logger, owner: owner.ID, newHandler: newHandler, accounts: accounts,
+		logger: logger, owner: owner.ID, newHandler: newHandler, accounts: accounts, identity: identity,
 	}
-	fixture.post(b, "/auth/password", fixture.requestBody(b, map[string]string{"email": email, "password": secret}), http.StatusOK)
+	token, err := accounts.StartOAuthSession(ctx, owner, identity)
+	if err != nil {
+		b.Fatal(err)
+	}
+	baseURL, err := url.Parse(server.URL)
+	if err != nil {
+		b.Fatal(err)
+	}
+	server.Client().Jar.SetCookies(baseURL, []*http.Cookie{{Name: "shinona_session", Value: token, Path: "/"}})
 	return fixture
 }
 

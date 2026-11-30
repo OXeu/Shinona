@@ -2,62 +2,60 @@ package auth
 
 import (
 	"context"
-	"crypto/subtle"
 	"errors"
-	"time"
-
-	"github.com/OXeu/shinona/internal/timing"
+	"net/mail"
+	"net/url"
+	"strings"
 )
 
 var (
-	ErrOAuthDisabled = errors.New("OAuth sign-in is not configured")
-	ErrOAuthLinked   = errors.New("the account already has an OAuth identity")
-	ErrOAuthInUse    = errors.New("the OAuth identity belongs to another account")
-	ErrOAuthPassword = errors.New("set a password before disconnecting OAuth")
+	ErrOIDCIdentity = errors.New("OIDC identity cannot sign in")
+	ErrOIDCIssuer   = errors.New("OIDC issuer must be an HTTPS URL without credentials, a query, or a fragment")
+	ErrOIDCSubject  = errors.New("OIDC subject must not be empty")
+	ErrOIDCInUse    = errors.New("OIDC issuer and subject are already bound to an account")
+	ErrOIDCBound    = errors.New("account already has an OIDC identity")
+	ErrEmail        = errors.New("enter a valid email address")
 )
 
-func (s *Service) HasOAuthIdentity(ctx context.Context) (bool, error) {
-	defer timing.Start(ctx, "account_oauth_status")()
-	return s.repo.HasOAuthIdentity(ctx, CurrentUser(ctx).ID)
+func ValidateOIDCIssuer(issuer string) error {
+	endpoint, err := url.Parse(issuer)
+	if err != nil || endpoint.Scheme != "https" || endpoint.Hostname() == "" || endpoint.User != nil ||
+		endpoint.ForceQuery || endpoint.RawQuery != "" || strings.Contains(issuer, "#") {
+		return ErrOIDCIssuer
+	}
+	return nil
 }
 
-func (s *Service) BeginOAuthLink(ctx context.Context, version, token, password string) (string, Flow, error) {
-	defer timing.Start(ctx, "account_oauth_begin")()
-	state, err := s.verifyCredentials(ctx, token, password, time.Now().UTC())
-	if err != nil {
-		return "", Flow{}, err
+func (s *Service) CreateOIDCUser(ctx context.Context, identity Identity) (User, error) {
+	if err := validateOIDCBinding(identity); err != nil {
+		return User{}, err
 	}
-	linked, err := s.repo.HasOAuthIdentity(ctx, state.User.ID)
-	if err != nil {
-		return "", Flow{}, err
+	email := strings.ToLower(strings.TrimSpace(identity.Email))
+	address, err := mail.ParseAddress(email)
+	if err != nil || address.Address != email || len(email) > 254 {
+		return User{}, ErrEmail
 	}
-	if linked {
-		return "", Flow{}, ErrOAuthLinked
+	identity.Email = email
+	user := User{ID: s.newID(), Email: email}
+	if err := s.repo.CreateOIDCUser(ctx, identity, user.ID); err != nil {
+		return User{}, err
 	}
-	return s.beginFlow(ctx, version, state.User.ID, digest(token))
+	return user, nil
 }
 
-func (f Flow) MatchesSession(token string) bool {
-	return token != "" && f.OwnerID != "" && subtle.ConstantTimeCompare([]byte(f.SessionKey), []byte(digest(token))) == 1
-}
-
-func (s *Service) FinishOAuthLink(ctx context.Context, flow Flow, token string, identity Identity) error {
-	defer timing.Start(ctx, "account_oauth_link")()
-	if !flow.MatchesSession(token) || identity.Issuer == "" || identity.Subject == "" {
-		return ErrCredentials
-	}
-	return s.repo.LinkOAuthIdentity(ctx, flow.OwnerID, flow.SessionKey, identity, time.Now().UTC())
-}
-
-func (s *Service) UnlinkOAuth(ctx context.Context, token, password string) error {
-	defer timing.Start(ctx, "account_oauth_unlink")()
-	if !CurrentUser(ctx).HasPassword || CurrentUser(ctx).LoginEmail == "" {
-		return ErrOAuthPassword
-	}
-	now := time.Now().UTC()
-	state, err := s.verifyCredentials(ctx, token, password, now)
-	if err != nil {
+func (s *Service) BindOIDCUser(ctx context.Context, id string, identity Identity) error {
+	if err := validateOIDCBinding(identity); err != nil {
 		return err
 	}
-	return s.repo.UnlinkOAuthIdentity(ctx, state, digest(token), now)
+	return s.repo.BindOIDCUser(ctx, id, identity)
+}
+
+func validateOIDCBinding(identity Identity) error {
+	if err := ValidateOIDCIssuer(identity.Issuer); err != nil {
+		return err
+	}
+	if strings.TrimSpace(identity.Subject) == "" {
+		return ErrOIDCSubject
+	}
+	return nil
 }

@@ -9,7 +9,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/OXeu/shinona/internal/adapter/password"
 	"github.com/OXeu/shinona/internal/auth"
 	"github.com/OXeu/shinona/internal/run"
 	"github.com/OXeu/shinona/internal/sandbox"
@@ -85,8 +84,8 @@ func TestWorkerRunsIndependentSessionsWithoutWaiting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	account, err := auth.New(a.repo.Accounts, password.Argon2id{}, uuid.NewString).
-		CreatePasswordUser(ctx, "parallel@example.invalid", "local benchmark password")
+	account, err := auth.New(a.repo.Accounts, uuid.NewString).
+		OAuthUser(ctx, auth.Identity{Issuer: "https://benchmark.example.invalid", Subject: "parallel@example.invalid", Email: "parallel@example.invalid"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,8 +156,8 @@ func benchmarkWorkerPair(b *testing.B, sameSession bool) {
 	a := newCoreBenchmarkAPI(b, agent)
 	secondOwner := a.owner
 	if !sameSession {
-		accounts := auth.New(a.repo.Accounts, password.Argon2id{}, uuid.NewString)
-		account, err := accounts.CreatePasswordUser(b.Context(), "second-benchmark@example.invalid", "local benchmark password")
+		accounts := auth.New(a.repo.Accounts, uuid.NewString)
+		account, err := accounts.OAuthUser(b.Context(), auth.Identity{Issuer: "https://benchmark.example.invalid", Subject: "second-benchmark@example.invalid", Email: "second-benchmark@example.invalid"})
 		if err != nil {
 			b.Fatal(err)
 		}

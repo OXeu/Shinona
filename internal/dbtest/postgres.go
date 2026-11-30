@@ -141,15 +141,22 @@ func (p *postgresProvider) clearTables(t testing.TB, database sharedPostgres) er
 	}
 	kept := make([]string, 0, len(tables))
 	seed := false
+	bootstrap := false
 	for _, table := range tables {
 		if table == migrationTable {
 			continue
 		}
 		seed = seed || table == seedTable
+		bootstrap = bootstrap || table == "oidc_bootstrap"
 		kept = append(kept, table)
 	}
 	if len(kept) != 0 {
 		if _, err := pool.ExecContext(ctx, "TRUNCATE "+strings.Join(kept, ", ")+" CASCADE"); err != nil {
+			return err
+		}
+	}
+	if bootstrap {
+		if _, err := pool.ExecContext(ctx, "INSERT INTO oidc_bootstrap (id, claimed) VALUES (1, FALSE)"); err != nil {
 			return err
 		}
 	}

@@ -84,45 +84,17 @@ func TestWorkspaceTimeoutsReadStartupOverrides(t *testing.T) {
 }
 
 func TestAuthLimitsReadStartupOverrides(t *testing.T) {
-	const passwordKey = "SHINONA_AUTH_PASSWORD_CONCURRENCY"
 	const rateKey = "SHINONA_AUTH_RATE_LIMIT_ENTRIES"
-	unsetTestEnv(t, passwordKey)
 	unsetTestEnv(t, rateKey)
-	config := environment{passwordKey: "6", rateKey: "4096"}
-	t.Setenv(passwordKey, "8")
+	config := environment{rateKey: "2048"}
+	t.Setenv(rateKey, "4096")
 	limits, err := authLimits(config)
-	if err != nil || limits.PasswordConcurrency != 8 || limits.RateLimitEntries != 4096 {
+	if err != nil || limits.RateLimitEntries != 4096 {
 		t.Fatalf("configured authentication limits = %+v, %v", limits, err)
 	}
 	t.Setenv(rateKey, "0")
 	if _, err := authLimits(config); err == nil {
 		t.Fatal("accepted a zero-size rate limiter")
-	}
-}
-
-func TestResendConfig(t *testing.T) {
-	const endpointKey = "SHINONA_RESEND_API_URL"
-	const timeoutKey = "SHINONA_RESEND_TIMEOUT_SECONDS"
-	unsetTestEnv(t, endpointKey)
-	unsetTestEnv(t, timeoutKey)
-	if got, err := resendConfig(nil); err != nil || got.Endpoint != "https://api.resend.com/emails" || got.Timeout != 8*time.Second {
-		t.Fatalf("default Resend config = %+v, %v", got, err)
-	}
-	config := environment{endpointKey: "https://mailer.example/send", timeoutKey: "21"}
-	if got, err := resendConfig(config); err != nil || got.Endpoint != config[endpointKey] || got.Timeout != 21*time.Second {
-		t.Fatalf("configured Resend config = %+v, %v", got, err)
-	}
-	for _, endpoint := range []string{"http://mailer.example/send", "https://localhost/send", "https://169.254.169.254/send",
-		"https://user:secret@mailer.example/send", "https://mailer.example/send?", "https://mailer.example/send#fragment"} {
-		config[endpointKey] = endpoint
-		if _, err := resendConfig(config); err == nil || !strings.Contains(err.Error(), endpointKey) {
-			t.Errorf("invalid Resend endpoint %q returned %v", endpoint, err)
-		}
-	}
-	delete(config, endpointKey)
-	t.Setenv(timeoutKey, "61")
-	if _, err := resendConfig(config); err == nil || !strings.Contains(err.Error(), timeoutKey) {
-		t.Fatalf("invalid Resend timeout returned %v", err)
 	}
 }
 

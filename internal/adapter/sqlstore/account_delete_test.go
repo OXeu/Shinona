@@ -41,16 +41,14 @@ func TestDeleteAccountClearsOwnedRowsAndRejectsLateWrites(t *testing.T) {
 		&projectSandboxRow{OwnerID: owner, ProjectID: "project", ProjectSandboxConfig: run.ProjectSandboxConfig{Provider: "e2b"}},
 		&sshServerRow{OwnerID: owner, ID: "fixture", Name: "Server", PrivateKey: "private"},
 		&avatarRow{OwnerID: owner},
-		&emailChallengeRow{OwnerID: owner},
 		&identityRow{OwnerID: owner, Issuer: "example", Subject: "subject"},
 		&loginRow{OwnerID: owner, Key: "session-key", ExpiresAt: now.Add(time.Hour)},
-		&flowRow{OwnerID: owner, Key: "flow", ExpiresAt: now.Add(time.Hour)},
 	} {
 		if err := db.Create(item).Error; err != nil {
 			t.Fatalf("seed %T: %v", item, err)
 		}
 	}
-	instance := settings.Values{settings.MailFrom: "sender", settings.MailAPIKey: "mail-token"}
+	instance := settings.Values{settings.OAuthIssuer: "sender", settings.OAuthSecret: "mail-token"}
 	if saved, err := repo.Settings.SaveSettingOverrides(ctx, 0, instance); err != nil || !saved {
 		t.Fatalf("seed instance overrides: %t, %v", saved, err)
 	}
@@ -75,8 +73,8 @@ func TestDeleteAccountClearsOwnedRowsAndRejectsLateWrites(t *testing.T) {
 		for _, model := range []interface{ TableName() string }{
 			&row{}, &workspaceRootRow{}, &sessionRow{}, &projectRow{},
 			&settingsRow{}, &composerDefaultsRow{}, &mcpServerRow{}, &mcpServerSecretRow{}, &mcpGrantRow{},
-			&e2bWorkspaceRow{}, &projectSandboxRow{}, &sshServerRow{}, &avatarRow{}, &emailChallengeRow{},
-			&identityRow{}, &loginRow{}, &flowRow{},
+			&e2bWorkspaceRow{}, &projectSandboxRow{}, &sshServerRow{}, &avatarRow{},
+			&identityRow{}, &loginRow{},
 		} {
 			var count int64
 			err := db.Model(model).Where("owner_id = ?", owner).Count(&count).Error

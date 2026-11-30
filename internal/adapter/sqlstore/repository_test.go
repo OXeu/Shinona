@@ -21,7 +21,7 @@ func seedAccounts(t testing.TB, repo *Database, owners ...string) {
 	t.Helper()
 	for _, owner := range owners {
 		user := auth.User{ID: owner, Email: owner + "@example.test"}
-		if err := repo.Accounts.CreatePasswordUser(t.Context(), user, []byte("test-hash")); err != nil {
+		if _, err := repo.Accounts.OAuthUser(t.Context(), auth.Identity{Issuer: "https://fixture.example.test", Subject: user.ID, Email: user.Email}, user.ID); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -231,10 +231,11 @@ func TestSessionCacheObservesOtherRepositoryWrites(t *testing.T) {
 	repo, other := open(), open()
 	user := auth.User{ID: "cached-user", Email: "cached@example.test"}
 	now := time.Now().UTC()
-	if err := repo.Accounts.CreatePasswordUser(ctx, user, []byte("test-digest")); err != nil {
+	identity := auth.Identity{Issuer: "https://fixture.example.test", Subject: user.ID, Email: user.Email}
+	if _, err := repo.Accounts.OAuthUser(ctx, identity, user.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.Accounts.SaveSession(ctx, "session-key", user.ID, now.Add(time.Hour)); err != nil {
+	if err := repo.Accounts.SaveOAuthSession(ctx, "session-key", user.ID, identity, now.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	assertAdmin := func(at time.Time, want bool) {
@@ -244,17 +245,17 @@ func TestSessionCacheObservesOtherRepositoryWrites(t *testing.T) {
 			t.Fatalf("unexpected account privileges: %+v, %v", account, err)
 		}
 	}
-	assertAdmin(now, false)
+	assertAdmin(now, true)
 	if _, _, ok := repo.Accounts.sessions.get("session-key", now); !ok {
 		t.Fatal("expected the successful session lookup to populate the cache")
 	}
 	if account, err := repo.Accounts.SessionUser(ctx, "session-key", now.Add(time.Hour)); err != nil || account != nil {
 		t.Fatalf("expired credential resolved to %+v, %v", account, err)
 	}
-	if err := other.Accounts.SetAdmin(ctx, user.ID, true); err != nil {
+	if err := other.Accounts.SetAdmin(ctx, user.ID, false); err != nil {
 		t.Fatal(err)
 	}
-	assertAdmin(now.Add(sessionCacheTTL), true)
+	assertAdmin(now.Add(sessionCacheTTL), false)
 	if err := other.Accounts.DeleteSession(ctx, "session-key"); err != nil {
 		t.Fatal(err)
 	}
@@ -272,11 +273,12 @@ func TestSessionCacheInvalidatesOnlyTheAffectedAccountOrSession(t *testing.T) {
 	now := time.Now()
 	for _, owner := range []string{"alice", "bob"} {
 		user := auth.User{ID: owner, Email: owner + "@example.test"}
-		if err := repo.Accounts.CreatePasswordUser(t.Context(), user, []byte("test-digest")); err != nil {
+		identity := auth.Identity{Issuer: "https://fixture.example.test", Subject: user.ID, Email: user.Email}
+		if _, err := repo.Accounts.OAuthUser(t.Context(), identity, user.ID); err != nil {
 			t.Fatal(err)
 		}
 		for _, key := range []string{owner + "-first", owner + "-second"} {
-			if err := repo.Accounts.SaveSession(t.Context(), key, owner, now.Add(time.Hour)); err != nil {
+			if err := repo.Accounts.SaveOAuthSession(t.Context(), key, owner, identity, now.Add(time.Hour)); err != nil {
 				t.Fatal(err)
 			}
 			if signedIn, err := repo.Accounts.SessionUser(t.Context(), key, now); err != nil || signedIn == nil {
@@ -293,10 +295,10 @@ func TestSessionCacheInvalidatesOnlyTheAffectedAccountOrSession(t *testing.T) {
 	if _, _, hit := repo.Accounts.sessions.get("alice-second", now); !hit {
 		t.Fatal("revoking one token invalidated the account's other token")
 	}
-	if err := repo.Accounts.SetAdmin(t.Context(), "alice", true); err != nil {
+	if err := repo.Accounts.SetAdmin(t.Context(), "alice", false); err != nil {
 		t.Fatal(err)
 	}
-	if signedIn, err := repo.Accounts.SessionUser(t.Context(), "alice-second", now); err != nil || signedIn == nil || !signedIn.Admin {
+	if signedIn, err := repo.Accounts.SessionUser(t.Context(), "alice-second", now); err != nil || signedIn == nil || signedIn.Admin {
 		t.Fatalf("account permissions were not invalidated: %+v, %v", signedIn, err)
 	}
 	if _, _, hit := repo.Accounts.sessions.get("bob-first", now); !hit {

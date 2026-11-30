@@ -6,9 +6,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
-	"net/mail"
-	"strings"
 	"time"
 
 	"github.com/OXeu/shinona/internal/timing"
@@ -16,23 +13,13 @@ import (
 
 const SessionLifetime = 7 * 24 * time.Hour
 const FlowLifetime = 10 * time.Minute
-const MinPasswordBytes = 12
-const MaxPasswordBytes = 128
-
-var (
-	ErrCredentials = errors.New("email or password is incorrect")
-	ErrPassword    = errors.New("use a password between 12 and 128 bytes")
-	ErrEmail       = errors.New("enter a valid email address")
-)
 
 type User struct {
 	ID            string
 	Email         string
-	LoginEmail    string
 	Name          string
 	AvatarURL     string
 	AvatarVersion string
-	HasPassword   bool
 	Admin         bool
 	Disabled      bool
 }
@@ -46,21 +33,18 @@ type Identity struct {
 }
 
 type Flow struct {
-	Key        string
-	Nonce      string
-	Verifier   string
-	ExpiresAt  time.Time
-	Version    string
-	OwnerID    string
-	SessionKey string
+	Key       string
+	Nonce     string
+	Verifier  string
+	ExpiresAt time.Time
+	Version   string
 }
 
 type Repository interface {
 	AccountRepository
-	CreatePasswordUser(context.Context, User, []byte) error
-	PasswordUser(context.Context, string) (User, []byte, error)
 	OAuthUser(context.Context, Identity, string) (User, error)
-	SaveSession(context.Context, string, string, time.Time) error
+	CreateOIDCUser(context.Context, Identity, string) error
+	BindOIDCUser(context.Context, string, Identity) error
 	SaveOAuthSession(context.Context, string, string, Identity, time.Time) error
 	SessionUser(context.Context, string, time.Time) (*User, error)
 	DeleteSession(context.Context, string) error
@@ -68,77 +52,26 @@ type Repository interface {
 	ConsumeFlow(context.Context, string, time.Time) (*Flow, error)
 }
 
-type PasswordHasher interface {
-	Hash(string) []byte
-	Match(string, []byte) bool
-}
-
 type Service struct {
 	repo  Repository
-	hash  PasswordHasher
-	decoy []byte
 	newID func() string
 }
 
-func New(repo Repository, hash PasswordHasher, newID func() string) *Service {
-	return &Service{repo: repo, hash: hash, decoy: hash.Hash(rand.Text()), newID: newID}
-}
-
-func (s *Service) CreatePasswordUser(ctx context.Context, email, password string) (User, error) {
-	email, err := normalizeEmail(email)
-	if err != nil {
-		return User{}, err
-	}
-	if len(password) < MinPasswordBytes || len(password) > MaxPasswordBytes {
-		return User{}, ErrPassword
-	}
-	user := User{ID: s.newID(), Email: email, LoginEmail: email, HasPassword: true}
-	return user, s.repo.CreatePasswordUser(ctx, user, s.hash.Hash(password))
-}
-
-func (s *Service) PasswordUser(ctx context.Context, email, password string) (User, error) {
-	email, err := normalizeEmail(email)
-	if err != nil || len(password) > MaxPasswordBytes {
-		return User{}, ErrCredentials
-	}
-	lookup := timing.Start(ctx, "auth_password_lookup")
-	user, hash, err := s.repo.PasswordUser(ctx, email)
-	lookup()
-	if err != nil {
-		return User{}, err
-	}
-	if user.ID == "" || len(hash) == 0 {
-		hash = s.decoy
-	}
-	verify := timing.Start(ctx, "auth_password_verify")
-	matches := s.hash.Match(password, hash)
-	verify()
-	if !matches || user.ID == "" || !user.HasPassword || user.Disabled {
-		return User{}, ErrCredentials
-	}
-	return user, nil
+func New(repo Repository, newID func() string) *Service {
+	return &Service{repo: repo, newID: newID}
 }
 
 func (s *Service) OAuthUser(ctx context.Context, identity Identity) (User, error) {
 	if identity.Issuer == "" || identity.Subject == "" {
-		return User{}, ErrCredentials
+		return User{}, ErrOIDCIdentity
 	}
 	identity.Name, _ = normalizeName(identity.Name)
 	defer timing.Start(ctx, "auth_oauth_account")()
 	user, err := s.repo.OAuthUser(ctx, identity, s.newID())
 	if err == nil && user.Disabled {
-		return User{}, ErrCredentials
+		return User{}, ErrOIDCIdentity
 	}
 	return user, err
-}
-
-func (s *Service) StartSession(ctx context.Context, user User) (string, error) {
-	defer timing.Start(ctx, "auth_session_create")()
-	token := rand.Text() + rand.Text()
-	if err := s.repo.SaveSession(ctx, digest(token), user.ID, time.Now().UTC().Add(SessionLifetime)); err != nil {
-		return "", err
-	}
-	return token, nil
 }
 
 func (s *Service) StartOAuthSession(ctx context.Context, user User, identity Identity) (string, error) {
@@ -167,15 +100,11 @@ func (s *Service) EndSession(ctx context.Context, token string) error {
 
 func (s *Service) BeginFlow(ctx context.Context, version string) (string, Flow, error) {
 	defer timing.Start(ctx, "auth_oauth_begin")()
-	return s.beginFlow(ctx, version, "", "")
-}
-
-func (s *Service) beginFlow(ctx context.Context, version, owner, sessionKey string) (string, Flow, error) {
 	state := rand.Text() + rand.Text()
 	now := time.Now().UTC()
 	flow := Flow{
 		Key: digest(state), Nonce: rand.Text(), Verifier: rand.Text() + rand.Text(),
-		ExpiresAt: now.Add(FlowLifetime), Version: version, OwnerID: owner, SessionKey: sessionKey,
+		ExpiresAt: now.Add(FlowLifetime), Version: version,
 	}
 	return state, flow, s.repo.SaveFlow(ctx, flow, now)
 }
@@ -183,15 +112,6 @@ func (s *Service) beginFlow(ctx context.Context, version, owner, sessionKey stri
 func (s *Service) ConsumeFlow(ctx context.Context, state string) (*Flow, error) {
 	defer timing.Start(ctx, "auth_oauth_consume")()
 	return s.repo.ConsumeFlow(ctx, digest(state), time.Now().UTC())
-}
-
-func normalizeEmail(value string) (string, error) {
-	value = strings.ToLower(strings.TrimSpace(value))
-	address, err := mail.ParseAddress(value)
-	if err != nil || address.Address != value || len(value) > 254 {
-		return "", ErrEmail
-	}
-	return value, nil
 }
 
 func digest(value string) string {

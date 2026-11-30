@@ -13,7 +13,10 @@ import (
 	"github.com/OXeu/shinona/internal/adapter/sqlstore/schema"
 )
 
-var migrations = [...]func(*gorm.DB) error{initializeSchema}
+var migrations = [...]func(*gorm.DB) error{
+	initializeSchema,
+	func(db *gorm.DB) error { return migrateOIDCOnly(db, schema.SQLite{}) },
+}
 
 func initializeSchema(db *gorm.DB) error {
 	for _, statement := range schema.Render(schema.Tables, schema.SQLite{}) {

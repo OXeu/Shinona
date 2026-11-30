@@ -295,7 +295,7 @@ func openStoreAt(t *testing.T, dsn string) *sqlstore.Database {
 func seedWorkspaceOwner(t *testing.T, store *sqlstore.Database, owner, project string) {
 	t.Helper()
 	ctx := t.Context()
-	if err := store.Accounts.CreatePasswordUser(ctx, auth.User{ID: owner, Email: owner + "@example.test"}, []byte("test-hash")); err != nil {
+	if _, err := store.Accounts.OAuthUser(ctx, auth.Identity{Issuer: "https://fixture.example.test", Subject: owner, Email: owner + "@example.test"}, owner); err != nil {
 		t.Fatal(err)
 	}
 	if project != "" {

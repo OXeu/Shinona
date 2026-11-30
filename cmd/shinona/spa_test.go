@@ -15,16 +15,11 @@ import (
 	"github.com/OXeu/shinona/internal/run"
 )
 
-type stubPasswordHasher struct{}
-
-func (stubPasswordHasher) Hash(string) []byte        { return nil }
-func (stubPasswordHasher) Match(string, []byte) bool { return false }
-
 func TestRouterWithEmbeddedSPAPreservesAPIRoutesAndHostChecks(t *testing.T) {
 	logger := slog.New(slog.DiscardHandler)
 	service := run.NewService(run.ServiceStores{}, nil, func() string { return "id" }, &run.Controls{}, nil, run.DefaultWorkspaceTimeouts())
 	authHandler := httpauth.NewWithConfig(
-		auth.New(nil, stubPasswordHasher{}, func() string { return "id" }),
+		auth.New(nil, func() string { return "id" }),
 		func() httpauth.Config { return httpauth.Config{} },
 		httpauth.DefaultLimits(),
 		logger,
