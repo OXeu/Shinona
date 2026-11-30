@@ -1,4 +1,4 @@
-import { apiJSON } from '../../shared/http'
+import { apiPeekJSON } from '../../shared/sandboxPeek'
 import { projectTargetId } from './projectScope'
 import type { ProjectTarget } from './projectScope'
 import type { Project } from './sessionApi'
@@ -33,18 +33,18 @@ function selectionQuery(selection: SandboxSelection) {
 
 export const projectSandboxApi = {
   load: (project: ProjectTarget, signal: AbortSignal) =>
-    apiJSON<ProjectSandbox>(sandboxPath(project), 'GET', signal),
+    apiPeekJSON<ProjectSandbox>(sandboxPath(project), 'GET', signal),
   save: (project: ProjectTarget, input: ProjectSandboxConfig, selection: ProjectSandbox, signal: AbortSignal, skipCleanupFor?: string) => {
     const expected = {
       config: selection.config,
       sandboxId: selection.sandboxId || (selection.state === 'NONE' ? '' : undefined),
     }
-    return apiJSON<void>(sandboxPath(project) + '/config', 'PUT', signal, { input, skipCleanupFor, expected })
+    return apiPeekJSON<void>(sandboxPath(project) + '/config', 'PUT', signal, { input, skipCleanupFor, expected })
   },
   create: (project: ProjectTarget, signal: AbortSignal) =>
-    apiJSON<void>(sandboxPath(project), 'POST', signal),
+    apiPeekJSON<void>(sandboxPath(project), 'POST', signal),
   destroy: (project: ProjectTarget, selection: SandboxSelection, signal: AbortSignal) =>
-    apiJSON<void>(sandboxPath(project) + selectionQuery(selection), 'DELETE', signal),
+    apiPeekJSON<void>(sandboxPath(project) + selectionQuery(selection), 'DELETE', signal),
   recreate: (project: ProjectTarget, selection: SandboxSelection, signal: AbortSignal) =>
-    apiJSON<void>(sandboxPath(project) + '/recreate' + selectionQuery(selection), 'POST', signal),
+    apiPeekJSON<void>(sandboxPath(project) + '/recreate' + selectionQuery(selection), 'POST', signal),
 }

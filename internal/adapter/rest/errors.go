@@ -85,7 +85,7 @@ func writeError(c *gin.Context, err error) {
 	}
 	status := http.StatusBadRequest
 	switch failure.code {
-	case "SESSION_NOT_FOUND", "PROJECT_NOT_FOUND", "SSH_SERVER_NOT_FOUND", "MCP_SERVER_NOT_FOUND":
+	case "SESSION_NOT_FOUND", "PROJECT_NOT_FOUND", "SSH_SERVER_NOT_FOUND", "MCP_SERVER_NOT_FOUND", "PEEK_NOT_FOUND":
 		status = http.StatusNotFound
 	case "ADMIN_REQUIRED":
 		status = http.StatusForbidden
@@ -102,6 +102,12 @@ func writeError(c *gin.Context, err error) {
 		status = http.StatusBadGateway
 	case "SSH_CONNECTION_TIMEOUT", "SSH_DOCKER_TIMEOUT":
 		status = http.StatusGatewayTimeout
+	}
+	if failure.code == "PEEK_NOT_FOUND" {
+		c.Header("X-Shinona-Error-Code", failure.code)
+		c.Header("X-Content-Type-Options", "nosniff")
+		c.AbortWithStatusJSON(status, gin.H{"message": "Sandbox peek operation was not found."})
+		return
 	}
 	reject(c, status, failure.code, failure.Error())
 }

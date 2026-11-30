@@ -20,6 +20,7 @@ import (
 const Prefix = "/api/v1"
 
 type Config struct {
+	Lifetime              context.Context
 	Transcript            TranscriptLimits
 	SessionListCacheBytes int
 }
@@ -49,6 +50,7 @@ func Register(api *gin.RouterGroup, service *run.Service, app Application, logge
 	limits := config.Transcript
 	h := &handler{
 		service: service, app: app, logger: logger,
+		sandboxPeeks:    newSandboxPeekStore(config.Lifetime),
 		fullTranscript:  semaphore.NewWeighted(int64(limits.Exports)),
 		pagedTranscript: semaphore.NewWeighted(int64(limits.Pages)),
 		transcriptTurns: newEncodedTranscriptTurns(limits.TurnCacheBytes),
@@ -80,22 +82,23 @@ func Register(api *gin.RouterGroup, service *run.Service, app Application, logge
 	api.POST("/sessions/:id/turns/:turnId/stop", command(false, h.StopRun))
 
 	api.GET("/sessions/:id/workspace/root", endpoint(http.StatusOK, false, h.WorkspaceRoot))
-	api.PUT("/sessions/:id/workspace/root", endpoint(http.StatusOK, true, h.SetWorkspaceRoot))
-	api.GET("/sessions/:id/workspace/changes", endpoint(http.StatusOK, false, h.WorkspaceChanges))
-	api.GET("/sessions/:id/workspace/history", endpoint(http.StatusOK, false, h.WorkspaceHistory))
-	api.GET("/sessions/:id/workspace/files", endpoint(http.StatusOK, false, h.WorkspaceDirectory))
-	api.GET("/sessions/:id/workspace/preview", endpoint(http.StatusOK, false, h.WorkspacePreview))
-	api.POST("/sessions/:id/workspace/commits", endpoint(http.StatusCreated, true, h.CommitWorkspace))
+	api.PUT("/sessions/:id/workspace/root", workspaceRoute(h, true, h.SetWorkspaceRoot))
+	api.GET("/sessions/:id/workspace/changes", workspaceRoute(h, false, h.WorkspaceChanges))
+	api.GET("/sessions/:id/workspace/history", workspaceRoute(h, false, h.WorkspaceHistory))
+	api.GET("/sessions/:id/workspace/files", workspaceRoute(h, false, h.WorkspaceDirectory))
+	api.GET("/sessions/:id/workspace/preview", workspaceRoute(h, false, h.WorkspacePreview))
+	api.POST("/sessions/:id/workspace/commits", peekRoute(h, true, h.CommitWorkspace))
+	api.GET("/sandbox/peek/:peekId", h.PeekSandbox)
 
 	api.GET("/projects", read(h.Projects))
 	api.POST("/projects", endpoint(http.StatusCreated, true, h.CreateProject))
 	api.PATCH("/projects/:id", endpoint(http.StatusOK, true, h.RenameProject))
-	api.DELETE("/projects/:id", command(false, h.RemoveProject))
-	api.GET("/projects/:id/sandbox", endpoint(http.StatusOK, false, h.ProjectSandbox))
-	api.PUT("/projects/:id/sandbox/config", command(true, h.SaveProjectSandbox))
-	api.POST("/projects/:id/sandbox", command(false, h.CreateProjectSandbox))
-	api.DELETE("/projects/:id/sandbox", command(false, h.DestroyProjectSandbox))
-	api.POST("/projects/:id/sandbox/recreate", command(false, h.RecreateProjectSandbox))
+	api.DELETE("/projects/:id", peekCommand(h, false, h.RemoveProject))
+	api.GET("/projects/:id/sandbox", peekRoute(h, false, h.ProjectSandbox))
+	api.PUT("/projects/:id/sandbox/config", peekRoute(h, true, h.SaveProjectSandbox))
+	api.POST("/projects/:id/sandbox", peekCommand(h, false, h.CreateProjectSandbox))
+	api.DELETE("/projects/:id/sandbox", peekRoute(h, false, h.DestroyProjectSandbox))
+	api.POST("/projects/:id/sandbox/recreate", peekRoute(h, false, h.RecreateProjectSandbox))
 
 	api.GET("/composer/options", read(h.ComposerOptions))
 	api.PUT("/composer/defaults", endpoint(http.StatusOK, true, h.SetComposerDefaults))
@@ -115,7 +118,7 @@ func Register(api *gin.RouterGroup, service *run.Service, app Application, logge
 	api.DELETE("/settings/mcp/servers", endpoint(http.StatusOK, false, h.RemoveMCPServer))
 	api.GET("/settings/ssh", read(h.SSHServers))
 	api.PUT("/settings/ssh/servers", endpoint(http.StatusOK, true, h.SaveSSHServer))
-	api.POST("/settings/ssh/connection-test", command(true, h.TestSSHServer))
+	api.POST("/settings/ssh/connection-test", peekCommand(h, true, h.TestSSHServer))
 	api.DELETE("/settings/ssh/servers/:id", command(false, h.RemoveSSHServer))
 }
 

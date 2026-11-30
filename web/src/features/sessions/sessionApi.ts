@@ -1,6 +1,7 @@
 import { create, fromBinary, toBinary } from '@bufbuild/protobuf'
 
 import { apiJSON, request, requestBinary } from '../../shared/http'
+import { apiPeekJSON } from '../../shared/sandboxPeek'
 import { projectTargetId } from './projectScope'
 import type { ProjectTarget } from './projectScope'
 import { decodeRunOptions, decodeSandboxSettings, decodeSessionSummary, decodeTurn } from './wire/sessionMessages'
@@ -268,7 +269,7 @@ export const sessionApi = {
   renameProject: (id: string, name: string, signal: AbortSignal) =>
     apiJSON<Project>('/projects/' + encodeURIComponent(id), 'PATCH', signal, { name }),
   removeProject: (id: string, signal: AbortSignal) =>
-    apiJSON<void>('/projects/' + encodeURIComponent(id), 'DELETE', signal),
+    apiPeekJSON<void>('/projects/' + encodeURIComponent(id), 'DELETE', signal),
   update: (id: string, changes: { title?: string; pinned?: boolean }) =>
     apiJSON<SessionSummary>(sessionPath(id), 'PATCH', undefined, changes),
   archive: (id: string) =>

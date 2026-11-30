@@ -247,8 +247,8 @@ func TestProjectSessionsAndOwnership(t *testing.T) {
 	if renamed := decode[projectResponse](t, perform(t, router, "alice", "PATCH", path, name, 200)); renamed.Name != name["name"] {
 		t.Fatalf("project rename: %+v", renamed)
 	}
-	checkCode(t, perform(t, router, "bob", "DELETE", path, nil, 404), "PROJECT_NOT_FOUND")
-	perform(t, router, "alice", "DELETE", path, nil, 204)
+	checkCode(t, performPeek(t, router, "bob", "DELETE", path, nil, 404), "PROJECT_NOT_FOUND")
+	performPeek(t, router, "alice", "DELETE", path, nil, 204)
 	moved := decode[sessionsResponse](t, perform(t, router, "alice", "GET", "/sessions?projectId=", nil, 200))
 	if len(moved.Projects) != 0 || len(moved.Sessions) != 2 {
 		t.Fatalf("sessions did not move to the default project: %+v", moved)

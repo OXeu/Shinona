@@ -2,6 +2,7 @@ package rest
 
 import (
 	"context"
+	"net/http"
 
 	"github.com/OXeu/shinona/internal/auth"
 	"github.com/OXeu/shinona/internal/run"
@@ -44,8 +45,14 @@ type projectSandboxProvider struct {
 	Label string `json:"label"`
 }
 
-func (r *handler) ProjectSandbox(ctx context.Context, args resourceID) (projectSandboxResponse, error) {
-	status, err := r.service.ProjectSandbox(ctx, auth.CurrentUser(ctx).ID, projectID(args.ID))
+func (r *handler) ProjectSandbox(_ context.Context, args resourceID) (peekWork, error) {
+	return peekOutput(http.StatusOK, func(ctx context.Context) (projectSandboxResponse, error) {
+		return r.projectSandbox(ctx, projectID(args.ID))
+	}), nil
+}
+
+func (r *handler) projectSandbox(ctx context.Context, id string) (projectSandboxResponse, error) {
+	status, err := r.service.ProjectSandbox(ctx, auth.CurrentUser(ctx).ID, id)
 	if err != nil {
 		return projectSandboxResponse{}, r.apiError(err)
 	}
@@ -63,7 +70,7 @@ func (r *handler) ProjectSandbox(ctx context.Context, args resourceID) (projectS
 	}, nil
 }
 
-func (r *handler) SaveProjectSandbox(ctx context.Context, args struct {
+func (r *handler) SaveProjectSandbox(_ context.Context, args struct {
 	ID             string `uri:"id" json:"-"`
 	Input          projectSandboxConfig
 	SkipCleanupFor *string
@@ -71,7 +78,7 @@ func (r *handler) SaveProjectSandbox(ctx context.Context, args struct {
 		Config    *projectSandboxConfig `json:"config"`
 		SandboxID *string               `json:"sandboxId"`
 	} `json:"expected"`
-}) error {
+}) (peekWork, error) {
 	var skipCleanupFor string
 	if args.SkipCleanupFor != nil {
 		skipCleanupFor = *args.SkipCleanupFor
@@ -79,12 +86,14 @@ func (r *handler) SaveProjectSandbox(ctx context.Context, args struct {
 	var expected *run.ProjectSandboxExpectation
 	if args.Expected != nil {
 		if args.Expected.Config == nil {
-			return r.apiError(run.ErrProjectSandboxConfig)
+			return nil, r.apiError(run.ErrProjectSandboxConfig)
 		}
 		expected = &run.ProjectSandboxExpectation{Config: args.Expected.Config.domain(), SandboxID: args.Expected.SandboxID}
 	}
-	err := r.service.SaveProjectSandbox(ctx, auth.CurrentUser(ctx).ID, projectID(args.ID), args.Input.domain(), skipCleanupFor, expected)
-	return r.apiError(err)
+	return peekAction(func(ctx context.Context) error {
+		err := r.service.SaveProjectSandbox(ctx, auth.CurrentUser(ctx).ID, projectID(args.ID), args.Input.domain(), skipCleanupFor, expected)
+		return r.apiError(err)
+	}), nil
 }
 
 type projectSandboxReset struct {
@@ -93,8 +102,8 @@ type projectSandboxReset struct {
 	SandboxID *string `form:"sandboxId"`
 }
 
-func (r *handler) DestroyProjectSandbox(ctx context.Context, args projectSandboxReset) error {
-	return r.resetProjectSandbox(ctx, args, false)
+func (r *handler) DestroyProjectSandbox(_ context.Context, args projectSandboxReset) (peekWork, error) {
+	return r.resetProjectSandbox(args, false)
 }
 
 func (r *handler) CreateProjectSandbox(ctx context.Context, args resourceID) error {
@@ -102,20 +111,22 @@ func (r *handler) CreateProjectSandbox(ctx context.Context, args resourceID) err
 	return r.apiError(err)
 }
 
-func (r *handler) RecreateProjectSandbox(ctx context.Context, args projectSandboxReset) error {
-	return r.resetProjectSandbox(ctx, args, true)
+func (r *handler) RecreateProjectSandbox(_ context.Context, args projectSandboxReset) (peekWork, error) {
+	return r.resetProjectSandbox(args, true)
 }
 
-func (r *handler) resetProjectSandbox(ctx context.Context, args projectSandboxReset, recreate bool) error {
+func (r *handler) resetProjectSandbox(args projectSandboxReset, recreate bool) (peekWork, error) {
 	var selection *run.ProjectSandboxSelection
 	if args.Provider != nil || args.SandboxID != nil {
 		if args.Provider == nil || args.SandboxID == nil || *args.Provider == "" || *args.SandboxID == "" {
-			return r.apiError(run.ErrProjectSandboxConfig)
+			return nil, r.apiError(run.ErrProjectSandboxConfig)
 		}
 		selection = &run.ProjectSandboxSelection{Provider: *args.Provider, SandboxID: *args.SandboxID}
 	}
-	err := r.service.ResetProjectSandbox(ctx, auth.CurrentUser(ctx).ID, projectID(args.ID), recreate, selection)
-	return r.apiError(err)
+	return peekAction(func(ctx context.Context) error {
+		err := r.service.ResetProjectSandbox(ctx, auth.CurrentUser(ctx).ID, projectID(args.ID), recreate, selection)
+		return r.apiError(err)
+	}), nil
 }
 
 // The default project has an empty ID in the domain model.

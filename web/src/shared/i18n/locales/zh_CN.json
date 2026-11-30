@@ -347,6 +347,7 @@
   "sandbox.created": "沙箱已就绪。",
   "sandbox.destroyed": "沙箱已销毁。",
   "sandbox.actionFailed": "无法完成沙箱操作。",
+  "sandbox.resultUnavailable": "沙箱操作结果已不可用。请查看当前状态后重试。",
   "sandbox.loadFailed": "无法加载项目沙箱。",
   "sandbox.noneConfigured": "管理员可在设置中配置沙箱提供方。",
   "sandbox.invalidTimeout": "请输入 1 至 86,400 秒之间的整数。",

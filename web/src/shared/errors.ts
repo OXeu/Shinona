@@ -28,6 +28,7 @@ const errorKeys: Readonly<Partial<Record<string, MessageKey>>> = {
   RETRY_TURN_UNAVAILABLE: 'chat.retryUnavailable',
   SANDBOX_POLICY_UNAVAILABLE: 'sandbox.policyUnavailable',
   SANDBOX_PROVIDER_UNAVAILABLE: 'sandbox.providerUnavailable',
+  PEEK_NOT_FOUND: 'sandbox.resultUnavailable',
   PROJECT_SANDBOX_CLEANUP_FAILED: 'sandbox.cleanupFailed',
   PROJECT_SANDBOX_CLEANUP_REQUIRED: 'sandbox.cleanupRequired',
   PROJECT_SANDBOX_CHANGED: 'sandbox.selectionChanged',

@@ -1,4 +1,5 @@
 import { apiJSON } from '../../shared/http'
+import { apiPeekJSON } from '../../shared/sandboxPeek'
 import type { McpSettings } from './mcpSettingsApi'
 
 export interface SettingField {
@@ -34,7 +35,7 @@ export const settingsApi = {
   saveSSHServer: (input: SSHServerInput, signal: AbortSignal) =>
     apiJSON<SSHServer>('/settings/ssh/servers', 'PUT', signal, input),
   testSSHServer: (input: SSHServerInput, signal: AbortSignal) =>
-    apiJSON<void>('/settings/ssh/connection-test', 'POST', signal, input),
+    apiPeekJSON<void>('/settings/ssh/connection-test', 'POST', signal, input),
   removeSSHServer: (id: string, signal: AbortSignal) =>
     apiJSON<void>('/settings/ssh/servers/' + encodeURIComponent(id), 'DELETE', signal),
 }

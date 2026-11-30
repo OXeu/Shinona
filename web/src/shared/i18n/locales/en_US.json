@@ -347,6 +347,7 @@
   "sandbox.created": "Sandbox ready.",
   "sandbox.destroyed": "Sandbox destroyed.",
   "sandbox.actionFailed": "Could not complete the sandbox action.",
+  "sandbox.resultUnavailable": "The sandbox operation result is no longer available. Check the current state before trying again.",
   "sandbox.loadFailed": "Could not load the project sandbox.",
   "sandbox.noneConfigured": "An administrator can configure a sandbox provider under Settings.",
   "sandbox.invalidTimeout": "Enter a whole number from 1 to 86,400 seconds.",

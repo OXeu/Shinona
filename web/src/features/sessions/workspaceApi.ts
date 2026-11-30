@@ -1,4 +1,5 @@
 import { apiJSON } from '../../shared/http'
+import { apiPeekJSON } from '../../shared/sandboxPeek'
 
 interface ChangedFile {
   path: string
@@ -50,18 +51,18 @@ export const workspaceApi = {
   root: (sessionId: string, signal: AbortSignal) =>
     apiJSON<string>(workspacePath(sessionId) + '/root', 'GET', signal),
   setRoot: (sessionId: string, root: string, signal: AbortSignal) =>
-    apiJSON<string>(workspacePath(sessionId) + '/root', 'PUT', signal, { root }),
+    apiPeekJSON<string>(workspacePath(sessionId) + '/root', 'PUT', signal, { root }),
   changes: (sessionId: string, signal: AbortSignal) =>
-    apiJSON<WorkspaceChanges>(workspacePath(sessionId) + '/changes', 'GET', signal),
+    apiPeekJSON<WorkspaceChanges>(workspacePath(sessionId) + '/changes', 'GET', signal),
   history: (sessionId: string, signal: AbortSignal) =>
-    apiJSON<WorkspaceList<GitCommit>>(workspacePath(sessionId) + '/history', 'GET', signal),
+    apiPeekJSON<WorkspaceList<GitCommit>>(workspacePath(sessionId) + '/history', 'GET', signal),
   directory: (sessionId: string, path: string, signal: AbortSignal) =>
-    apiJSON<WorkspaceList<WorkspaceEntry>>(workspacePath(sessionId) + '/files?' + new URLSearchParams({ path }), 'GET', signal),
+    apiPeekJSON<WorkspaceList<WorkspaceEntry>>(workspacePath(sessionId) + '/files?' + new URLSearchParams({ path }), 'GET', signal),
   preview: (sessionId: string, path: string, diff: boolean, revision: string | undefined, signal: AbortSignal) => {
     const query = new URLSearchParams({ path, diff: String(diff) })
     if (revision !== undefined) query.set('revision', revision)
-    return apiJSON<WorkspacePreview>(workspacePath(sessionId) + '/preview?' + query, 'GET', signal)
+    return apiPeekJSON<WorkspacePreview>(workspacePath(sessionId) + '/preview?' + query, 'GET', signal)
   },
   commit: (sessionId: string, message: string, paths: string[], selection: WorkspaceSelection, signal: AbortSignal) =>
-    apiJSON<string>(workspacePath(sessionId) + '/commits', 'POST', signal, { message, paths, selection }),
+    apiPeekJSON<string>(workspacePath(sessionId) + '/commits', 'POST', signal, { message, paths, selection }),
 }

@@ -37,6 +37,7 @@ type handler struct {
 	service         *run.Service
 	app             Application
 	logger          *slog.Logger
+	sandboxPeeks    *sandboxPeekStore
 	fullTranscript  *semaphore.Weighted
 	pagedTranscript *semaphore.Weighted
 	transcriptTurns encodedTranscriptTurns
