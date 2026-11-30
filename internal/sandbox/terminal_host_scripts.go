@@ -206,7 +206,8 @@ split -b 131072 -d -a 18 --filter='
 ' - part. <record/log.0 3>&- 4>&- &
 logger=$!
 SHELL=/bin/sh script -q -f -e -c '
-	tty > tty.tmp && stty rows "$rows" cols "$cols" && mv -f tty.tmp tty || exit 1
+	tty_path=$(tty) && [ -n "$tty_path" ] && printf "%s\n" "$tty_path" > tty.tmp &&
+		stty rows "$rows" cols "$cols" && mv -f tty.tmp tty || exit 1
 	cd "$workdir" && umask "$shell_umask" || exit 1
 	if [ -n "$shell_env" ]; then export SHELL="$shell_env"; else unset SHELL; fi
 	if command -v bash >/dev/null 2>&1; then exec bash -i; fi

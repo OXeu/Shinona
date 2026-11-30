@@ -276,7 +276,7 @@ func TestLinuxSandboxTerminalLifecycle(t *testing.T) {
 			if backend == "script" {
 				ws.path = t.TempDir()
 				tools := strings.Fields("base64 cat dd find mkdir mkfifo mktemp mv rm rmdir script setsid " +
-					"sh sleep sort split stat stty timeout touch tty")
+					"sh sleep sort split stat stty timeout touch")
 				for _, tool := range tools {
 					binary, err := exec.LookPath(tool)
 					if err != nil {
@@ -285,6 +285,15 @@ func TestLinuxSandboxTerminalLifecycle(t *testing.T) {
 					if err := os.Symlink(binary, filepath.Join(ws.path, tool)); err != nil {
 						t.Fatal(err)
 					}
+				}
+				tty, err := exec.LookPath("tty")
+				if err != nil {
+					t.Fatal(err)
+				}
+				quotedTTY := "'" + strings.ReplaceAll(tty, "'", `'\''`) + "'"
+				ttyWithoutNewline := "#!/bin/sh\npath=$(" + quotedTTY + ") && printf '%s' \"$path\"\n"
+				if err := os.WriteFile(filepath.Join(ws.path, "tty"), []byte(ttyWithoutNewline), 0700); err != nil {
+					t.Fatal(err)
 				}
 			}
 			t.Cleanup(func() {
@@ -333,6 +342,20 @@ func testLinuxSandboxTerminalLifecycle(t *testing.T, ws localShellWorkspace) {
 	var offset uint64
 	readTerminalOutput(t, ctx, ws, info, &offset, "stty size\r", "30 90\r\n", sandbox.TerminalRunning)
 	readTerminalOutput(t, ctx, ws, info, &offset, "printf '%s%s\\n' 'hello-' 'pty'\r", "hello-pty\r\n", sandbox.TerminalRunning)
+	if ws.path != "" {
+		ttyFile := filepath.Join(ws.terminalRoot, id, "tty")
+		path, err := os.ReadFile(ttyFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		legacyPath, hasNewline := strings.CutSuffix(string(path), "\n")
+		if !hasNewline {
+			t.Errorf("recorded tty path %q has no trailing newline", path)
+		}
+		if err := os.WriteFile(ttyFile, []byte(legacyPath), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := sandbox.ResizeSandboxTerminal(ctx, ws, session, id, sandbox.TerminalSize{Cols: 120, Rows: 40}); err != nil {
 		t.Fatal(err)
 	}

@@ -322,7 +322,11 @@ trap 'rm -f -- "$resize"' EXIT
 printf '%s %s\n' "$4" "$5" > "$resize"
 mv -f -- "$resize" resize
 if [ -f script-backend ]; then
-	IFS= read -r tty < tty && stty -F "$tty" rows "$5" cols "$4" || { printf 'UNAVAILABLE\n'; exit 0; }
+	# Older script workers may have recorded the path without a newline.
+	tty=''
+	{ IFS= read -r tty 2>/dev/null < tty || [ -n "${tty-}" ]; } && [ -n "$tty" ] && stty -F "$tty" rows "$5" cols "$4" || {
+		printf 'UNAVAILABLE\n'; exit 0
+	}
 else
 	kill -s USR1 "$pid" 2>/dev/null || { printf 'UNAVAILABLE\n'; exit 0; }
 fi
