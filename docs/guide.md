@@ -292,7 +292,7 @@ The function does not need SQLite and serves the web UI directly, so the deploym
 
 The archive is about 19 MB, so the deploy step uploads it to a COS bucket and updates the function from COS. The object key carries the archive digest (`shinona/<sha256>.zip`), so a new archive never reuses an object that an older function version reads. Before uploading, the step checks the bucket region and checks whether an object with that digest and matching size already exists in COS, skipping re-upload when it matches. COS leaves `LocationConstraint` blank for a bucket in the default region, so a blank answer means the region matches; a different region aborts, non-retryable COS errors (such as `NoSuchBucket` or `BucketAccelerateNotEnabled`) abort immediately, and transient lookup failures warn and continue. Uploads run in 1 MiB parts over 2 connections with a 90 second timeout, 5 SDK retries per part, and up to 6 resumable attempts; the fixed digest key lets each attempt resume already-uploaded parts. By default, the COS client addresses the regional bucket endpoint directly (`SCF_COS_ACCELERATE` defaults to `false`). Set `SCF_COS_ACCELERATE` to `true` only after enabling COS Global Acceleration on the bucket; the client then routes through `Endpoint="cos.accelerate.myqcloud.com"`. After uploading, the step reads the object back and stops when its size differs from the archive.
 
-The script queries `GetFunction` (via its top-level `Status` field). If the function does not exist yet (`ResourceNotFound.Function`), it calls `CreateFunction` to create an `HTTP` function (defaulting to runtime `Go1`, overridable via `SCF_RUNTIME`) from the uploaded COS archive with `PublicNetStatus=ENABLE`, `VpcConfig`, `Environment`, and the configured memory and timeout, then waits for `Active`. Otherwise it waits for the existing function to be idle, calls `UpdateFunctionCode` with `Code.CosBucketName` (with the trailing `-<APPID>` suffix stripped for SCF), `Code.CosObjectName`, and `Code.CosBucketRegion`, waits for `Active`, and then calls `UpdateFunctionConfiguration` with `Environment` and `VpcConfig` before settling to `Active` again. For `HTTP` Web functions, `Handler` is not overwritten; for `Event` functions, the existing `Handler` is preserved.
+The script queries `GetFunction` (via its top-level `Status` field). If the function does not exist yet (`ResourceNotFound.Function`), it calls `CreateFunction` to create an `HTTP` function (defaulting to runtime `Go1`, overridable via `SCF_RUNTIME`) from the uploaded COS archive with `PublicNetStatus=ENABLE`, `VpcConfig`, `Environment`, and the configured memory and timeout, then waits for `Active`. Otherwise it waits for the existing function to be idle, calls `UpdateFunctionCode` with `Code.CosBucketName` (with the trailing `-<APPID>` suffix stripped for SCF), `Code.CosObjectName`, and `Code.CosBucketRegion`, waits for `Active`, and then calls `UpdateFunctionConfiguration` with `Environment`, `MemorySize`, and `VpcConfig` before settling to `Active` again. For `HTTP` Web functions, `Handler` is not overwritten; for `Event` functions, the existing `Handler` is preserved.
 
 The function keeps its data in MySQL. An instance owns one process, and a container file system does not outlive the instance, so a local file would lose every table on a cold start.
 
@@ -310,7 +310,7 @@ Set these repository variables:
 | `SCF_COS_ACCELERATE` | `true` uses `cos.accelerate.myqcloud.com` (requires Global Acceleration enabled on the bucket); defaults to `false` |
 | `SCF_NAMESPACE` | Optional SCF namespace; defaults to `default` |
 | `SCF_RUNTIME` | Optional SCF runtime when creating a function (such as `Go1` or `Nodejs18.15`); defaults to `Go1` |
-| `SCF_MEMORY_SIZE` | Optional memory in MB when creating a function (64 or 128–3072 in steps of 128); defaults to `512` |
+| `SCF_MEMORY_SIZE` | Optional memory in MB when creating or updating a function (64 or 128–3072 in steps of 128); defaults to `64` |
 | `SCF_TIMEOUT` | Optional execution timeout in seconds when creating a function (1–900); defaults to `300` |
 
 Set these repository secrets:
@@ -321,7 +321,7 @@ Set these repository secrets:
 | `TENCENT_SECRET_KEY` | Credential secret |
 | `SCF_RUNTIME_ENV` | Environment of the function, one `KEY=VALUE` per line |
 
-`SCF_RUNTIME_ENV` must set `SHINONA_DATABASE` to a MySQL URL, such as `mysql://user:password@host:3306/shinona`, and `SHINONA_WEB_ORIGIN` to the origin that reaches the function. Empty optional values (`KEY=`) are skipped because Tencent SCF rejects empty variable values. The deploy step refuses the change when either required key is missing, or when the database is not a MySQL URL.
+`SCF_RUNTIME_ENV` must set `SHINONA_DATABASE` to a MySQL URL, such as `mysql://user:password@host:3306/shinona`, and `SHINONA_WEB_ORIGIN` to the origin that reaches the function. The deploy script injects `TZ=Asia/Shanghai` (UTC+8) by default unless `TZ` is set in `SCF_RUNTIME_ENV`. Empty optional values (`KEY=`) are skipped because Tencent SCF rejects empty variable values. The deploy step refuses the change when either required key is missing, or when the database is not a MySQL URL.
 
 The MySQL account needs the right to create tables, because the function creates its schema on the first start. The database has to be reachable from `SCF_VPC_ID`.
 
