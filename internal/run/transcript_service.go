@@ -10,49 +10,64 @@ func (s *Service) runningTurnState(ctx context.Context, owner, sessionID string)
 	return id, revision, nil
 }
 
+func (s *Service) TranscriptSyncState(ctx context.Context, owner, id string) (*TranscriptState, error) {
+	return s.stores.Transcripts.TranscriptSyncState(ctx, owner, id)
+}
+
+func (s *Service) CheckTranscriptSync(ctx context.Context, owner, id string) (*TranscriptState, string, error) {
+	s.sweepSteps(ctx)
+	state, err := s.TranscriptSyncState(ctx, owner, id)
+	if err != nil || state == nil || state.Sync == nil || !state.Session.Active {
+		return state, "", err
+	}
+	if s.stores.RunControl != nil {
+		return state, state.Sync.DatabaseRevision(), nil
+	}
+	_, revision := s.controls.runningTurn(sessionKey{owner, id})
+	return state, revision, nil
+}
+
 func (s *Service) TranscriptUpdate(ctx context.Context, owner, id string, query TranscriptSyncQuery) (*TranscriptUpdate, error) {
 	s.sweepSteps(ctx)
-	activeID, activeRev, err := s.runningTurnState(ctx, owner, id)
-	if err != nil {
-		return nil, err
-	}
 	updateQuery := TranscriptUpdateQuery{Known: query.Known, IncludeEarlierTurn: query.IncludeEarlierTurn}
-	if activeRev != "" && query.RunningRevision == activeRev {
-		updateQuery.SkipRunningID = activeID
-		if s.stores.RunControl != nil {
-			updateQuery.SkipRunningRevision = activeRev
+	var activeID, activeRev string
+	if s.stores.RunControl != nil {
+		updateQuery.SkipRunningRevision = query.RunningRevision
+	} else {
+		activeID, activeRev = s.controls.runningTurn(sessionKey{owner, id})
+		if activeRev != "" && activeRev == query.RunningRevision {
+			updateQuery.SkipRunningID = activeID
 		}
 	}
 	update, err := s.stores.Transcripts.TranscriptUpdate(ctx, owner, id, updateQuery)
-	if err != nil || update == nil {
+	if err != nil || update == nil || s.stores.RunControl != nil {
 		return update, err
 	}
-	if rev := s.addTranscriptProgress(update.ChangedTurns); rev != "" {
-		update.RunningRevision = rev
-	} else if activeRev != "" && update.HasRunningTurn(activeID) {
-		update.RunningRevision = activeRev
+	update.RunningRevision = s.addTranscriptProgress(update.ChangedTurns)
+	if update.RunningRevision == "" && activeID != "" {
+		if update.HasRunningTurn(activeID) || (update.Sync != nil && update.Sync.RunningID == activeID) {
+			update.RunningRevision = activeRev
+		}
 	}
 	return update, nil
 }
 
 func (s *Service) TranscriptPage(ctx context.Context, owner, id string, beforeSequence int) (*Transcript, error) {
 	s.sweepSteps(ctx)
-	_, revision, err := s.runningTurnState(ctx, owner, id)
-	if err != nil {
-		return nil, err
-	}
 	transcript, err := s.stores.Transcripts.TranscriptPage(ctx, owner, id, beforeSequence)
 	if err != nil || transcript == nil {
 		return transcript, err
 	}
-	transcript.RunningRevision = s.addTranscriptProgress(transcript.Turns)
-	if turn := transcript.EarlierTurn; turn != nil && turn.Status == Running {
-		transcript.RunningRevision = s.turnProgress(turn)
+	if transcript.RunningRevision == "" || s.stores.RunControl == nil {
+		transcript.RunningRevision = s.addTranscriptProgress(transcript.Turns)
+		if turn := transcript.EarlierTurn; turn != nil && turn.Status == Running {
+			transcript.RunningRevision = s.turnProgress(turn)
+		}
 	}
-	if transcript.RunningRevision == "" && transcript.Session.Active {
-		transcript.RunningRevision = revision
+	if transcript.RunningRevision == "" && transcript.Session.Active && (transcript.Sync == nil || s.stores.RunControl == nil) {
+		_, transcript.RunningRevision, err = s.runningTurnState(ctx, owner, id)
 	}
-	return transcript, nil
+	return transcript, err
 }
 
 func (s *Service) StreamTranscript(ctx context.Context, owner, id string, write func(TranscriptStream) error) error {

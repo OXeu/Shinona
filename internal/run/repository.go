@@ -34,6 +34,7 @@ type SessionRepository interface {
 
 type TranscriptRepository interface {
 	TranscriptState(ctx context.Context, ownerID, sessionID string) (*TranscriptState, error)
+	TranscriptSyncState(ctx context.Context, ownerID, sessionID string) (*TranscriptState, error)
 	TranscriptPage(ctx context.Context, ownerID, sessionID string, beforeSequence int) (*Transcript, error)
 	TranscriptUpdate(ctx context.Context, ownerID, sessionID string, query TranscriptUpdateQuery) (*TranscriptUpdate, error)
 	StreamTranscript(ctx context.Context, ownerID, sessionID string, write func(TranscriptStream) error) error

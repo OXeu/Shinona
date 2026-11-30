@@ -189,7 +189,11 @@ func (r *ConversationStore) transcript(ctx context.Context, ownerID, sessionID s
 	var turns []transcriptRow
 	var earlier transcriptRow
 	err := r.read.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		state, err := transcriptState(ctx, tx, ownerID, sessionID)
+		readState := transcriptState
+		if window.paged && window.before == 0 {
+			readState = transcriptSyncState
+		}
+		state, err := readState(tx, ownerID, sessionID)
 		if err != nil || state == nil {
 			return err
 		}
@@ -197,6 +201,9 @@ func (r *ConversationStore) transcript(ctx context.Context, ownerID, sessionID s
 		turns, err = readTranscriptWindow(conversationTurns(tx, ownerID, sessionID), window, result, &earlier)
 		if err != nil {
 			return err
+		}
+		if state.Sync != nil && state.Sync.RunningID != "" {
+			result.RunningRevision = pageRunningRevision(state.Sync, turns, earlier.Run)
 		}
 		return hydrateTranscriptSteering(tx, turns, &earlier)
 	})
@@ -210,6 +217,19 @@ func (r *ConversationStore) transcript(ctx context.Context, ownerID, sessionID s
 		result.EarlierTurn, err = &turn, decodeErr
 	}
 	return result, err
+}
+
+func pageRunningRevision(state *run.TranscriptSyncState, turns []transcriptRow, earlier row) string {
+	if earlier.Status == run.Running && earlier.ID == state.RunningID {
+		return run.Run(earlier).DatabaseRevision()
+	}
+	for _, turn := range turns {
+		if turn.Run.Status == run.Running && turn.Run.ID == state.RunningID {
+			return run.Run(turn.Run).DatabaseRevision()
+		}
+	}
+	// The running turn can be outside both the page and the earlier-turn slot.
+	return state.DatabaseRevision()
 }
 
 func readTranscriptWindow(query *gorm.DB, window transcriptWindow, result *run.Transcript,

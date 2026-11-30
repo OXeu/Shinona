@@ -38,7 +38,7 @@ type transcriptPageKey struct {
 	owner, session, policies                 string
 	selected                                 sandbox.Policy
 	before                                   int
-	head, project, title                     string
+	head, project, title, syncTag            string
 	updatedAt                                int64
 	updatedNanos, zoneOffset                 int
 	turnCount                                int
@@ -48,7 +48,12 @@ type transcriptPageKey struct {
 type transcriptPageBody struct {
 	contentType string
 	encoding    string
+	syncTag     string
 	data        []byte
+}
+
+func (key transcriptPageKey) latest() bool {
+	return !key.full && key.before == 0
 }
 
 func (key transcriptPageKey) withSettings(settings run.Settings) transcriptPageKey {
@@ -76,9 +81,24 @@ func (r *handler) lookupTranscriptKey(ctx context.Context, key transcriptPageKey
 	if r.transcriptPages == nil {
 		return key, false, nil
 	}
-	state, err := r.service.TranscriptState(ctx, key.owner, key.session)
+	readState := r.service.TranscriptState
+	if key.latest() {
+		readState = r.service.TranscriptSyncState
+	}
+	state, err := readState(ctx, key.owner, key.session)
 	if err != nil || state == nil || state.Session.Active {
 		return key, false, err
+	}
+	if key.latest() {
+		settings, err := r.service.TranscriptSettings(ctx, key.owner, state.Sync)
+		if err != nil {
+			return key, false, err
+		}
+		key = key.withSettings(settings)
+		key.syncTag, err = transcriptSyncTag(*state, settings, "", true)
+		if err != nil {
+			return key, false, err
+		}
 	}
 	return key.withState(*state), true, nil
 }
@@ -90,6 +110,7 @@ func (r *handler) serveCachedTranscript(c *gin.Context, key transcriptPageKey) b
 		return false
 	}
 	lookup()
+	c.Header(transcriptSyncTagHeader, hit.syncTag)
 	c.Header("Content-Encoding", hit.encoding)
 	c.Header("Cache-Control", "private, no-store")
 	c.Data(http.StatusOK, hit.contentType, hit.data)
@@ -104,8 +125,12 @@ func (r *handler) saveTranscriptResponse(c *gin.Context, key transcriptPageKey, 
 	// changed the session after the initial cache lookup.
 	key = key.withState(state)
 	encoding := c.Writer.Header().Get("Content-Encoding")
-	r.transcriptPages.Put(key, transcriptPageBody{c.Writer.Header().Get("Content-Type"), encoding, capture.Bytes()},
-		capture.Cap()+len(key.owner)+len(key.session)+len(key.policies)+len(key.head)+len(key.project)+len(key.title)+len(key.selected))
+	body := transcriptPageBody{
+		contentType: c.Writer.Header().Get("Content-Type"), encoding: encoding, syncTag: key.syncTag, data: capture.Bytes(),
+	}
+	size := capture.Cap() + len(key.owner) + len(key.session) + len(key.policies) + len(key.head) +
+		len(key.project) + len(key.title) + len(key.selected) + len(key.syncTag)
+	r.transcriptPages.Put(key, body, size)
 }
 
 func transcriptStopCode(session *run.Session) sessionpb.TranscriptStopCode {
@@ -141,6 +166,17 @@ func (r *handler) pagedTranscriptResponse(c *gin.Context, key transcriptPageKey,
 	if err != nil {
 		return err
 	}
+	if key.latest() {
+		var state *run.TranscriptSyncState
+		if page != nil {
+			state = page.Sync
+		}
+		settings, err = r.service.TranscriptSettings(ctx, key.owner, state)
+		if err != nil {
+			return err
+		}
+		key = key.withSettings(settings)
+	}
 	meta := &sessionpb.TranscriptPage{
 		SandboxSettings: sessiontransfer.SandboxSettings(settings),
 		StopCode:        transcriptStopCode(nil),
@@ -159,6 +195,13 @@ func (r *handler) pagedTranscriptResponse(c *gin.Context, key transcriptPageKey,
 		if err != nil {
 			return err
 		}
+	}
+	if key.latest() && page != nil {
+		key.syncTag, err = transcriptSyncTag(page.TranscriptState, settings, page.RunningRevision, true)
+		if err != nil {
+			return err
+		}
+		c.Header(transcriptSyncTagHeader, key.syncTag)
 	}
 	capture, err := writeEncodedTranscriptProtobuf(c, meta, turns, pageTurnField, pageCompleteField, key.zstd,
 		func(size int, compress bool) bool {

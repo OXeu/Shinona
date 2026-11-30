@@ -243,3 +243,40 @@ func assertOneTranscriptDBCall(t *testing.T, db *Database, recorder *timing.Reco
 		t.Fatalf("expected one query, got %+v", metrics)
 	}
 }
+
+func TestTranscriptRevisionUsesEarliestVisibleRunningTurn(t *testing.T) {
+	db := runtimeSessions(t, "ordered")
+	ctx := t.Context()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	rows := []row{
+		{ID: "z", Sequence: 1, LiveRevision: 2, Status: run.Running},
+		{ID: "a", Sequence: 1, LiveRevision: 3, Status: run.Running},
+		{ID: "latest", Sequence: 2, Status: run.Queued},
+	}
+	for i := range rows {
+		rows[i].OwnerID, rows[i].SessionID = runtimeOwner, "ordered"
+		rows[i].CreatedAt, rows[i].UpdatedAt = now, now
+	}
+	if err := db.db.Create(rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	_, revision, err := db.Conversations.RunningTurnState(ctx, runtimeOwner, "ordered")
+	if err != nil || revision != "db:a:3" {
+		t.Fatalf("running state revision = %q, %v", revision, err)
+	}
+	page, err := db.Conversations.TranscriptPage(ctx, runtimeOwner, "ordered", 0)
+	if err != nil || page == nil || page.RunningRevision != revision {
+		t.Fatalf("page running state = %+v, %v", page, err)
+	}
+	known := make(map[string]run.TurnVersion, len(page.Turns))
+	for _, turn := range page.Turns {
+		known[turn.ID] = run.TurnVersion{ID: turn.ID, UpdatedAt: turn.UpdatedAt, Status: turn.Status}
+	}
+	update, err := db.Conversations.TranscriptUpdate(ctx, runtimeOwner, "ordered", run.TranscriptUpdateQuery{
+		Known: known, SkipRunningRevision: revision,
+	})
+	if err != nil || update == nil || update.RunningRevision != revision ||
+		len(update.ChangedTurns) != 1 || update.ChangedTurns[0].ID != "z" {
+		t.Fatalf("sync with known running revision = %+v, %v", update, err)
+	}
+}

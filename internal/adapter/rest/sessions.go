@@ -155,25 +155,36 @@ func (r *handler) transcript(c *gin.Context) {
 			r.logger.Debug("set transcript export write deadline", "error", err)
 		}
 	}
-	owner := auth.CurrentUser(ctx).ID
-	settings, err := r.service.Settings(ctx, owner)
-	if err != nil {
-		r.writeTranscriptFailure(c, err)
-		return
+	key := transcriptPageKey{
+		owner: auth.CurrentUser(ctx).ID, session: args.ID, before: before, full: !paged, zstd: zstd,
 	}
 	c.Header("X-Content-Type-Options", "nosniff")
-	key := (transcriptPageKey{owner: owner, session: args.ID, before: before, full: !paged, zstd: zstd}).withSettings(settings)
+	if err := r.writeTranscript(c, key); err != nil {
+		r.writeTranscriptFailure(c, err)
+	}
+}
+
+func (r *handler) writeTranscript(c *gin.Context, key transcriptPageKey) error {
+	ctx := c.Request.Context()
+	var settings run.Settings
+	if !key.latest() {
+		var err error
+		settings, err = r.service.Settings(ctx, key.owner)
+		if err != nil {
+			return err
+		}
+		key = key.withSettings(settings)
+	}
 	cacheKey, cacheable, err := r.lookupTranscriptKey(ctx, key)
 	if err != nil {
-		r.writeTranscriptFailure(c, err)
-		return
+		return err
 	}
 	if cacheable && r.serveCachedTranscript(c, cacheKey) {
-		return
+		return nil
 	}
-	slots := r.fullTranscript
-	if paged {
-		slots = r.pagedTranscript
+	slots := r.pagedTranscript
+	if key.full {
+		slots = r.fullTranscript
 	}
 	wait := timing.Start(ctx, "transcript_wait")
 	waited := !slots.TryAcquire(1)
@@ -182,24 +193,19 @@ func (r *handler) transcript(c *gin.Context) {
 	}
 	wait()
 	if err != nil {
-		r.writeTranscriptFailure(c, err)
-		return
+		return err
 	}
 	defer slots.Release(1)
 
 	// A request waiting for a slot can reuse a response filled for the
 	// same snapshot it validated when it first looked in the cache.
 	if waited && cacheable && r.serveCachedTranscript(c, cacheKey) {
-		return
+		return nil
 	}
-	if paged {
-		err = r.pagedTranscriptResponse(c, key, settings)
-	} else {
-		err = r.fullTranscriptResponse(c, key, settings)
+	if key.full {
+		return r.fullTranscriptResponse(c, key, settings)
 	}
-	if err != nil {
-		r.writeTranscriptFailure(c, err)
-	}
+	return r.pagedTranscriptResponse(c, key, settings)
 }
 
 func (r *handler) writeTranscriptFailure(c *gin.Context, err error) {

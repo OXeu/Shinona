@@ -36,7 +36,10 @@ func TestRemoteServiceObservesAndControlsWorker(t *testing.T) {
 	}
 	controls := &run.Controls{}
 	limits := run.DefaultWorkspaceTimeouts()
-	service := run.NewService(peerDB.RunStores(), resolve, uuid.NewString, &run.Controls{}, nil, limits)
+	stores := peerDB.RunStores()
+	control := &countedRunControl{RunControlRepository: stores.RunControl}
+	stores.RunControl = control
+	service := run.NewService(stores, resolve, uuid.NewString, &run.Controls{}, nil, limits)
 	session, err := service.CreateSession(ctx, "owner", "")
 	if err != nil {
 		t.Fatal(err)
@@ -70,6 +73,9 @@ func TestRemoteServiceObservesAndControlsWorker(t *testing.T) {
 		t.Fatalf("remote page lost live state: %+v, %q", item, page.RunningRevision)
 	}
 	assertRemoteTranscriptSync(t, ctx, service, session.ID, item, input)
+	if control.calls != 0 {
+		t.Fatalf("page and sync made %d separate running-state queries", control.calls)
+	}
 
 	err = service.StreamTranscript(ctx, "owner", session.ID, func(stream run.TranscriptStream) error {
 		batch, err := stream.Next()
@@ -94,6 +100,16 @@ func TestRemoteServiceObservesAndControlsWorker(t *testing.T) {
 	if len(item.Steering) != 1 || !item.Steering[0].Delivered {
 		t.Fatalf("stopped worker lost steering: %+v", item)
 	}
+}
+
+type countedRunControl struct {
+	run.RunControlRepository
+	calls int
+}
+
+func (r *countedRunControl) RunningTurnState(ctx context.Context, owner, id string) (string, string, error) {
+	r.calls++
+	return r.RunControlRepository.RunningTurnState(ctx, owner, id)
 }
 
 func assertRemoteTranscriptSync(t *testing.T, ctx context.Context, service *run.Service, session string, item run.Run, input run.Input) {

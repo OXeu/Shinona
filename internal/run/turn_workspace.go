@@ -47,7 +47,7 @@ func (w turnWorkspace) run(ctx, cleanup context.Context, active *activeTurn,
 	} else {
 		spec.Policy = item.Policy
 	}
-	if !slices.Contains(target.policies(item.OwnerID), spec.Policy) {
+	if !slices.Contains(target.Policies(item.OwnerID), spec.Policy) {
 		return Result{}, ErrPolicy
 	}
 	agent, err := target.ResolveAgent(startup, item.OwnerID)

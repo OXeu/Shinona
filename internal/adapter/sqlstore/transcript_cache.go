@@ -74,7 +74,7 @@ func (c *latestTranscriptCache) discard(entry *latestTranscriptPage) {
 }
 
 func (r *ConversationStore) TranscriptState(ctx context.Context, owner, id string) (*run.TranscriptState, error) {
-	return transcriptState(ctx, r.read.WithContext(ctx), owner, id)
+	return transcriptState(r.read.WithContext(ctx), owner, id)
 }
 
 type transcriptHeadRow struct {
@@ -86,8 +86,8 @@ func (r transcriptHeadRow) state() run.TranscriptState {
 	return run.TranscriptState{Session: describeSession(r.Session), HeadID: r.HeadID}
 }
 
-func transcriptState(ctx context.Context, db *gorm.DB, owner, id string) (*run.TranscriptState, error) {
-	current, err := readTranscriptHead(ctx, db, owner, id)
+func transcriptState(db *gorm.DB, owner, id string) (*run.TranscriptState, error) {
+	current, err := readTranscriptHead(db, owner, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -100,15 +100,17 @@ func transcriptState(ctx context.Context, db *gorm.DB, owner, id string) (*run.T
 
 // Completed turns are immutable. Read the visible head and summary in one
 // query, including writes made by another repository.
-const transcriptHeadQuery = `SELECT project_id, title, turn_count,
-	created_at, updated_at, pinned, custom_title, read_through,
+const transcriptSummaryColumns = `agent_sessions.project_id, agent_sessions.title, agent_sessions.turn_count,
+	agent_sessions.created_at, agent_sessions.updated_at, agent_sessions.pinned, agent_sessions.custom_title, agent_sessions.read_through`
+
+const transcriptHeadQuery = `SELECT ` + transcriptSummaryColumns + `,
 	EXISTS (SELECT 1 FROM runs WHERE session_id = agent_sessions.id AND status IN ('QUEUED', 'RUNNING')),
 	COALESCE((SELECT id FROM runs WHERE session_id = agent_sessions.id
 		AND owner_id = agent_sessions.owner_id AND reverted_at IS NULL
 		ORDER BY sequence DESC LIMIT 1), '')
 	FROM agent_sessions WHERE owner_id = ? AND id = ? AND archived_at IS NULL`
 
-func readTranscriptHead(_ context.Context, db *gorm.DB, owner, id string) (transcriptHeadRow, error) {
+func readTranscriptHead(db *gorm.DB, owner, id string) (transcriptHeadRow, error) {
 	current := transcriptHeadRow{Session: sessionRow{ID: id, OwnerID: owner}}
 	session := &current.Session
 	err := db.Raw(transcriptHeadQuery, owner, id).Row().Scan(
@@ -119,8 +121,10 @@ func readTranscriptHead(_ context.Context, db *gorm.DB, owner, id string) (trans
 	return current, err
 }
 
-func (r *ConversationStore) cachedTranscriptState(ctx context.Context, key latestTranscriptKey, page *latestTranscriptPage) (*run.TranscriptState, bool, error) {
-	state, err := r.TranscriptState(ctx, key.owner, key.session)
+func (r *ConversationStore) cachedTranscriptState(ctx context.Context, key latestTranscriptKey,
+	page *latestTranscriptPage,
+) (*run.TranscriptState, bool, error) {
+	state, err := r.TranscriptSyncState(ctx, key.owner, key.session)
 	if err != nil {
 		return nil, false, err
 	}

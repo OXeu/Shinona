@@ -25,7 +25,6 @@ const (
 )
 
 func (r *handler) syncTranscript(c *gin.Context) {
-	zstd := httpserver.NegotiateZstd(c.Writer, c.Request)
 	var path resourceID
 	if !bind(c, &path, false) {
 		return
@@ -70,7 +69,7 @@ func (r *handler) syncTranscript(c *gin.Context) {
 		IncludeEarlierTurn: req.GetIncludeEarlierTurn(),
 		RunningRevision:    req.GetRunningRevision(),
 	}
-	if err := r.syncTranscriptResponse(c, owner, path.ID, query, zstd); err != nil {
+	if err := r.syncTranscriptResponse(c, owner, path.ID, query); err != nil {
 		r.writeTranscriptFailure(c, err)
 	}
 }
@@ -106,8 +105,12 @@ func unwrapResponseWriter(w http.ResponseWriter) http.ResponseWriter {
 }
 
 func (r *handler) syncTranscriptResponse(c *gin.Context, owner, sessionID string,
-	query run.TranscriptSyncQuery, zstd bool,
+	query run.TranscriptSyncQuery,
 ) error {
+	unchanged, err := r.checkTranscriptSyncTag(c, owner, sessionID, query.IncludeEarlierTurn)
+	if err != nil || unchanged {
+		return err
+	}
 	ctx := c.Request.Context()
 	load := timing.Start(ctx, "transcript_load")
 	update, err := r.service.TranscriptUpdate(ctx, owner, sessionID, query)
@@ -115,8 +118,12 @@ func (r *handler) syncTranscriptResponse(c *gin.Context, owner, sessionID string
 	if err != nil {
 		return err
 	}
+	var syncState *run.TranscriptSyncState
+	if update != nil {
+		syncState = update.Sync
+	}
 	loadSettings := timing.Start(ctx, "sandbox_settings")
-	settings, err := r.service.Settings(ctx, owner)
+	settings, err := r.service.TranscriptSettings(ctx, owner, syncState)
 	loadSettings()
 	if err != nil {
 		return err
@@ -143,7 +150,13 @@ func (r *handler) syncTranscriptResponse(c *gin.Context, owner, sessionID string
 		if err != nil {
 			return err
 		}
+		tag, err := transcriptSyncTag(update.TranscriptState, settings, update.RunningRevision, query.IncludeEarlierTurn)
+		if err != nil {
+			return err
+		}
+		c.Header(transcriptSyncTagHeader, tag)
 	}
+	zstd := httpserver.NegotiateZstd(c.Writer, c.Request)
 	_, err = writeEncodedTranscriptProtobuf(c, meta, turns, syncChangedTurnField, syncCompleteField, zstd, nil)
 	return err
 }

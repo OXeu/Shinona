@@ -3,7 +3,6 @@ package run
 import (
 	"context"
 	"log/slog"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -14,16 +13,17 @@ import (
 )
 
 type Service struct {
-	logger         atomic.Pointer[slog.Logger]
-	lastStepSweep  atomic.Int64
-	stores         ServiceStores
-	resolve        ResolveTarget
-	projectTargets ListProjectTargets
-	newID          func() string
-	controls       *Controls
-	workspace      WorkspaceTimeouts
-	projectChanges keylock.Locks[sandbox.ProjectKey]
-	terminals      terminalRegistry
+	logger          atomic.Pointer[slog.Logger]
+	lastStepSweep   atomic.Int64
+	stores          ServiceStores
+	resolve         ResolveTarget
+	resolvePolicies ResolveSandboxPolicies
+	projectTargets  ListProjectTargets
+	newID           func() string
+	controls        *Controls
+	workspace       WorkspaceTimeouts
+	projectChanges  keylock.Locks[sandbox.ProjectKey]
+	terminals       terminalRegistry
 }
 
 type Settings struct {
@@ -118,7 +118,7 @@ func (s *Service) prepareQueued(ctx context.Context, item Run) (Run, error) {
 	if err != nil {
 		return Run{}, err
 	}
-	settings, err := s.settingsFor(ctx, item.OwnerID, target)
+	settings, err := s.settingsForPolicies(ctx, item.OwnerID, target.Policies(item.OwnerID), nil)
 	if err != nil {
 		return Run{}, err
 	}
@@ -220,14 +220,6 @@ func (s *Service) RevertTurn(ctx context.Context, owner, sessionID, turnID, expe
 	return s.stores.Turns.RevertTurn(ctx, owner, sessionID, turnID, expectedHeadID, time.Now().UTC())
 }
 
-func (s *Service) Settings(ctx context.Context, owner string) (Settings, error) {
-	target, err := s.resolve(ctx, owner, "")
-	if err != nil {
-		return Settings{}, err
-	}
-	return s.settingsFor(ctx, owner, target)
-}
-
 func (s *Service) ComposerDefaults(ctx context.Context, owner string) (*ComposerDefaults, error) {
 	return s.stores.Preferences.ComposerDefaults(ctx, owner)
 }
@@ -238,36 +230,6 @@ func (s *Service) SetComposerDefaults(ctx context.Context, owner string, default
 		return ErrOptions
 	}
 	return s.stores.Preferences.SaveComposerDefaults(ctx, owner, defaults)
-}
-
-func (s *Service) settingsFor(ctx context.Context, owner string, target Target) (Settings, error) {
-	available := target.policies(owner)
-	if len(available) == 0 {
-		return Settings{Available: available}, nil
-	}
-	saved, err := s.stores.Preferences.Policy(ctx, owner)
-	if err != nil {
-		return Settings{}, err
-	}
-	if !slices.Contains(available, saved) {
-		saved = available[0]
-	}
-	return Settings{Available: available, Selected: saved}, nil
-}
-
-func (s *Service) SetPolicy(ctx context.Context, owner string, choice sandbox.Policy) (Settings, error) {
-	target, err := s.resolve(ctx, owner, "")
-	if err != nil {
-		return Settings{}, err
-	}
-	available := target.policies(owner)
-	if !slices.Contains(available, choice) {
-		return Settings{}, ErrPolicy
-	}
-	if err := s.stores.Preferences.SetPolicy(ctx, owner, choice); err != nil {
-		return Settings{}, err
-	}
-	return Settings{Available: available, Selected: choice}, nil
 }
 
 func (s *Service) stopAccountRuns(owner string) {

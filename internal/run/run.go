@@ -112,6 +112,7 @@ var ErrTranscriptExportLimit = errors.New("the transcript is too large for an un
 type TranscriptState struct {
 	Session Session
 	HeadID  string
+	Sync    *TranscriptSyncState
 }
 
 func (t TranscriptState) CheckRevert(expectedHeadID string) error {
@@ -122,6 +123,25 @@ func (t TranscriptState) CheckRevert(expectedHeadID string) error {
 		return ErrHistoryChanged
 	}
 	return nil
+}
+
+// TranscriptSyncState holds metadata read with the latest transcript snapshot.
+type TranscriptSyncState struct {
+	ReadThrough    int
+	QueuedCount    int
+	RunningCount   int
+	ActiveSeqSum   int
+	RunningID      string
+	LiveRevision   int64
+	SavedPolicy    sandbox.Policy
+	HasPersonalSSH bool
+}
+
+func (s TranscriptSyncState) DatabaseRevision() string {
+	if s.RunningID == "" {
+		return ""
+	}
+	return (Run{ID: s.RunningID, LiveRevision: s.LiveRevision}).DatabaseRevision()
 }
 
 type Transcript struct {
@@ -170,7 +190,7 @@ type TranscriptUpdateQuery struct {
 }
 
 type TranscriptUpdate struct {
-	Session            Session
+	TranscriptState
 	Versions           []TurnVersion
 	ChangedTurns       []Run
 	LastOptions        *Options
@@ -360,7 +380,7 @@ type Target struct {
 type ResolveTarget func(ctx context.Context, owner, name string) (Target, error)
 type ListProjectTargets func(ctx context.Context, owner string) ([]Target, error)
 
-func (t Target) policies(owner string) []sandbox.Policy {
+func (t Target) Policies(owner string) []sandbox.Policy {
 	if t.Provider == nil || t.ResolveAgent == nil {
 		return nil
 	}
