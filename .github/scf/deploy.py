@@ -1,82 +1,193 @@
 #!/usr/bin/env python3
-"""Upload the archive to COS, then point the Tencent function at it."""
+"""Upload the archive to COS, then update Tencent SCF code and configuration."""
 
+from dataclasses import dataclass
 import hashlib
 import json
+import logging
 import os
+import re
 import sys
+import threading
 import time
 
 from qcloud_cos import CosConfig, CosS3Client
 from qcloud_cos.cos_exception import CosClientError, CosServiceError
 from tencentcloud.common import credential
 from tencentcloud.common.profile.client_profile import ClientProfile
-from tencentcloud.common.profile.http_profile import HttpProfile
-from tencentcloud.scf.v20180416 import scf_client, models
+from tencentcloud.scf.v20180416 import models, scf_client
 
-REGION = os.environ["SCF_REGION"]
-FUNCTION = os.environ["SCF_FUNCTION_NAME"]
-ARCHIVE = os.environ["SCF_ARCHIVE"]
-BUCKET = os.environ["SCF_COS_BUCKET"]
-BUCKET_REGION = os.environ.get("SCF_COS_REGION") or REGION
-VPC_ID = os.environ["SCF_VPC_ID"]
-SUBNET_ID = os.environ["SCF_SUBNET_ID"]
-ENVIRONMENT_FILE = os.path.join(os.environ.get("TMPDIR", ".tmp"), "runtime.env")
 SETTLE_SECONDS = 300
-POLL_SECONDS = 10
+POLL_SECONDS = 5
+SETTLE_GRACE_SECONDS = 2
 
-# One PUT of the whole archive failed with UserNetworkTooSlow, so the upload
-# runs in small parts over several connections.
-UPLOAD_PART_MIB = 4
-UPLOAD_THREADS = 4
-UPLOAD_TIMEOUT_SECONDS = 120
-UPLOAD_ATTEMPTS = 4
-UPLOAD_RETRIES_PER_PART = 6
-ACCELERATE_DOMAIN = "cos.accelerate.myqcloud.com"
+UPLOAD_PART_MIB = 1
+UPLOAD_THREADS = 2
+UPLOAD_TIMEOUT_SECONDS = 90
+UPLOAD_RETRIES_PER_PART = 5
+UPLOAD_ATTEMPTS = 6
+PROGRESS_STEP_BYTES = 2 << 20
+ACCELERATE_ENDPOINT = "cos.accelerate.myqcloud.com"
+
+NON_RETRYABLE_COS_CODES = frozenset({
+    "NoSuchBucket",
+    "BucketAccelerateNotEnabled",
+    "AccessDenied",
+    "InvalidAccessKeyId",
+    "SignatureDoesNotMatch",
+    "InvalidBucketName",
+})
+
+PENDING_STATUSES = frozenset({"Creating", "Updating", "Publishing", "Deleting"})
+FAILED_STATUSES = frozenset({"CreateFailed", "UpdateFailed", "DeleteFailed", "PublishFailed"})
 
 # The function keeps its data in MySQL, so a runtime environment without a
 # MySQL URL would deploy a function that cannot open the store.
 REQUIRED_KEYS = ("SHINONA_DATABASE", "SHINONA_WEB_ORIGIN")
 DATABASE_SCHEMES = ("mysql://",)
 
+BUCKET_WITH_APPID_RE = re.compile(r"^[a-z0-9][a-z0-9-]*-\d+$")
+TRAILING_APPID_RE = re.compile(r"-\d+$")
 
-def credentials():
-    return credential.Credential(os.environ["TENCENT_SECRET_ID"], os.environ["TENCENT_SECRET_KEY"])
+
+@dataclass(frozen=True)
+class Config:
+    secret_id: str
+    secret_key: str
+    region: str
+    function: str
+    archive: str
+    bucket: str
+    bucket_region: str
+    accelerate: bool
+    vpc_id: str
+    subnet_id: str
+    environment_file: str
 
 
-def client():
+def validate_cos_bucket(bucket: str) -> str:
+    """Ensure SCF_COS_BUCKET includes the -<APPID> suffix required by COS."""
+    if not BUCKET_WITH_APPID_RE.fullmatch(bucket):
+        sys.exit(
+            f"SCF_COS_BUCKET must include the -<APPID> suffix, "
+            f"e.g. build-artifacts-1250000000, not {bucket!r}"
+        )
+    return bucket
+
+
+def scf_bucket_name(bucket: str) -> str:
+    """Return the custom bucket prefix without -<APPID> for SCF APIs."""
+    return TRAILING_APPID_RE.sub("", bucket)
+
+
+def load_config(environ=None) -> Config:
+    """Load deployment configuration from environment variables."""
+    env = os.environ if environ is None else environ
+    region = env["SCF_REGION"]
+    bucket = validate_cos_bucket(env["SCF_COS_BUCKET"])
+    bucket_region = (env.get("SCF_COS_REGION") or "").strip() or region
+    accelerate = (env.get("SCF_COS_ACCELERATE") or "").strip().lower() in {"1", "true", "yes"}
+    tmpdir = env.get("TMPDIR") or ".tmp"
+    return Config(
+        secret_id=env["TENCENT_SECRET_ID"],
+        secret_key=env["TENCENT_SECRET_KEY"],
+        region=region,
+        function=env["SCF_FUNCTION_NAME"],
+        archive=env["SCF_ARCHIVE"],
+        bucket=bucket,
+        bucket_region=bucket_region,
+        accelerate=accelerate,
+        vpc_id=env["SCF_VPC_ID"],
+        subnet_id=env["SCF_SUBNET_ID"],
+        environment_file=os.path.join(tmpdir, "runtime.env"),
+    )
+
+
+def configure_logging() -> None:
+    """Flush stdout immediately and surface qcloud_cos warnings."""
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(line_buffering=True)
+    logger = logging.getLogger("qcloud_cos")
+    logger.setLevel(logging.WARNING)
+    logger.propagate = False
+    if not any(getattr(handler, "_shinona_cos_handler", False) for handler in logger.handlers):
+        handler = logging.StreamHandler(sys.stderr)
+        handler.setLevel(logging.WARNING)
+        handler._shinona_cos_handler = True
+        logger.addHandler(handler)
+
+
+def credentials(config: Config):
+    return credential.Credential(config.secret_id, config.secret_key)
+
+
+def scf_client_for(config: Config):
     profile = ClientProfile()
     profile.httpProfile.endpoint = "scf.tencentcloudapi.com"
-    return scf_client.ScfClient(credentials(), REGION, profile)
+    return scf_client.ScfClient(credentials(config), config.region, profile)
 
 
-def cos_client():
-    accelerate = os.environ.get("SCF_COS_ACCELERATE", "true").lower() != "false"
+def cos_client(config: Config):
     settings = dict(
-        Region=BUCKET_REGION,
-        SecretId=os.environ["TENCENT_SECRET_ID"],
-        SecretKey=os.environ["TENCENT_SECRET_KEY"],
+        SecretId=config.secret_id,
+        SecretKey=config.secret_key,
         Scheme="https",
         Timeout=UPLOAD_TIMEOUT_SECONDS,
         KeepAlive=True,
     )
-    if accelerate:
-        # The runner reaches the bucket across a long path, and the global
-        # acceleration endpoint moves the last hop inside the provider network.
-        settings["Domain"] = ACCELERATE_DOMAIN
-        settings["EnableOldDomain"] = False
-    config = CosConfig(**settings)
-    return CosS3Client(config, retry=UPLOAD_RETRIES_PER_PART)
+    if config.accelerate:
+        # Use Endpoint (not Domain) so cos-python-sdk-v5 prepends <bucket>.
+        settings["Region"] = None
+        settings["Endpoint"] = ACCELERATE_ENDPOINT
+    else:
+        settings["Region"] = config.bucket_region
+        settings["AutoSwitchDomainOnRetry"] = True
+    return CosS3Client(CosConfig(**settings), retry=UPLOAD_RETRIES_PER_PART)
 
 
-def runtime_environment():
-    settings = {}
-    with open(ENVIRONMENT_FILE, encoding="utf-8") as handle:
+def format_cos_error(failure: Exception) -> str:
+    """Format COS errors with HTTP status, error code, request ID, and raw fallback."""
+    if not isinstance(failure, CosServiceError):
+        return str(failure)
+    status = failure.get_status_code()
+    code = failure.get_error_code()
+    message = failure.get_error_msg()
+    request_id = failure.get_request_id()
+    summary = f"HTTP {status} code={code} message={message} request_id={request_id}"
+    if str(failure) == "Response Error Msg Is INVALID" or code == "Unknown":
+        origin = failure.get_origin_msg()
+        if isinstance(origin, bytes):
+            origin = origin.decode("utf-8", errors="replace")
+        snippet = " ".join(str(origin or "").split())[:300]
+        if snippet:
+            summary = f"{summary} raw={snippet!r}"
+    return summary
+
+
+def non_retryable_cos_message(config: Config, action: str, failure: CosServiceError) -> str:
+    detail = format_cos_error(failure)
+    message = f"{action} {config.bucket}: {detail}"
+    if failure.get_error_code() == "BucketAccelerateNotEnabled":
+        message = (
+            f"{message} (enable Global Acceleration on the bucket "
+            "or keep SCF_COS_ACCELERATE=false)"
+        )
+    return message
+
+
+def runtime_environment(environment_file: str) -> dict[str, str]:
+    """Parse runtime.env and validate required SCF environment variables."""
+    settings: dict[str, str] = {}
+    with open(environment_file, encoding="utf-8") as handle:
         for line in handle:
             line = line.strip()
             if not line or line.startswith("#") or "=" not in line:
                 continue
             key, value = line.split("=", 1)
+            key = key.strip()
+            if not key or value == "":
+                # Tencent SCF rejects Variable entries with an empty Value.
+                continue
             settings[key] = value
     for key in REQUIRED_KEYS:
         if not settings.get(key):
@@ -87,73 +198,223 @@ def runtime_environment():
     return settings
 
 
-def archive_digest():
+def archive_digest(archive: str) -> str:
     digest = hashlib.sha256()
-    with open(ARCHIVE, "rb") as handle:
+    with open(archive, "rb") as handle:
         for chunk in iter(lambda: handle.read(1 << 20), b""):
             digest.update(chunk)
     return digest.hexdigest()
 
 
-def bucket_region(cos):
-    # The query answers with the text of an XML element, and COS leaves it blank
-    # for a bucket in the default region, so the text needs trimming before any
-    # comparison. An unreadable answer is a warning: the upload itself is the
-    # check that matters, and a wrong region shows up as a redirect.
+def bucket_region(cos, config: Config) -> None:
+    """Verify the bucket is reachable and in SCF_COS_REGION when reported."""
     try:
-        location = cos.get_bucket_location(Bucket=BUCKET)
-    except (CosClientError, CosServiceError) as failure:
-        print(f"cannot read the region of {BUCKET}: {failure}")
+        location = cos.get_bucket_location(Bucket=config.bucket)
+    except CosServiceError as failure:
+        if failure.get_error_code() in NON_RETRYABLE_COS_CODES:
+            sys.exit(non_retryable_cos_message(config, "cannot access", failure))
+        print(f"cannot read the region of {config.bucket}: {format_cos_error(failure)}")
+        return
+    except CosClientError as failure:
+        print(f"cannot read the region of {config.bucket}: {failure}")
         return
     region = str(location.get("LocationConstraint") or location.get("Location") or "").strip()
     if not region:
-        print(f"bucket {BUCKET} reports no region, which means the default region {BUCKET_REGION}")
+        print(
+            f"bucket {config.bucket} reports no region, "
+            f"which means the default region {config.bucket_region}"
+        )
         return
-    if region != BUCKET_REGION:
-        sys.exit(f"{BUCKET} is in {region} but SCF_COS_REGION says {BUCKET_REGION}")
-    print(f"bucket {BUCKET} answers from {region}")
+    if region != config.bucket_region:
+        sys.exit(f"{config.bucket} is in {region} but SCF_COS_REGION says {config.bucket_region}")
+    print(f"bucket {config.bucket} answers from {region}")
 
 
-def upload_part(cos, key):
-    cos.upload_file(
-        Bucket=BUCKET,
-        Key=key,
-        LocalFilePath=ARCHIVE,
-        PartSize=UPLOAD_PART_MIB,
-        MAXThread=UPLOAD_THREADS,
+def _progress_reporter(bucket: str, key: str):
+    lock = threading.Lock()
+    next_report = 0
+
+    def report(consumed: int, total: int) -> None:
+        nonlocal next_report
+        with lock:
+            if consumed < total and consumed < next_report:
+                return
+            next_report = consumed + PROGRESS_STEP_BYTES
+        percent = (100 * consumed // total) if total else 100
+        print(f"uploading {bucket}/{key}: {consumed}/{total} bytes ({percent}%)", flush=True)
+
+    return report
+
+
+def _object_matches_size(cos, config: Config, key: str, expected: int) -> bool:
+    try:
+        head = cos.head_object(Bucket=config.bucket, Key=key)
+    except CosServiceError as failure:
+        if failure.get_status_code() == 404:
+            return False
+        if failure.get_error_code() in NON_RETRYABLE_COS_CODES:
+            sys.exit(non_retryable_cos_message(config, "cannot access", failure))
+        print(f"cannot check existing object {config.bucket}/{key}: {format_cos_error(failure)}")
+        return False
+    except CosClientError as failure:
+        print(f"cannot check existing object {config.bucket}/{key}: {failure}")
+        return False
+    size = int(head["Content-Length"])
+    if size == expected:
+        print(f"archive already present at {config.bucket}/{key}: {size} bytes")
+        return True
+    print(
+        f"existing object {config.bucket}/{key} holds {size} bytes, "
+        f"expected {expected}; re-uploading"
     )
+    return False
 
 
-def upload(digest):
+def upload(cos, config: Config, digest: str, sleep=time.sleep) -> str:
+    """Upload the archive to COS unless the digest object already matches."""
     # The key carries the content digest, so a new archive never reuses an
     # object that a previous function version points at. It also stays the same
     # across attempts, which lets a retry continue from the parts that arrived.
     key = f"shinona/{digest}.zip"
-    expected = os.path.getsize(ARCHIVE)
-    cos = cos_client()
-    bucket_region(cos)
+    expected = os.path.getsize(config.archive)
+    bucket_region(cos, config)
+    if _object_matches_size(cos, config, key, expected):
+        return key
     for attempt in range(1, UPLOAD_ATTEMPTS + 1):
         try:
-            upload_part(cos, key)
+            cos.upload_file(
+                Bucket=config.bucket,
+                Key=key,
+                LocalFilePath=config.archive,
+                PartSize=UPLOAD_PART_MIB,
+                MAXThread=UPLOAD_THREADS,
+                progress_callback=_progress_reporter(config.bucket, key),
+            )
             break
-        except (CosClientError, CosServiceError) as failure:
+        except CosServiceError as failure:
+            if failure.get_error_code() in NON_RETRYABLE_COS_CODES:
+                sys.exit(non_retryable_cos_message(config, "upload failed for", failure))
+            detail = format_cos_error(failure)
+            print(f"upload attempt {attempt} of {UPLOAD_ATTEMPTS} failed: {detail}")
+            if attempt == UPLOAD_ATTEMPTS:
+                sys.exit(f"giving up after {UPLOAD_ATTEMPTS} attempts: {detail}")
+            sleep(5 * attempt)
+        except CosClientError as failure:
             print(f"upload attempt {attempt} of {UPLOAD_ATTEMPTS} failed: {failure}")
             if attempt == UPLOAD_ATTEMPTS:
                 sys.exit(f"giving up after {UPLOAD_ATTEMPTS} attempts: {failure}")
-            time.sleep(5 * attempt)
-    head = cos.head_object(Bucket=BUCKET, Key=key)
+            sleep(5 * attempt)
+    head = cos.head_object(Bucket=config.bucket, Key=key)
     size = int(head["Content-Length"])
     if size != expected:
-        sys.exit(f"{BUCKET}/{key} holds {size} bytes, expected {expected}")
-    print(f"uploaded {ARCHIVE} to {BUCKET}/{key}: {size} bytes in parts of {UPLOAD_PART_MIB} MiB")
+        sys.exit(f"{config.bucket}/{key} holds {size} bytes, expected {expected}")
+    print(
+        f"uploaded {config.archive} to {config.bucket}/{key}: "
+        f"{size} bytes in parts of {UPLOAD_PART_MIB} MiB"
+    )
     return key
 
 
-def update(scf, settings, key):
+def get_function(scf, config: Config):
+    request = models.GetFunctionRequest()
+    request.FunctionName = config.function
+    request.ShowCode = "FALSE"
+    return scf.GetFunction(request)
+
+
+def format_status_reason(function) -> str:
+    parts = []
+    desc = (getattr(function, "StatusDesc", None) or "").strip()
+    if desc:
+        parts.append(desc)
+    for item in getattr(function, "StatusReasons", None) or []:
+        code = (getattr(item, "ErrorCode", None) or "").strip()
+        msg = (getattr(item, "ErrorMessage", None) or "").strip()
+        if code and msg:
+            parts.append(f"{code}: {msg}")
+        elif code or msg:
+            parts.append(code or msg)
+    return "; ".join(parts)
+
+
+def wait_for_idle(scf, config: Config, sleep=time.sleep):
+    """Ensure the function is not mid-operation before starting a new update."""
+    deadline = time.monotonic() + SETTLE_SECONDS
+    first = True
+    while first or time.monotonic() < deadline:
+        function = get_function(scf, config)
+        status = function.Status
+        reason = format_status_reason(function)
+        if first:
+            print(
+                f"current function={config.function} "
+                f"type={getattr(function, 'Type', '') or ''} "
+                f"runtime={getattr(function, 'Runtime', '') or ''} "
+                f"status={status or ''} "
+                f"handler={getattr(function, 'Handler', '') or ''}"
+            )
+            first = False
+        if status == "Active":
+            return function
+        if status == "UpdateFailed":
+            print(
+                f"warning: {config.function} is in UpdateFailed ({reason}); "
+                "attempting recovery"
+            )
+            return function
+        if status in PENDING_STATUSES:
+            print(f"waiting for idle status={status} reason={reason}", flush=True)
+            sleep(POLL_SECONDS)
+            continue
+        if status in FAILED_STATUSES or (status and status.endswith("Failed")):
+            sys.exit(f"{config.function} is in {status}: {reason}")
+        sys.exit(f"{config.function} has unexpected status {status!r}: {reason}")
+    sys.exit(f"{config.function} did not become idle within {SETTLE_SECONDS} seconds")
+
+
+def settle(scf, config: Config, sleep=time.sleep, grace_seconds=SETTLE_GRACE_SECONDS):
+    """Poll GetFunction until the function becomes Active or reaches a Failed status."""
+    deadline = time.monotonic() + SETTLE_SECONDS
+    while time.monotonic() < deadline:
+        function = get_function(scf, config)
+        status = function.Status
+        reason = format_status_reason(function)
+        print(f"status={status} reason={reason}", flush=True)
+        if status == "Active":
+            if grace_seconds > 0:
+                sleep(grace_seconds)
+            return function
+        if status in FAILED_STATUSES or (status and status.endswith("Failed")):
+            sys.exit(f"{config.function} reached {status}: {reason}")
+        sleep(POLL_SECONDS)
+    sys.exit(f"{config.function} did not become active within {SETTLE_SECONDS} seconds")
+
+
+def update_code(scf, config: Config, key: str, current) -> None:
+    """Update function code from the uploaded COS object."""
+    bucket_prefix = scf_bucket_name(config.bucket)
     code = models.Code()
-    code.CosBucketName = BUCKET
+    code.CosBucketName = bucket_prefix
     code.CosObjectName = "/" + key
-    code.CosBucketRegion = BUCKET_REGION
+    code.CosBucketRegion = config.bucket_region
+    request = models.UpdateFunctionCodeRequest()
+    request.FunctionName = config.function
+    request.Code = code
+    namespace = getattr(current, "Namespace", None)
+    if namespace:
+        request.Namespace = namespace
+    handler = getattr(current, "Handler", None)
+    if getattr(current, "Type", None) != "HTTP" and handler:
+        request.Handler = handler
+    response = scf.UpdateFunctionCode(request)
+    print(
+        f"updated code for {config.function} from {bucket_prefix}/{key} "
+        f"({config.bucket_region}): {response.RequestId}"
+    )
+
+
+def update_configuration(scf, config: Config, settings: dict[str, str], current) -> None:
+    """Update function environment variables and VPC configuration."""
     variables = []
     for name, value in settings.items():
         variable = models.Variable()
@@ -163,44 +424,55 @@ def update(scf, settings, key):
     environment = models.Environment()
     environment.Variables = variables
     vpc = models.VpcConfig()
-    vpc.VpcId = VPC_ID
-    vpc.SubnetId = SUBNET_ID
+    vpc.VpcId = config.vpc_id
+    vpc.SubnetId = config.subnet_id
     request = models.UpdateFunctionConfigurationRequest()
-    request.FunctionName = FUNCTION
-    request.Runtime = "CustomRuntime"
-    request.Handler = "scf_bootstrap"
-    request.Code = code
+    request.FunctionName = config.function
+    namespace = getattr(current, "Namespace", None)
+    if namespace:
+        request.Namespace = namespace
     request.Environment = environment
     request.VpcConfig = vpc
     response = scf.UpdateFunctionConfiguration(request)
-    print(f"updated {FUNCTION} from {BUCKET}/{key} in {VPC_ID}/{SUBNET_ID}: {response.RequestId}")
+    print(
+        f"updated configuration for {config.function} in "
+        f"{config.vpc_id}/{config.subnet_id}: {response.RequestId}"
+    )
 
 
-def settle(scf):
-    deadline = time.monotonic() + SETTLE_SECONDS
-    while time.monotonic() < deadline:
-        request = models.GetFunctionRequest()
-        request.FunctionName = FUNCTION
-        function = scf.GetFunction(request).FunctionInfo
-        status = function.Status
-        print(f"status={status} status_reason={function.StatusReason or ''}")
-        if status == "Active":
-            return
-        if status in {"CreateFailed", "UpdateFailed", "DeleteFailed"}:
-            sys.exit(f"{FUNCTION} reached {status}: {function.StatusReason}")
-        time.sleep(POLL_SECONDS)
-    sys.exit(f"{FUNCTION} did not become active within {SETTLE_SECONDS} seconds")
+def deploy(
+    config: Config,
+    cos=None,
+    scf=None,
+    sleep=time.sleep,
+    grace_seconds=SETTLE_GRACE_SECONDS,
+) -> dict[str, str]:
+    """Run the full COS upload + SCF code and configuration deployment."""
+    settings = runtime_environment(config.environment_file)
+    if not os.path.exists(config.archive):
+        sys.exit(f"SCF_ARCHIVE does not exist: {config.archive}")
+    cos = cos_client(config) if cos is None else cos
+    scf = scf_client_for(config) if scf is None else scf
+    key = upload(cos, config, archive_digest(config.archive), sleep=sleep)
+    current = wait_for_idle(scf, config, sleep=sleep)
+    update_code(scf, config, key, current)
+    current = settle(scf, config, sleep=sleep, grace_seconds=grace_seconds)
+    update_configuration(scf, config, settings, current)
+    settle(scf, config, sleep=sleep, grace_seconds=grace_seconds)
+    summary = {
+        "function": config.function,
+        "object": f"{config.bucket}/{key}",
+        "scf_bucket": scf_bucket_name(config.bucket),
+        "region": config.region,
+        "vpc": config.vpc_id,
+    }
+    print(json.dumps(summary))
+    return summary
 
 
-def main():
-    settings = runtime_environment()
-    if not os.path.exists(ARCHIVE):
-        sys.exit(f"SCF_ARCHIVE does not exist: {ARCHIVE}")
-    key = upload(archive_digest())
-    scf = client()
-    update(scf, settings, key)
-    settle(scf)
-    print(json.dumps({"function": FUNCTION, "object": f"{BUCKET}/{key}", "region": REGION, "vpc": VPC_ID}))
+def main() -> None:
+    configure_logging()
+    deploy(load_config())
 
 
 if __name__ == "__main__":
