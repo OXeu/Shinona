@@ -79,8 +79,8 @@ durable_wait_for_pid() {
 
 durable_probe() {
 	if [ ! -f "$dir/exit" ] && ! durable_running; then
-		sleep 0.05 2>/dev/null || sleep 1
-		if [ ! -f "$dir/exit" ] && ! durable_running; then
+		# Recheck in case the worker replaced its starting marker or exited.
+		if ! durable_running && [ ! -f "$dir/exit" ]; then
 			printf 'LOST\n'
 			return
 		fi

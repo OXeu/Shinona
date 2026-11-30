@@ -34,12 +34,145 @@ func TestDurableCommandValidatesBeforeExec(t *testing.T) {
 			if _, err := RunDurableCommand(t.Context(), nil, tt.key, tt.command, DurableExecOptions{}); err == nil {
 				t.Fatal("invalid command accepted")
 			}
+			if _, err := StartDurableCommand(t.Context(), nil, tt.key, tt.command); err == nil {
+				t.Fatal("invalid command accepted by start")
+			}
 		})
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	if _, err := RunDurableCommand(ctx, nil, "call", Command{Program: "bash"}, DurableExecOptions{}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("pre-canceled command returned %v", err)
+	}
+	if _, err := StartDurableCommand(ctx, nil, "call", Command{Program: "sh"}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("pre-canceled start returned %v", err)
+	}
+	if _, err := ProbeDurableCommand(ctx, nil, "call", 0); !errors.Is(err, context.Canceled) {
+		t.Fatalf("pre-canceled probe returned %v", err)
+	}
+	if _, err := ProbeDurableCommand(t.Context(), nil, "", 0); err == nil {
+		t.Fatal("probe accepted an empty key")
+	}
+}
+
+func TestStartAndProbeDurableCommand(t *testing.T) {
+	const dir = "/tmp/.shinona-jobs/1f6050b3fdd005dab68197535bc53fc5"
+	steps := []struct{ operation, output string }{
+		{"durable-start", "RUNNING 1 0"},
+		{"durable-probe", "RUNNING 2 0"},
+		{"durable-probe", "DONE 5 4 4"},
+		{"durable-read", "out"},
+		{"durable-read", "warn"},
+	}
+	calls := 0
+	ws := durableMockWorkspace{exec: func(_ context.Context, command Command) (Result, error) {
+		operation := command.Args[2]
+		if calls >= len(steps) || operation != steps[calls].operation || command.Args[3] != dir {
+			t.Fatalf("unexpected operation %q in %q on call %d", operation, command.Args[3], calls)
+		}
+		if calls == 3 && (command.StdoutLimit != 3 || command.Args[4] != "stdout" || command.Args[5] != "3") {
+			t.Fatalf("stdout capture command = %+v", command)
+		}
+		if calls == 4 && (command.StdoutLimit != DefaultOutputLimit || command.Args[4] != "stderr") {
+			t.Fatalf("stderr capture command = %+v", command)
+		}
+		result := Result{Stdout: steps[calls].output}
+		calls++
+		return result, nil
+	}}
+	snapshot, err := StartDurableCommand(t.Context(), ws, "call-once", Command{Program: "sh", StdoutLimit: 3})
+	if err != nil || snapshot != (DurableSnapshot{State: DurableRunning}) || calls != 1 {
+		t.Fatalf("start = %+v, %v, after %d calls", snapshot, err, calls)
+	}
+	snapshot, err = ProbeDurableCommand(t.Context(), ws, "call-once", 3)
+	if err != nil || snapshot != (DurableSnapshot{State: DurableRunning}) || calls != 2 {
+		t.Fatalf("first probe = %+v, %v, after %d calls", snapshot, err, calls)
+	}
+	snapshot, err = ProbeDurableCommand(t.Context(), ws, "call-once", 3)
+	want := DurableSnapshot{State: DurableDone, Result: Result{ExitCode: 5, Stdout: "out", Stderr: "warn", Truncated: true}}
+	if err != nil || snapshot != want || calls != len(steps) {
+		t.Fatalf("second probe = %+v, %v, after %d calls", snapshot, err, calls)
+	}
+}
+
+func TestStartDurableCommandCapturesImmediateCompletion(t *testing.T) {
+	var calls []string
+	ws := durableMockWorkspace{exec: func(_ context.Context, command Command) (Result, error) {
+		operation := command.Args[2]
+		calls = append(calls, operation)
+		switch operation {
+		case "durable-start":
+			return Result{Stdout: "DONE 7 3 0"}, nil
+		case "durable-read":
+			if command.StdoutLimit != DefaultOutputLimit || command.Args[4] != "stdout" {
+				t.Fatalf("unexpected read command %+v", command)
+			}
+			return Result{Stdout: "ok\n"}, nil
+		default:
+			t.Fatalf("unexpected operation %q", operation)
+			return Result{}, nil
+		}
+	}}
+	snapshot, err := StartDurableCommand(t.Context(), ws, "call", Command{Program: "sh"})
+	want := DurableSnapshot{State: DurableDone, Result: Result{ExitCode: 7, Stdout: "ok\n"}}
+	if err != nil || snapshot != want || !slices.Equal(calls, []string{"durable-start", "durable-read"}) {
+		t.Fatalf("start = %+v, %v, calls %v", snapshot, err, calls)
+	}
+}
+
+func TestNonBlockingDurableCommandLost(t *testing.T) {
+	readErr := errors.New("read failed")
+	for _, tt := range []struct {
+		name      string
+		operation string
+		size      string
+		partial   string
+		err       error
+	}{
+		{name: "start", operation: "durable-start", size: "1", partial: "a"},
+		{name: "probe", operation: "durable-probe", size: "1", partial: "b"},
+		{name: "missing job", operation: "durable-probe", size: "0"},
+		{name: "capture error", operation: "durable-probe", size: "1", partial: "c", err: readErr},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var calls []string
+			ws := durableMockWorkspace{exec: func(_ context.Context, command Command) (Result, error) {
+				operation := command.Args[2]
+				calls = append(calls, operation)
+				switch operation {
+				case tt.operation:
+					return Result{Stdout: "LOST"}, nil
+				case "durable-output":
+					return Result{Stdout: "RUNNING 0 " + tt.size}, nil
+				case "durable-read":
+					return Result{Stdout: tt.partial}, tt.err
+				default:
+					t.Fatalf("unexpected operation %q", operation)
+					return Result{}, nil
+				}
+			}}
+			var snapshot DurableSnapshot
+			var err error
+			if tt.operation == "durable-start" {
+				snapshot, err = StartDurableCommand(t.Context(), ws, "call", Command{Program: "sh"})
+			} else {
+				snapshot, err = ProbeDurableCommand(t.Context(), ws, "call", MaxFileBytes+1)
+			}
+			want := DurableSnapshot{State: DurableLost, Result: Result{Stderr: tt.partial}}
+			if err == nil || !strings.HasPrefix(err.Error(), "durable command terminated without an exit code") || snapshot != want {
+				t.Fatalf("lost snapshot = %+v, %v", snapshot, err)
+			}
+			if tt.err != nil && !errors.Is(err, tt.err) {
+				t.Fatalf("capture error missing from %v", err)
+			}
+			wantCalls := []string{tt.operation, "durable-output"}
+			if tt.partial != "" {
+				wantCalls = append(wantCalls, "durable-read")
+			}
+			if !slices.Equal(calls, wantCalls) {
+				t.Fatalf("calls = %v, want %v", calls, wantCalls)
+			}
+		})
 	}
 }
 
