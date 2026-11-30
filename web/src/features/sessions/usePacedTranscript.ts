@@ -4,8 +4,9 @@ import type { Ref } from 'vue'
 import { useMediaQuery } from '../../shared/ui/useMediaQuery'
 import type { AgentSession } from './sessionApi'
 import { TranscriptPacer } from './transcriptPacer'
+import type { TurnRevealState } from './transcriptPacer'
 
-const FRAME_INTERVAL_MS = 32
+const FRAME_INTERVAL_MS = 12
 
 function monotonicNow(): number {
   return typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now()
@@ -19,7 +20,7 @@ export function usePacedTranscript(source: Readonly<Ref<AgentSession | null>>) {
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
   const pacer = new TranscriptPacer()
   const displayedSession = shallowRef<AgentSession | null>(source.value)
-  const revealingTurnIds = shallowRef<ReadonlySet<string>>(new Set())
+  const turnReveals = shallowRef<ReadonlyMap<string, TurnRevealState>>(new Map())
   let frameId: number | undefined
   let lastDraw = 0
 
@@ -33,7 +34,7 @@ export function usePacedTranscript(source: Readonly<Ref<AgentSession | null>>) {
   function publish(): void {
     const projected = pacer.project(source.value)
     displayedSession.value = projected.session
-    revealingTurnIds.value = projected.revealingIds
+    turnReveals.value = projected.reveals
   }
 
   function tick(frameNow: number): void {
@@ -87,5 +88,5 @@ export function usePacedTranscript(source: Readonly<Ref<AgentSession | null>>) {
     }
   })
 
-  return { displayedSession, revealingTurnIds }
+  return { displayedSession, turnReveals }
 }

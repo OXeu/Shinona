@@ -1,152 +1,40 @@
+import { parseMarkdownDocument } from '../../shared/markdown'
+import type { TextRevealState } from '../../shared/markdown'
 import type { AgentSession, RunStatus, Turn, TurnPart } from './sessionApi'
+import {
+  advanceTextTrack,
+  advanceThinkingDetails,
+  cloneTrack,
+  collectTurns,
+  createEmptyTrack,
+  createTurnState,
+  isBodyTextPart,
+  MAX_TICK_DT_MS,
+  MIN_REMAINING_MS,
+  MIN_UNITS_PER_SEC,
+  remainingTextUnits,
+  RUNNING_PACE_MS,
+  SETTLE_CATCHUP_MS,
+  snapTurnState,
+  snapTurnToTargets,
+  syncThinkingDetails,
+  toTextRevealState,
+  trackCoveredUnits,
+  unfoldedSucceededIndex,
+  updateTextTrack,
+} from './transcriptTracks'
+import type { TurnPaceState } from './transcriptTracks'
 
-const RUNNING_PACE_MS = 2_400
-const SETTLE_CATCHUP_MS = 800
-const MIN_CHARS_PER_SEC = 20
-const MIN_TOKENS_PER_SEC = 12
-const MAX_TICK_DT_MS = 250
-const MIN_REMAINING_MS = 16
-
-interface StreamTrack {
-  cursor: number
-  target: number
-  deadline: number
-  minRate: number
+export interface TurnRevealState {
+  revealing: boolean
+  output?: TextRevealState
+  parts?: ReadonlyMap<number, TextRevealState>
+  enteringParts?: ReadonlySet<number>
 }
 
-interface TurnPaceState {
-  status: RunStatus
-  visible: StreamTrack
-  lastVisibleText: string
-  details: Map<string, StreamTrack>
-}
-
-export interface PacedProjection {
+interface PacedProjection {
   session: AgentSession | null
-  revealingIds: ReadonlySet<string>
-}
-
-function safeSliceEnd(text: string, index: number): number {
-  const clamped = Math.max(0, Math.min(text.length, Math.floor(index)))
-  if (clamped === 0 || clamped >= text.length) return clamped
-  const prev = text.charCodeAt(clamped - 1)
-  const curr = text.charCodeAt(clamped)
-  if (prev >= 0xd800 && prev <= 0xdbff && curr >= 0xdc00 && curr <= 0xdfff) {
-    return clamped - 1
-  }
-  return clamped
-}
-
-function commonPrefixLength(a: string, b: string): number {
-  const limit = Math.min(a.length, b.length)
-  let i = 0
-  while (i < limit && a.charCodeAt(i) === b.charCodeAt(i)) {
-    i++
-  }
-  return safeSliceEnd(b, i)
-}
-
-function createTrack(target: number, deadline: number, minRate: number, snap: boolean): StreamTrack {
-  return {
-    cursor: snap ? target : 0,
-    target,
-    deadline,
-    minRate,
-  }
-}
-
-function updateTrack(track: StreamTrack, nextTarget: number, durationMs: number, minRate: number, now: number, snap: boolean): void {
-  track.minRate = minRate
-  if (snap) {
-    track.cursor = nextTarget
-    track.target = nextTarget
-    track.deadline = now
-    return
-  }
-  if (nextTarget < track.cursor) track.cursor = nextTarget
-  if (nextTarget > track.target) track.deadline = now + durationMs
-  track.target = nextTarget
-}
-
-function advanceTrack(track: StreamTrack, dtMs: number, now: number): boolean {
-  if (track.cursor >= track.target) return false
-  const remaining = track.target - track.cursor
-  const remainingSec = Math.max(MIN_REMAINING_MS, track.deadline - now) / 1000
-  const rate = Math.max(track.minRate, remaining / remainingSec)
-  track.cursor = Math.min(track.target, track.cursor + rate * (dtMs / 1000))
-  return track.cursor < track.target
-}
-
-function snapTrack(track: StreamTrack): void {
-  track.cursor = track.target
-}
-
-function sumVisibleTextLength(parts: TurnPart[]): number {
-  let total = 0
-  for (const part of parts) {
-    if (part.kind === 'text') total += part.text?.length ?? 0
-  }
-  return total
-}
-
-function detailTargets(parts: TurnPart[]): Map<string, { target: number; minRate: number }> {
-  const targets = new Map<string, { target: number; minRate: number }>()
-  for (const [index, part] of parts.entries()) {
-    if (part.kind === 'thinking') {
-      targets.set('thinking:' + index, { target: part.text?.length ?? 0, minRate: MIN_CHARS_PER_SEC })
-      if (part.estimatedTokens !== undefined) {
-        targets.set('tokens:' + index, { target: part.estimatedTokens, minRate: MIN_TOKENS_PER_SEC })
-      }
-    } else if (part.kind === 'tool') {
-      targets.set('tool:' + index, { target: part.output?.length ?? 0, minRate: MIN_CHARS_PER_SEC })
-    }
-  }
-  return targets
-}
-
-function unfoldedSucceededIndex(turn: Turn): number {
-  if (turn.output.trim()) return -1
-  return turn.parts.findLastIndex((part) => part.kind === 'text' && !!part.text?.trim())
-}
-
-function sliceVisibleParts(parts: TurnPart[], budget: number): { texts: Map<number, string>; lastNonEmpty: string } {
-  let remaining = Math.max(0, Math.floor(budget))
-  const texts = new Map<number, string>()
-  let lastNonEmpty = ''
-  for (const [index, part] of parts.entries()) {
-    if (part.kind !== 'text') continue
-    const full = part.text ?? ''
-    let shown = ''
-    if (remaining >= full.length) {
-      shown = full
-      remaining -= full.length
-    } else if (remaining > 0) {
-      shown = full.slice(0, safeSliceEnd(full, remaining))
-      remaining = 0
-    }
-    texts.set(index, shown)
-    if (full.trim()) lastNonEmpty = shown
-  }
-  return { texts, lastNonEmpty }
-}
-
-function collectTurns(session: AgentSession): Turn[] {
-  return session.earlierTurn ? [session.earlierTurn, ...session.turns] : session.turns
-}
-
-function syncDetails(state: TurnPaceState, parts: TurnPart[], durationMs: number, now: number, snap: boolean): void {
-  const targets = detailTargets(parts)
-  for (const key of state.details.keys()) {
-    if (!targets.has(key)) state.details.delete(key)
-  }
-  for (const [key, spec] of targets) {
-    const existing = state.details.get(key)
-    if (!existing) {
-      state.details.set(key, createTrack(spec.target, now + durationMs, spec.minRate, snap))
-    } else {
-      updateTrack(existing, spec.target, durationMs, spec.minRate, now, snap)
-    }
-  }
+  reveals: ReadonlyMap<string, TurnRevealState>
 }
 
 export class TranscriptPacer {
@@ -180,76 +68,115 @@ export class TranscriptPacer {
   }
 
   private syncTurn(turn: Turn, now: number, snapAll: boolean): boolean {
-    const existing = this.turns.get(turn.id)
-    if (!existing) {
-      const snapNew = snapAll || turn.status !== 'RUNNING'
-      const state: TurnPaceState = {
-        status: turn.status,
-        visible: createTrack(0, now, MIN_CHARS_PER_SEC, snapNew),
-        lastVisibleText: '',
-        details: new Map(),
-      }
+    let state = this.turns.get(turn.id)
+    const isNew = !state
+    if (!state) {
+      state = createTurnState(turn.status, now)
       this.turns.set(turn.id, state)
-      return this.applyTurnTargets(state, turn, now, snapNew, true)
     }
-    return this.applyTurnTargets(existing, turn, now, snapAll, false)
+    return this.applyTurnTargets(state, turn, now, snapAll || (isNew && turn.status !== 'RUNNING'), isNew)
   }
 
   private applyTurnTargets(state: TurnPaceState, turn: Turn, now: number, snapAll: boolean, isNew: boolean): boolean {
     const prevStatus = state.status
     state.status = turn.status
-    if (turn.status === 'FAILED' || turn.status === 'STOPPED' || snapAll) {
-      this.snapTurnToTargets(state, turn, now)
+    if (turn.status === 'FAILED' || turn.status === 'STOPPED' || turn.status === 'QUEUED' || snapAll) {
+      snapTurnToTargets(state, turn, now)
       return false
     }
-    if (turn.status === 'QUEUED') {
-      updateTrack(state.visible, 0, RUNNING_PACE_MS, MIN_CHARS_PER_SEC, now, true)
-      syncDetails(state, turn.parts, RUNNING_PACE_MS, now, true)
-      state.lastVisibleText = ''
-      return false
-    }
+    state.live = true
     if (turn.status === 'RUNNING') {
-      updateTrack(state.visible, sumVisibleTextLength(turn.parts), RUNNING_PACE_MS, MIN_CHARS_PER_SEC, now, false)
-      syncDetails(state, turn.parts, RUNNING_PACE_MS, now, false)
-      state.lastVisibleText = sliceVisibleParts(turn.parts, state.visible.cursor).lastNonEmpty
+      this.syncRunningBody(state, turn.parts, now)
+      const blocker = this.blockingBodyIndex(state)
+      syncThinkingDetails(state, turn.parts, RUNNING_PACE_MS, now, false, blocker)
       return this.isTurnPending(state)
     }
     return this.applySucceededTargets(state, turn, prevStatus, isNew, now)
   }
 
-  private applySucceededTargets(state: TurnPaceState, turn: Turn, prevStatus: RunStatus, isNew: boolean, now: number): boolean {
-    const unfolded = unfoldedSucceededIndex(turn)
-    const fullText = turn.output.trim() ? turn.output : (unfolded >= 0 ? (turn.parts[unfolded]?.text ?? '') : '')
-    if (!isNew && prevStatus === 'SUCCEEDED' && state.visible.cursor < state.visible.target && state.visible.target === fullText.length) {
-      syncDetails(state, turn.parts, SETTLE_CATCHUP_MS, now, false)
-      return this.isTurnPending(state)
+  private syncRunningBody(state: TurnPaceState, parts: TurnPart[], now: number): void {
+    const nextOrder: number[] = []
+    for (const [index, part] of parts.entries()) {
+      if (isBodyTextPart(part)) nextOrder.push(index)
     }
-    const canReveal = !isNew && (prevStatus === 'RUNNING' || prevStatus === 'QUEUED') && fullText.length > 0
-    if (!canReveal) {
-      this.snapTurnToTargets(state, turn, now)
+    const orderSet = new Set(nextOrder)
+    for (const key of state.bodyParts.keys()) {
+      if (!orderSet.has(key)) state.bodyParts.delete(key)
+    }
+    let workAdded = false
+    for (const index of nextOrder) {
+      const nextDoc = parseMarkdownDocument(parts[index]?.text ?? '')
+      let track = state.bodyParts.get(index)
+      if (!track) {
+        track = createEmptyTrack()
+        state.bodyParts.set(index, track)
+      }
+      const prevPlain = track.doc.plainText
+      const prevCovered = trackCoveredUnits(track)
+      updateTextTrack(track, nextDoc, false, RUNNING_PACE_MS)
+      if (remainingTextUnits(track) > 0 && (trackCoveredUnits(track) > prevCovered || nextDoc.plainText !== prevPlain)) {
+        workAdded = true
+      }
+    }
+    state.bodyOrder = nextOrder
+    state.outputTrack = null
+    if (workAdded) state.bodyDeadline = now + RUNNING_PACE_MS
+  }
+
+  private applySucceededTargets(state: TurnPaceState, turn: Turn, prevStatus: RunStatus, isNew: boolean, now: number): boolean {
+    const hasOutput = !!turn.output.trim()
+    const unfolded = unfoldedSucceededIndex(turn)
+    const prevIdx = state.bodyOrder.at(-1)
+    const prevBody = prevIdx !== undefined ? state.bodyParts.get(prevIdx) : undefined
+    if (!isNew && prevStatus === 'SUCCEEDED') {
+      if (this.keepSucceededCatchup(state, turn, hasOutput, unfolded, now)) {
+        return this.isTurnPending(state)
+      }
+      state.enteringParts.clear()
+      snapTurnToTargets(state, turn, now)
       return false
     }
-    const carried = prevStatus === 'RUNNING' ? commonPrefixLength(state.lastVisibleText, fullText) : 0
-    state.visible.cursor = carried
-    state.visible.target = fullText.length
-    state.visible.deadline = now + SETTLE_CATCHUP_MS
-    state.visible.minRate = MIN_CHARS_PER_SEC
-    state.lastVisibleText = fullText.slice(0, carried)
-    syncDetails(state, turn.parts, SETTLE_CATCHUP_MS, now, false)
+    const canReveal = !isNew && (prevStatus === 'RUNNING' || prevStatus === 'QUEUED') && (hasOutput || unfolded >= 0)
+    if (!canReveal) {
+      snapTurnToTargets(state, turn, now)
+      return false
+    }
+    if (hasOutput) {
+      const carry = prevStatus === 'RUNNING' && prevBody ? cloneTrack(prevBody) : createEmptyTrack()
+      updateTextTrack(carry, parseMarkdownDocument(turn.output), false, SETTLE_CATCHUP_MS)
+      state.outputTrack = carry
+      state.bodyParts.clear()
+      state.bodyOrder = []
+    } else if (unfolded >= 0) {
+      const existing = state.bodyParts.get(unfolded)
+      const track = existing ? cloneTrack(existing) : createEmptyTrack()
+      updateTextTrack(track, parseMarkdownDocument(turn.parts[unfolded]?.text ?? ''), false, SETTLE_CATCHUP_MS)
+      state.bodyParts.clear()
+      state.bodyParts.set(unfolded, track)
+      state.bodyOrder = [unfolded]
+      state.outputTrack = null
+    }
+    if (this.isBodyPending(state)) state.bodyDeadline = now + SETTLE_CATCHUP_MS
+    else state.enteringParts.clear()
+    syncThinkingDetails(state, turn.parts, SETTLE_CATCHUP_MS, now, false, this.blockingBodyIndex(state))
     return this.isTurnPending(state)
   }
 
-  private snapTurnToTargets(state: TurnPaceState, turn: Turn, now: number): void {
-    const unfolded = unfoldedSucceededIndex(turn)
-    let visibleTarget = 0
-    if (turn.status === 'RUNNING') visibleTarget = sumVisibleTextLength(turn.parts)
-    else if (turn.output.trim()) visibleTarget = turn.output.length
-    else if (unfolded >= 0) visibleTarget = turn.parts[unfolded]?.text?.length ?? 0
-    updateTrack(state.visible, visibleTarget, 0, MIN_CHARS_PER_SEC, now, true)
-    syncDetails(state, turn.parts, 0, now, true)
-    state.lastVisibleText = turn.status === 'RUNNING'
-      ? sliceVisibleParts(turn.parts, state.visible.cursor).lastNonEmpty
-      : turn.output
+  private keepSucceededCatchup(state: TurnPaceState, turn: Turn, hasOutput: boolean, unfolded: number, now: number): boolean {
+    if (!this.isTurnPending(state)) return false
+    if (hasOutput && state.outputTrack?.doc.plainText === parseMarkdownDocument(turn.output).plainText) {
+      syncThinkingDetails(state, turn.parts, SETTLE_CATCHUP_MS, now, false, undefined)
+      return true
+    }
+    if (!hasOutput && unfolded >= 0) {
+      const track = state.bodyParts.get(unfolded)
+      const nextDoc = parseMarkdownDocument(turn.parts[unfolded]?.text ?? '')
+      if (track && state.bodyOrder.length === 1 && state.bodyOrder[0] === unfolded && track.doc.plainText === nextDoc.plainText) {
+        syncThinkingDetails(state, turn.parts, SETTLE_CATCHUP_MS, now, false, this.blockingBodyIndex(state))
+        return true
+      }
+    }
+    return false
   }
 
   advance(now: number): boolean {
@@ -257,134 +184,150 @@ export class TranscriptPacer {
     this.lastTick = now
     let pending = false
     for (const state of this.turns.values()) {
-      if (advanceTrack(state.visible, dt, now)) pending = true
-      for (const track of state.details.values()) {
-        if (advanceTrack(track, dt, now)) pending = true
-      }
+      this.advanceBody(state, dt, now)
+      advanceThinkingDetails(state, dt, now, this.blockingBodyIndex(state))
+      if (this.isTurnPending(state)) pending = true
     }
     return pending
   }
 
-  snapAll(): void {
-    for (const state of this.turns.values()) {
-      snapTrack(state.visible)
-      for (const track of state.details.values()) {
-        snapTrack(track)
-      }
+  private advanceBody(state: TurnPaceState, dtMs: number, now: number): void {
+    const remaining = this.remainingBodyUnits(state)
+    if (remaining <= 0 || dtMs <= 0) return
+    const remainingSec = Math.max(MIN_REMAINING_MS, state.bodyDeadline - now) / 1000
+    const rate = Math.max(MIN_UNITS_PER_SEC, remaining / remainingSec)
+    let budget = rate * (dtMs / 1000)
+    if (state.outputTrack) {
+      advanceTextTrack(state.outputTrack, budget)
+      return
+    }
+    for (const index of state.bodyOrder) {
+      if (budget <= 0) break
+      const track = state.bodyParts.get(index)
+      if (track) budget = advanceTextTrack(track, budget)
     }
   }
 
+  snapAll(): void {
+    for (const state of this.turns.values()) {
+      snapTurnState(state)
+    }
+  }
+
+  private remainingBodyUnits(state: TurnPaceState): number {
+    if (state.outputTrack) return remainingTextUnits(state.outputTrack)
+    let total = 0
+    for (const index of state.bodyOrder) {
+      const track = state.bodyParts.get(index)
+      if (track) total += remainingTextUnits(track)
+    }
+    return total
+  }
+
+  private blockingBodyIndex(state: TurnPaceState): number | undefined {
+    for (const index of state.bodyOrder) {
+      const track = state.bodyParts.get(index)
+      if (track && remainingTextUnits(track) > 0) return index
+    }
+    return undefined
+  }
+
+  private isBodyPending(state: TurnPaceState): boolean {
+    if (state.outputTrack && remainingTextUnits(state.outputTrack) > 0) return true
+    return this.blockingBodyIndex(state) !== undefined
+  }
+
   private isTurnPending(state: TurnPaceState): boolean {
-    if (state.visible.cursor < state.visible.target) return true
-    for (const track of state.details.values()) {
-      if (track.cursor < track.target) return true
+    if (this.isBodyPending(state)) return true
+    for (const entry of state.thinkingParts.values()) {
+      if (remainingTextUnits(entry.track) > 0) return true
+    }
+    for (const tok of state.tokenTracks.values()) {
+      if (tok.cursor < tok.target) return true
     }
     return false
   }
 
   project(session: AgentSession | null): PacedProjection {
-    if (!session) return { session: null, revealingIds: new Set() }
-    const revealingIds = new Set<string>()
+    if (!session) return { session: null, reveals: new Map() }
+    const reveals = new Map<string, TurnRevealState>()
     let anyChanged = false
     const turns = session.turns.map((turn) => {
-      const projected = this.projectTurn(turn, revealingIds)
+      const projected = this.projectTurn(turn, reveals)
       if (projected !== turn) anyChanged = true
       return projected
     })
     let earlierTurn = session.earlierTurn
     if (earlierTurn) {
-      const projectedEarlier = this.projectTurn(earlierTurn, revealingIds)
+      const projectedEarlier = this.projectTurn(earlierTurn, reveals)
       if (projectedEarlier !== earlierTurn) {
         earlierTurn = projectedEarlier
         anyChanged = true
       }
     }
-    if (!anyChanged) return { session, revealingIds }
-    return {
-      session: { ...session, turns, earlierTurn },
-      revealingIds,
-    }
+    if (!anyChanged) return { session, reveals }
+    return { session: { ...session, turns, earlierTurn }, reveals }
   }
 
-  private projectTurn(turn: Turn, revealingIds: Set<string>): Turn {
+  private projectTurn(turn: Turn, reveals: Map<string, TurnRevealState>): Turn {
     const state = this.turns.get(turn.id)
-    if (!state || !this.isTurnPending(state)) return turn
-    if (turn.status === 'SUCCEEDED' && state.visible.cursor < state.visible.target) {
-      revealingIds.add(turn.id)
+    if (!state) return turn
+    const blocker = this.blockingBodyIndex(state)
+    const revealing = this.isBodyPending(state)
+    if (turn.status !== 'RUNNING' && !revealing) {
+      state.enteringParts.clear()
     }
-    const parts = this.projectParts(state, turn)
-    let output = turn.output
-    if (turn.status === 'SUCCEEDED' && turn.output.trim() && state.visible.cursor < state.visible.target) {
-      output = turn.output.slice(0, safeSliceEnd(turn.output, state.visible.cursor))
+    const { parts, partsChanged, partReveals } = this.projectParts(state, turn, blocker)
+    const outputReveal = state.outputTrack ? toTextRevealState(state.outputTrack) : undefined
+    if (revealing || outputReveal || partReveals.size > 0 || state.enteringParts.size > 0) {
+      reveals.set(turn.id, {
+        revealing,
+        output: outputReveal,
+        parts: partReveals.size > 0 ? partReveals : undefined,
+        enteringParts: state.enteringParts.size > 0 ? new Set(state.enteringParts) : undefined,
+      })
     }
-    if (turn.status === 'RUNNING') {
-      state.lastVisibleText = sliceVisibleParts(turn.parts, state.visible.cursor).lastNonEmpty
-    } else if (turn.status === 'SUCCEEDED') {
-      const unfolded = unfoldedSucceededIndex(turn)
-      state.lastVisibleText = turn.output.trim() ? output : (unfolded >= 0 ? (parts[unfolded]?.text ?? '') : '')
-    }
-    return { ...turn, output, parts }
+    return partsChanged ? { ...turn, parts } : turn
   }
 
-  private projectParts(state: TurnPaceState, turn: Turn): TurnPart[] {
-    const isRunning = turn.status === 'RUNNING'
-    const unfolded = turn.status === 'SUCCEEDED' ? unfoldedSucceededIndex(turn) : -1
-    const visibleSlice = isRunning ? sliceVisibleParts(turn.parts, state.visible.cursor).texts : null
-    const nextParts: TurnPart[] = []
-    for (const [index, part] of turn.parts.entries()) {
-      const projected = this.projectSinglePart(state, part, index, isRunning, unfolded, visibleSlice)
-      if (projected) nextParts.push(projected)
-    }
-    return nextParts
-  }
-
-  private projectSinglePart(
+  private projectParts(
     state: TurnPaceState,
-    part: TurnPart,
-    index: number,
-    isRunning: boolean,
-    unfoldedSucceeded: number,
-    visibleSlice: Map<number, string> | null,
-  ): TurnPart | null {
-    if (part.kind === 'text') {
-      if (isRunning && visibleSlice) {
-        const shown = visibleSlice.get(index) ?? ''
-        const full = part.text ?? ''
-        if (full.length > 0 && shown.length === 0) return null
-        return shown === full ? part : { ...part, text: shown }
+    turn: Turn,
+    blocker: number | undefined,
+  ): { parts: TurnPart[]; partsChanged: boolean; partReveals: Map<number, TextRevealState> } {
+    const partReveals = new Map<number, TextRevealState>()
+    const nextParts: TurnPart[] = []
+    let truncated = false
+    let mutated = false
+    for (const [index, part] of turn.parts.entries()) {
+      if (blocker !== undefined && index > blocker) {
+        truncated = true
+        break
       }
-      if (index === unfoldedSucceeded && state.visible.cursor < state.visible.target) {
-        const full = part.text ?? ''
-        return { ...part, text: full.slice(0, safeSliceEnd(full, state.visible.cursor)) }
+      let nextPart = part
+      if (part.kind === 'text') {
+        const track = state.bodyParts.get(index)
+        const reveal = track ? toTextRevealState(track) : undefined
+        if (reveal) partReveals.set(index, reveal)
+      } else if (part.kind !== 'failure') {
+        if (state.live && !state.shownNonText.has(index)) {
+          state.shownNonText.add(index)
+          if (turn.status === 'RUNNING') state.enteringParts.add(index)
+        }
+        if (part.kind === 'thinking') {
+          const entry = state.thinkingParts.get(index)
+          const reveal = entry ? toTextRevealState(entry.track) : undefined
+          if (reveal) partReveals.set(index, reveal)
+          const tok = state.tokenTracks.get(index)
+          if (tok && tok.cursor < tok.target) {
+            nextPart = { ...part, estimatedTokens: Math.max(1, Math.round(tok.cursor)) }
+            mutated = true
+          }
+        }
       }
-      return part
+      nextParts.push(nextPart)
     }
-    if (part.kind === 'thinking') {
-      return this.projectThinkingPart(state, part, index)
-    }
-    if (part.kind === 'tool') {
-      return this.projectToolPart(state, part, index)
-    }
-    return part
-  }
-
-  private projectThinkingPart(state: TurnPaceState, part: TurnPart, index: number): TurnPart {
-    const textTrack = state.details.get('thinking:' + index)
-    const tokenTrack = state.details.get('tokens:' + index)
-    const nextText = textTrack && textTrack.cursor < textTrack.target
-      ? (part.text ?? '').slice(0, safeSliceEnd(part.text ?? '', textTrack.cursor))
-      : part.text
-    const nextTokens = tokenTrack && tokenTrack.cursor < tokenTrack.target
-      ? Math.max(1, Math.round(tokenTrack.cursor))
-      : part.estimatedTokens
-    if (nextText === part.text && nextTokens === part.estimatedTokens) return part
-    return { ...part, text: nextText, estimatedTokens: nextTokens }
-  }
-
-  private projectToolPart(state: TurnPaceState, part: TurnPart, index: number): TurnPart {
-    const track = state.details.get('tool:' + index)
-    if (!track || track.cursor >= track.target) return part
-    const full = part.output ?? ''
-    return { ...part, output: full.slice(0, safeSliceEnd(full, track.cursor)) }
+    const partsChanged = truncated || mutated
+    return { parts: partsChanged ? nextParts : turn.parts, partsChanged, partReveals }
   }
 }

@@ -21,6 +21,7 @@ import type {
   ImageAttachment, PendingAction, PendingMessage, SessionSummary, Turn,
 } from './sessionApi'
 import { attachmentURL } from './sessionApi'
+import type { TurnRevealState } from './transcriptPacer'
 
 const props = defineProps<{
   session: AgentSession | null
@@ -34,7 +35,7 @@ const props = defineProps<{
   hasOlder: boolean
   loadingOlder: boolean
   refreshPaused: boolean
-  revealingTurnIds?: ReadonlySet<string>
+  turnReveals?: ReadonlyMap<string, TurnRevealState>
   errors: Readonly<Partial<Record<string, string>>>
 }>()
 const emit = defineEmits<{
@@ -235,7 +236,7 @@ const messages = computed(() => {
               v-else-if="item.kind === 'agent'"
               :turn="item.turn"
               :now="now"
-              :revealing="!!revealingTurnIds?.has(item.turn.id)"
+              :reveal="turnReveals?.get(item.turn.id)"
               @error="emit('error', 'copy', $event)"
             />
             <ChatSystemMessage

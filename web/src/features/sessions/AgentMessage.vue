@@ -15,8 +15,9 @@ import AgentToolCall from './AgentToolCall.vue'
 import { activityCategories, activityIcons, hasSettled, messageChunks } from './agentMessageParts'
 import { formatCompactTokens } from './presentation'
 import type { Turn, TurnPart } from './sessionApi'
+import type { TurnRevealState } from './transcriptPacer'
 
-const props = defineProps<{ turn: Turn; now: number; revealing?: boolean }>()
+const props = defineProps<{ turn: Turn; now: number; reveal?: TurnRevealState }>()
 const AgentRichContent = defineAsyncComponent(() => import('./AgentRichContent.vue'))
 const emit = defineEmits<{ error: [message: string] }>()
 const processId = useId()
@@ -24,11 +25,12 @@ const openGroups = ref(new Set<number>())
 const copied = ref(false)
 let copiedTimer: number | undefined
 onUnmounted(() => window.clearTimeout(copiedTimer))
-const settled = computed(() => hasSettled(props.turn) && !props.revealing)
+const revealing = computed(() => !!props.reveal?.revealing)
+const settled = computed(() => hasSettled(props.turn) && !revealing.value)
 watch(settled, (isSettled) => {
   if (isSettled) openGroups.value.clear()
 })
-const completed = computed(() => props.turn.status === 'SUCCEEDED' && !props.revealing)
+const completed = computed(() => props.turn.status === 'SUCCEEDED' && !revealing.value)
 const tokenUsage = computed(() => {
   const usage = props.turn.tokenUsage
   return usage ? t('chat.tokenUsage', {
@@ -39,7 +41,7 @@ const tokenUsage = computed(() => {
 })
 const chunks = computed(() => messageChunks(props.turn))
 const lastProcess = computed(() => chunks.value.findLast((chunk) => chunk.kind === 'process'))
-const waiting = computed(() => props.turn.status === 'RUNNING' && chunks.value.at(-1)?.kind !== 'process')
+const waiting = computed(() => props.turn.status === 'RUNNING' && !revealing.value && chunks.value.at(-1)?.kind !== 'process')
 const elapsed = computed(() => {
   if (!props.turn.startedAt) return t('chat.processCompleted')
   const duration = Date.parse(props.turn.updatedAt) - Date.parse(props.turn.startedAt)
@@ -50,12 +52,20 @@ const elapsed = computed(() => {
 })
 const displayedChunks = computed(() => chunks.value.map((chunk) => {
   if (chunk.kind !== 'process') return chunk
-  const active = !settled.value && chunk === chunks.value.at(-1)
+  const active = !hasSettled(props.turn) && chunk === chunks.value.at(-1)
   const summary = completed.value && chunk === lastProcess.value
     ? { text: elapsed.value, icon: 'time-line' }
     : activity(chunk.parts, active)
   return { ...chunk, summary, animate: active && props.turn.status === 'RUNNING' }
 }))
+
+function partReveal(index: number) {
+  return props.reveal?.parts?.get(index)
+}
+
+function isEntering(index: number) {
+  return !!props.reveal?.enteringParts?.has(index)
+}
 
 function activity(parts: TurnPart[], active: boolean) {
   const categories = activityCategories(parts, active)
@@ -109,14 +119,16 @@ async function copy() {
           v-if="chunk.kind === 'text'"
           class="agent-answer"
           :text="chunk.part.text ?? ''"
+          :reveal="partReveal(chunk.part.index)"
         />
         <AgentRichContent
           v-else-if="chunk.kind === 'ui'"
+          :class="{ 'agent-chunk-enter': isEntering(chunk.part.index) }"
           :format="chunk.part.tool ?? ''"
           :payload="chunk.part.output ?? ''"
           :summary="chunk.part.text ?? ''"
         />
-        <UiBox v-else-if="chunk.kind === 'process'">
+        <UiBox v-else-if="chunk.kind === 'process'" :class="{ 'agent-chunk-enter': isEntering(chunk.index) }">
           <UiButton
             class="agent-process-toggle"
             :aria-label="chunk.summary.text"
@@ -146,7 +158,11 @@ async function copy() {
                     <UiIcon name="brain-line" /> {{ t('chat.activity.thinking') }}
                   </UiBox>
                 </template>
-                <UiMarkdown class="agent-part-detail" :text="part.text ?? ''" />
+                <UiMarkdown
+                  class="agent-part-detail"
+                  :text="part.text ?? ''"
+                  :reveal="partReveal(part.index)"
+                />
               </UiDisclosure>
               <AgentToolCall
                 v-else-if="part.kind === 'tool'"
@@ -167,7 +183,12 @@ async function copy() {
       <UiIcon :name="activityIcons.thinking" />
       <AgentActivityLabel :text="t('chat.activeActivity', { activity: t('chat.activity.thinking') })" />
     </UiBox>
-    <UiMarkdown class="agent-answer" :hidden="!turn.output" :text="turn.output" />
+    <UiMarkdown
+      class="agent-answer"
+      :hidden="!turn.output"
+      :text="turn.output"
+      :reveal="reveal?.output"
+    />
     <UiBox class="agent-message-meta" :hidden="!settled">
       <UiInline :hidden="!tokenUsage" class="agent-token-usage">{{ tokenUsage }}</UiInline>
       <UiTime :datetime="turn.updatedAt" :title="formatTime(turn.updatedAt)">

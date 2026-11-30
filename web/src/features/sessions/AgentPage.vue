@@ -50,7 +50,7 @@ const transcript = useSessionTranscript(sessionId, {
   loadError: (message) => setChatError('load', message),
 })
 const { session, summary, chatSession, hasOlder, loadingOlder, refreshPaused, resume: resumeSession, updateSummary: updated } = transcript
-const { displayedSession, revealingTurnIds } = usePacedTranscript(chatSession)
+const { displayedSession, turnReveals } = usePacedTranscript(chatSession)
 const {
   prompt, images, submitting, reverting, revertOpen,
   submit, retryTurn, stop, changePending, askRevert, revertMessage,
@@ -173,7 +173,7 @@ onUnmounted(() => {
             v-model="prompt"
             v-model:images="images"
             :session="displayedSession"
-            :revealing-turn-ids="revealingTurnIds"
+            :turn-reveals="turnReveals"
             :has-older="hasOlder"
             :loading-older="loadingOlder"
             :refresh-paused="refreshPaused"

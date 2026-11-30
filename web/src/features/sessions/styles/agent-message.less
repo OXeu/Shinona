@@ -93,7 +93,36 @@
   gap: 8px;
 }
 
-.agent-message .ui-markdown { max-width: 100%; overflow-x: auto; overflow-wrap: anywhere; }
+.agent-message .ui-markdown { --md-sweep-dir: 90deg; max-width: 100%; overflow-x: auto; overflow-wrap: anywhere; }
+:dir(rtl) .agent-message .ui-markdown { --md-sweep-dir: 270deg; }
+.agent-message .ui-md-sweep { -webkit-mask-image: var(--md-sweep); mask-image: var(--md-sweep); }
+.agent-message li.ui-md-entering::marker { color: color-mix(in srgb, currentColor var(--md-reveal, 100%), transparent); }
+.agent-message blockquote.ui-md-entering {
+  border-inline-start-color: color-mix(in srgb, var(--border) var(--md-reveal, 100%), transparent);
+}
+.agent-message pre.ui-md-entering { background: color-mix(in srgb, var(--sidebar-bg) var(--md-reveal, 100%), transparent); }
+.agent-message :is(th, td).ui-md-entering { border-color: color-mix(in srgb, var(--border) var(--md-reveal, 100%), transparent); }
+
+@keyframes agent-chunk-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.agent-message :is(.agent-chunk-enter, .agent-current-activity) {
+  animation: agent-chunk-fade-in 220ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-message .ui-md-sweep {
+    -webkit-mask-image: none;
+    mask-image: none;
+    opacity: 1;
+  }
+
+  .agent-message :is(.agent-chunk-enter, .agent-current-activity) {
+    animation: none;
+  }
+}
 .agent-message .ui-markdown > :first-child { margin-block-start: 0; }
 .agent-message .ui-markdown > :last-child { margin-block-end: 0; }
 .agent-message .agent-answer { font-size: 0.875rem; line-height: 1.6; }
