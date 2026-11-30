@@ -19,7 +19,7 @@ npm --prefix web ci
 npm --prefix web run dev
 ```
 
-Open `http://127.0.0.1:5173`. Vite proxies `/auth`, `/api/v1/`, and the `/api/terminal/v1` terminal API and WebSocket to the Go API on `127.0.0.1:8780`. Shinona loads the project-root `.env` with godotenv. Exported variables take precedence over the file. Vite also reads `SHINONA_ADDR` and can use `SHINONA_API_ORIGIN` as an explicit development proxy target. [.env.example](../.env.example) lists the startup values.
+Open `http://127.0.0.1:5173`. Vite proxies `/auth` and `/api/v1/` over HTTP and the `/api/terminal/v1` terminal API and WebSocket to the Go API on `127.0.0.1:8780`. Shinona loads the project-root `.env` with godotenv. Exported variables take precedence over the file. Vite also reads `SHINONA_ADDR` and can use `SHINONA_API_ORIGIN` as an explicit development proxy target. [.env.example](../.env.example) lists the startup values.
 
 ### Preview on a trusted LAN
 
@@ -30,7 +30,7 @@ npm --prefix web run build
 npm --prefix web run preview -- --host 0.0.0.0 --port 5174 --strictPort
 ```
 
-Open the configured origin from the LAN so sign-in callbacks and WebSockets use the same address. HTTP carries sign-in and session traffic unencrypted. Use HTTPS for access beyond a trusted LAN.
+Open the configured origin from the LAN so sign-in callbacks and terminal WebSockets use the same address. HTTP carries sign-in and session traffic unencrypted. Use HTTPS for access beyond a trusted LAN.
 
 ### Single-binary build
 
@@ -211,11 +211,13 @@ Shinona applies resource limits to existing containers when they next run. Their
 
 ## Session transfer
 
-The session list uses `GET /api/v1/sessions`. Clients can send `If-None-Match` for an unchanged `304` response. Add `delta=true` with a previously received ETag in that header to request changes. When the requested base has left the cache, the server returns the current full list. The browser pauses polling when the tab is hidden. Visible tabs showing the same account and project filter share requests when the browser supports Shared Workers. When the last waiting tab cancels its refresh, the worker cancels the shared request.
+The session list uses `GET /api/v1/sessions`. Clients can send `If-None-Match` for an unchanged `304` response. Add `delta=true` with a previously received ETag in that header to request changes. When the requested base has left the cache, the server returns the current full list. The browser polls every 2.5 seconds while any session is active and pauses automatically when all sessions are idle or when the tab is hidden, revalidating when returning to the tab, coming back online, or switching project filters. Visible tabs showing the same account and project filter share requests when the browser supports Shared Workers. When the last waiting tab cancels its refresh, the worker cancels the shared request.
 
-`GET /api/v1/sessions/{id}/transcript` returns a Protobuf `TranscriptPage` with media type `application/protobuf`. A page returns up to 30 turns and a cursor for fetching earlier turns with `beforeSequence`. Pages and paged live updates group turns using a 4 MiB budget for stored message data. A turn larger than the budget can be returned on its own.
+`GET /api/v1/sessions/{id}/transcript` returns a Protobuf `TranscriptPage` with media type `application/protobuf`, including `stop_code` (`TRANSCRIPT_STOP_NONE` when active, `TRANSCRIPT_STOP_IDLE` when idle, or `TRANSCRIPT_STOP_NOT_FOUND` when unavailable) and `running_revision` when a turn is running. A page returns up to 30 turns and a cursor for fetching earlier turns with `beforeSequence`. Pages and incremental sync responses group turns using a 4 MiB budget for stored message data. A turn larger than the budget can be returned on its own.
 
-If the latest page contains only submissions that have never started, it can carry the most recent started turn in `earlier_turn`. Older pages still follow the cursor, and can include that turn in their normal sequence. Paged live clients can set `include_earlier_turn` to receive the same record and its progress. Live sync identifies it with `earlier_turn_id` and uses the usual version checks for its body.
+`POST /api/v1/sessions/{id}/transcript` accepts a Protobuf `TranscriptSyncRequest` (`application/protobuf`) carrying `known_turns` (up to 64 `TurnVersion` entries), `include_earlier_turn`, and `running_revision`, and returns a `TranscriptSyncResponse` containing `turn_ids`, only the `changed_turns` whose status, timestamp, or in-memory `running_revision` differs from the caller's state, `earlier_turn_id`, `stop_code`, and the current `running_revision`.
+
+If the latest page contains only submissions that have never started, it can carry the most recent started turn in `earlier_turn`. Older pages still follow the cursor, and can include that turn in their normal sequence. Sync clients can set `include_earlier_turn` to receive the same record and its updates via `earlier_turn_id` using the usual version checks.
 
 With `paged=false`, the response uses `application/vnd.shinona.transcript-stream+protobuf`. Each unsigned varint length is followed by one `TranscriptExportFrame`. The stream starts with a header, delivers the turns in sequence, and finishes with an end frame whose `failure` is `NONE` on success. An end frame with `LIMIT`, `TIMEOUT`, or `INTERNAL` reports an export that stopped after streaming began. EOF without an end frame means the transfer was interrupted. Errors before streaming starts use the normal JSON error response with an HTTP status.
 
@@ -234,11 +236,9 @@ These startup settings control retained session list and transcript data. Each a
 | `SHINONA_TRANSCRIPT_TURN_CACHE_MIB` | Encoded Protobuf turns | 32 MiB |
 | `SHINONA_TRANSCRIPT_RESPONSE_CACHE_MIB` | Encoded HTTP pages and small exports | 16 MiB |
 
-An open conversation in a visible browser tab receives Protobuf updates over `/api/v1/live`. Client and server negotiate WebSocket compression when they connect. Growing text and tool output are sent as appended text. Changes to the turn list or status include changed turn records. A hidden tab closes its live connection and pauses automatic transcript refreshes. The browser reconciles with the current transcript when the tab becomes visible again or the connection resumes. It polls about once per second while a visible active session's live socket is unavailable. Requests for transcript pages and read markers time out after 15 seconds. Intermediate progress can coalesce for slow viewers. The server validates the login on connection and at least every 15 seconds while delivering updates or heartbeats. Login changes from a separate process can take up to two additional seconds to expire from the HTTP authentication cache.
+An open conversation in a visible browser tab loads `GET /api/v1/sessions/{id}/transcript`, then polls `POST /api/v1/sessions/{id}/transcript` about once per second while `stop_code` is `TRANSCRIPT_STOP_NONE`. When the server returns `TRANSCRIPT_STOP_IDLE` or `TRANSCRIPT_STOP_NOT_FOUND`, the client stops polling immediately—including across tab focus/visibility switches—until a local turn action or an external session-list update indicates new activity. A hidden tab cancels any in-flight poll and pauses automatic transcript refreshes while active, resuming when the tab becomes visible again. Requests for transcript pages, sync updates, and read markers time out after 15 seconds.
 
-The server caps each live message at 64 MiB of uncompressed Protobuf. Legacy full-history subscriptions are limited to 256 turns and 64 MiB of stored data for turns the client needs. If a full-history sync exceeds these limits, the server closes the connection with code 1009 and the client can reconnect with a paged subscription.
-
-On a reverse proxy, forward `/api/v1/` to Shinona and preserve the WebSocket upgrade and browser `Origin` for `/api/v1/live`.
+On a reverse proxy, forward `/api/v1/` over HTTP to Shinona.
 
 ## Architecture and limits
 
@@ -251,8 +251,8 @@ Firefox displays phase durations in the Network Timings panel in a secure contex
 | Sign-in and OAuth | Session lookup and creation, OIDC token exchange and verification, MCP resource and issuer discovery, registration, and grant persistence. |
 | REST | Model discovery reports upstream HTTP, catalog decoding, normalization, and caller wait time. Workspace operations report sandbox acquisition, command execution, file reads, and release when used. |
 | SQLite-backed APIs | `sqlite` sums GORM statement durations, including row scanning, across the request. |
-| Transcript and attachments | Transcript admission wait, retrieval, stored turn JSON decoding (`transcript_json`), cache hits, and JSON encoding. Attachments report retrieval and image decoding. |
-| Live sessions and terminals | The WebSocket handshake includes completed request phases. When a connection closes, the server logs aggregate phase durations and counts for bootstrap, resync, live deltas, encoding, and socket writes as applicable. Terminal startup logs sandbox acquisition and PTY allocation when they finish, and terminal connections log input, resize, and output writes at close. |
+| Transcript and attachments | Transcript admission wait, retrieval, stored turn JSON decoding (`transcript_json`), cache hits, and Protobuf encoding. Attachments report retrieval and image decoding. |
+| Terminals | The WebSocket handshake includes completed request phases. Terminal startup logs sandbox acquisition and PTY allocation when they finish, and terminal connections log input, resize, and output writes at close. |
 
 | Layer | Responsibility |
 | --- | --- |

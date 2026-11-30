@@ -90,7 +90,7 @@ The [Benchmarks workflow](.github/workflows/benchmarks.yml) runs the core API, c
 | `TranscriptFullStream` | A 600-turn export exceeds the 512 KiB compressed-response cache limit. A probe verifies Protobuf completion and batch timing. Timed clients drain the compressed stream and the benchmark reports sampled `peak-heap-B` and `peak-disk-B`. |
 | `Attachment` | A Cold download loads the image from SQLite and validates the decoded PNG. A Hot download reuses the cached bytes and checks turn visibility. |
 | `AuthSession` | Authenticated lookups on a warm and an invalidated session cache. `InvalidateOwner` exercises 32 concurrent readers under the CI CPU setting while account updates invalidate their sessions. All three variants report p50 and p99. |
-| `LiveSync` / `LiveStream` | Full and one-turn incremental reconnects to `/api/v1/live`, plus verified text and tool-log suffix deltas fanned out to 1, 8, and 32 subscribers. |
+| `TranscriptSync` | Full, one-turn incremental, and unchanged `POST /api/v1/sessions/{id}/transcript` Protobuf syncs against the 120-turn fixture. |
 | `Send` / `Queue` | `POST /api/v1/sessions/{id}/turns` on an idle session and with an active turn, respectively. Timing ends at the submission response. `Queue` reports p50 and p99. |
 | `Steering` | The REST steering endpoint targeting a held turn in the real worker. The fixture agent verifies delivery outside the timer. |
 | `Revert` | The original revert operation through the REST endpoint, including the head check and returned draft. The fixture reverts three of 30 turns per request. |
@@ -131,7 +131,7 @@ GOMAXPROCS=2 SHINONA_BENCH_IDLE_WAL=1 \
   go test -p 1 -count=1 -run '^TestBenchmarkIdleWAL$' -v ./cmd/shinona
 ```
 
-The opt-in idle WAL benchmark reports ten seconds of process CPU time and context switches. The CI codec benchmark compares Zstandard settings independently of HTTP. HTTP `wire-B/op` counts encoded response-body bytes and `body-B/op` counts decoded bytes. WebSocket wire metrics count server frames with framing and negotiated compression, excluding the HTTP upgrade.
+The opt-in idle WAL benchmark reports ten seconds of process CPU time and context switches. The CI codec benchmark compares Zstandard settings independently of HTTP. HTTP `wire-B/op` counts encoded response-body bytes and `body-B/op` counts decoded bytes.
 
 The web benchmarks measure the entry point and statically imported JavaScript and CSS, plus the three emitted Arrow frame assets. The raw total includes the precompressed Wasm file as emitted. The gzip total uses its existing size and gzips the JS and HTML separately, matching the production limit of 480 KiB. The Node cases time decoding a 200-turn Protobuf response and grouping message parts from the decoded turns.
 
@@ -163,7 +163,7 @@ To run E2B in Actions, configure the `SHINONA_BENCH_E2B_API_KEY` repository secr
 
 ## Session transfer schema
 
-Transcript HTTP responses and live session WebSocket messages use [session_transfer.proto](internal/adapter/sessiontransfer/session_transfer.proto). Keep existing Protobuf field numbers stable. After changing the schema, regenerate both checked-in bindings. Install `protoc` and `protoc-gen-go` v1.36.11 on your `PATH`.
+Transcript HTTP pages, exports, and incremental sync messages use [session_transfer.proto](internal/adapter/sessiontransfer/session_transfer.proto). Keep existing Protobuf field numbers stable. After changing the schema, regenerate both checked-in bindings. Install `protoc` and `protoc-gen-go` v1.36.11 on your `PATH`.
 
 ```sh
 npm exec --yes --package=@bufbuild/protoc-gen-es@2.17.0 -- \
