@@ -33,6 +33,18 @@ npm --prefix web run preview -- --host 0.0.0.0 --port 5174 --strictPort
 
 Open the configured origin from the LAN so sign-in callbacks and WebSockets use the same address. HTTP carries sign-in and session traffic unencrypted. Use HTTPS for access beyond a trusted LAN.
 
+### Single-binary build
+
+To serve the web app from a single Go binary, build the frontend into `web/dist` first and compile with `-tags embedweb`.
+
+```sh
+npm --prefix web ci
+npm --prefix web run build
+go build -tags embedweb ./cmd/shinona
+```
+
+When `embedweb` is enabled, Shinona serves the built assets from `/` and falls back to `index.html` for browser history routes, while `/auth/*` and `/api/*` continue serving authentication and API endpoints. Set `SHINONA_WEB_ORIGIN` to the exact origin users open in their browser (for example `http://127.0.0.1:8780` when visiting the Go server directly) so host checks, cookies, and OAuth callbacks match. Default `go build` and `go run` omit the embedded frontend so Go builds do not depend on Node.js.
+
 ## Language
 
 Shinona supports English (US), Simplified Chinese (China), and Traditional Chinese (Hong Kong). Change the language on the sign-in page or in **Settings**. A browser stores its selection locally. On a first visit, Shinona uses the first supported browser preference and falls back to US English. The locale applies to the interface, dates, and app notifications. Conversation text and configured names keep their original language.
@@ -257,11 +269,11 @@ Shinona uses the [Apache License 2.0](../LICENSE). See [Contributing](../CONTRIB
 
 ## Deploy
 
-`.github/workflows/deploy.yml` tests the deployment script, builds a static binary, verifies `scf_bootstrap`, and deploys to a Tencent function. It runs on a push to `main`, and only when `SCF_DEPLOY_ENABLED` is `true`. A pull request tests the deployment script, builds the archive, checks it, and uploads the workflow artifact without touching a function.
+`.github/workflows/deploy.yml` builds the frontend (`web/dist`), tests the deployment script and embedded frontend, builds a static binary, verifies `scf_bootstrap` against MySQL, and deploys to a Tencent function. It runs on a push to `main`, and only when `SCF_DEPLOY_ENABLED` is `true`. A pull request runs the tests and frontend build, builds the archive, checks it, and uploads the workflow artifact without touching a function.
 
-The function does not need SQLite, so the deployment builds with `-tags nosqlite`. That tag drops the cgo driver, so `CGO_ENABLED=0` produces a static binary of about 43 MB. A normal `go build` and `go test` keep SQLite.
+The function does not need SQLite and serves the web UI directly, so the deployment builds `web/dist` with Node.js 24 and compiles Go with `-tags "nosqlite embedweb"`. Dropping SQLite removes the cgo driver, so `CGO_ENABLED=0` produces a static binary of about 61 MB that serves the SPA alongside `/auth/*` and `/api/*`. During the MySQL startup probe, the workflow verifies that `/`, `/login`, and the embedded `/assets/*` bundles return HTTP `200`, while unknown `/api/*`, `/auth/*`, and `/assets/*` paths return `404`. A normal `go build` and `go test` keep SQLite and omit the embedded web assets.
 
-The archive is about 15 MB, so the deploy step uploads it to a COS bucket and updates the function from COS. The object key carries the archive digest (`shinona/<sha256>.zip`), so a new archive never reuses an object that an older function version reads. Before uploading, the step checks the bucket region and checks whether an object with that digest and matching size already exists in COS, skipping re-upload when it matches. COS leaves `LocationConstraint` blank for a bucket in the default region, so a blank answer means the region matches; a different region aborts, non-retryable COS errors (such as `NoSuchBucket` or `BucketAccelerateNotEnabled`) abort immediately, and transient lookup failures warn and continue. Uploads run in 1 MiB parts over 2 connections with a 90 second timeout, 5 SDK retries per part, and up to 6 resumable attempts; the fixed digest key lets each attempt resume already-uploaded parts. By default, the COS client addresses the regional bucket endpoint directly (`SCF_COS_ACCELERATE` defaults to `false`). Set `SCF_COS_ACCELERATE` to `true` only after enabling COS Global Acceleration on the bucket; the client then routes through `Endpoint="cos.accelerate.myqcloud.com"`. After uploading, the step reads the object back and stops when its size differs from the archive.
+The archive is about 19 MB, so the deploy step uploads it to a COS bucket and updates the function from COS. The object key carries the archive digest (`shinona/<sha256>.zip`), so a new archive never reuses an object that an older function version reads. Before uploading, the step checks the bucket region and checks whether an object with that digest and matching size already exists in COS, skipping re-upload when it matches. COS leaves `LocationConstraint` blank for a bucket in the default region, so a blank answer means the region matches; a different region aborts, non-retryable COS errors (such as `NoSuchBucket` or `BucketAccelerateNotEnabled`) abort immediately, and transient lookup failures warn and continue. Uploads run in 1 MiB parts over 2 connections with a 90 second timeout, 5 SDK retries per part, and up to 6 resumable attempts; the fixed digest key lets each attempt resume already-uploaded parts. By default, the COS client addresses the regional bucket endpoint directly (`SCF_COS_ACCELERATE` defaults to `false`). Set `SCF_COS_ACCELERATE` to `true` only after enabling COS Global Acceleration on the bucket; the client then routes through `Endpoint="cos.accelerate.myqcloud.com"`. After uploading, the step reads the object back and stops when its size differs from the archive.
 
 The script queries `GetFunction` (via its top-level `Status` field). If the function does not exist yet (`ResourceNotFound.Function`), it calls `CreateFunction` to create an `HTTP` function (defaulting to runtime `Go1`, overridable via `SCF_RUNTIME`) from the uploaded COS archive with `PublicNetStatus=ENABLE`, `VpcConfig`, `Environment`, and the configured memory and timeout, then waits for `Active`. Otherwise it waits for the existing function to be idle, calls `UpdateFunctionCode` with `Code.CosBucketName` (with the trailing `-<APPID>` suffix stripped for SCF), `Code.CosObjectName`, and `Code.CosBucketRegion`, waits for `Active`, and then calls `UpdateFunctionConfiguration` with `Environment` and `VpcConfig` before settling to `Active` again. For `HTTP` Web functions, `Handler` is not overwritten; for `Event` functions, the existing `Handler` is preserved.
 
