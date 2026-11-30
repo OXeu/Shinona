@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Upload the archive to COS, then update Tencent SCF code and configuration."""
+"""Upload the shared archive to COS and deploy the Tencent SCF functions."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 import hashlib
 import json
 import logging
@@ -27,6 +27,12 @@ DEFAULT_RUNTIME = "Go1"
 DEFAULT_MEMORY_SIZE = 64
 DEFAULT_TIMEOUT = 300
 DEFAULT_TIMEZONE = "Asia/Shanghai"
+DEFAULT_STEP_MEMORY_SIZE = 256
+STEP_RUNTIME = "CustomRuntime"
+STEP_HANDLER = "bootstrap"
+SWEEP_TRIGGER_NAME = "shinona-step-sweep"
+SWEEP_TRIGGER_QUALIFIER = "$LATEST"
+SWEEP_TRIGGER_ARGUMENT = '{"action":"sweep"}'
 
 UPLOAD_PART_MIB = 1
 UPLOAD_THREADS = 2
@@ -56,6 +62,14 @@ FAILED_STATUSES = frozenset({"CreateFailed", "UpdateFailed", "DeleteFailed", "Pu
 # MySQL URL would deploy a function that cannot open the store.
 REQUIRED_KEYS = ("SHINONA_DATABASE", "SHINONA_WEB_ORIGIN")
 DATABASE_SCHEMES = ("mysql://",)
+DEPLOY_CREDENTIAL_KEYS = frozenset({
+    "TENCENTSECRETID",
+    "TENCENTSECRETKEY",
+    "TENCENTSESSIONTOKEN",
+    "TENCENTCLOUDSECRETID",
+    "TENCENTCLOUDSECRETKEY",
+    "TENCENTCLOUDSESSIONTOKEN",
+})
 
 BUCKET_WITH_APPID_RE = re.compile(r"^[a-z0-9][a-z0-9-]*-\d+$")
 TRAILING_APPID_RE = re.compile(r"-\d+$")
@@ -78,6 +92,13 @@ class Config:
     runtime: str = DEFAULT_RUNTIME
     memory_size: int = DEFAULT_MEMORY_SIZE
     timeout: int = DEFAULT_TIMEOUT
+    function_type: str = "HTTP"
+    handler: str = ""
+    step_function: str = ""
+    step_memory_size: int = DEFAULT_STEP_MEMORY_SIZE
+    step_timeout: int = DEFAULT_TIMEOUT
+    sweep_cron: str = ""
+    deploy_vars: str = field(default="", repr=False)
 
 
 def validate_cos_bucket(bucket: str) -> str:
@@ -110,16 +131,28 @@ def parse_memory_size(raw: str) -> int:
     return value
 
 
-def parse_timeout(raw: str) -> int:
-    """Validate optional SCF_TIMEOUT (1..900 seconds)."""
+def parse_timeout(raw: str, variable: str = "SCF_TIMEOUT") -> int:
+    """Validate an optional SCF execution timeout (1..900 seconds)."""
     if not raw:
         return DEFAULT_TIMEOUT
     try:
         value = int(raw)
     except ValueError:
-        sys.exit(f"SCF_TIMEOUT must be an integer, not {raw!r}")
+        sys.exit(f"{variable} must be an integer, not {raw!r}")
     if not 1 <= value <= 900:
-        sys.exit(f"SCF_TIMEOUT must be between 1 and 900 seconds, not {value}")
+        sys.exit(f"{variable} must be between 1 and 900 seconds, not {value}")
+    return value
+
+
+def parse_step_memory_size(raw: str) -> int:
+    if not raw:
+        return DEFAULT_STEP_MEMORY_SIZE
+    try:
+        value = int(raw)
+    except ValueError:
+        sys.exit(f"SCF_STEP_MEMORY_SIZE must be an integer, not {raw!r}")
+    if value <= 0:
+        sys.exit(f"SCF_STEP_MEMORY_SIZE must be positive, not {value}")
     return value
 
 
@@ -134,12 +167,16 @@ def load_config(environ=None) -> Config:
     runtime = (env.get("SCF_RUNTIME") or "").strip() or DEFAULT_RUNTIME
     memory_size = parse_memory_size((env.get("SCF_MEMORY_SIZE") or "").strip())
     timeout = parse_timeout((env.get("SCF_TIMEOUT") or "").strip())
+    function = env["SCF_FUNCTION_NAME"]
+    step_function = env.get("SCF_STEP_FUNCTION_NAME", "").strip()
+    if step_function and step_function == function:
+        sys.exit("SCF_STEP_FUNCTION_NAME must differ from SCF_FUNCTION_NAME")
     tmpdir = env.get("TMPDIR") or ".tmp"
-    return Config(
+    config = Config(
         secret_id=env["TENCENT_SECRET_ID"],
         secret_key=env["TENCENT_SECRET_KEY"],
         region=region,
-        function=env["SCF_FUNCTION_NAME"],
+        function=function,
         archive=env["SCF_ARCHIVE"],
         bucket=bucket,
         bucket_region=bucket_region,
@@ -151,6 +188,16 @@ def load_config(environ=None) -> Config:
         runtime=runtime,
         memory_size=memory_size,
         timeout=timeout,
+        deploy_vars=env.get("SCF_DEPLOY_VARS", ""),
+    )
+    if not step_function:
+        return config
+    return replace(
+        config,
+        step_function=step_function,
+        step_memory_size=parse_step_memory_size(env.get("SCF_STEP_MEMORY_SIZE", "").strip()),
+        step_timeout=parse_timeout(env.get("SCF_STEP_TIMEOUT", "").strip(), "SCF_STEP_TIMEOUT"),
+        sweep_cron=env.get("SCF_SWEEP_CRON", "").strip(),
     )
 
 
@@ -226,23 +273,31 @@ def non_retryable_cos_message(config: Config, action: str, failure: CosServiceEr
     return message
 
 
-def runtime_environment(environment_file: str) -> dict[str, str]:
-    """Parse runtime.env and validate required SCF environment variables."""
-    settings: dict[str, str] = {}
+def runtime_environment(environment_file: str, deploy_vars: str = "") -> dict[str, str]:
+    """Read explicit runtime settings from SCF_DEPLOY_VARS or runtime.env."""
+    if deploy_vars:
+        return parse_runtime_environment(deploy_vars.splitlines(), "SCF_DEPLOY_VARS")
     with open(environment_file, encoding="utf-8") as handle:
-        for line in handle:
-            line = line.strip()
-            if not line or line.startswith("#") or "=" not in line:
-                continue
-            key, value = line.split("=", 1)
-            key = key.strip()
-            if not key or value == "":
-                # Tencent SCF rejects Variable entries with an empty Value.
-                continue
-            settings[key] = value
+        return parse_runtime_environment(handle, "SCF_RUNTIME_ENV")
+
+
+def parse_runtime_environment(lines, source: str) -> dict[str, str]:
+    settings: dict[str, str] = {}
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        if not key or not value:
+            # Tencent SCF rejects Variable entries with an empty Value.
+            continue
+        if key.upper().replace("_", "") in DEPLOY_CREDENTIAL_KEYS:
+            continue
+        settings[key] = value
     for key in REQUIRED_KEYS:
         if not settings.get(key):
-            sys.exit(f"SCF_RUNTIME_ENV must set {key}")
+            sys.exit(f"{source} must set {key}")
     database = settings["SHINONA_DATABASE"]
     if not database.startswith(DATABASE_SCHEMES):
         sys.exit(f"SHINONA_DATABASE must be a MySQL URL, not {database!r}")
@@ -481,9 +536,8 @@ def build_vpc_config(config: Config) -> models.VpcConfig:
     return vpc
 
 
-def create_function(scf, config: Config, settings: dict[str, str], key: str) -> None:
-    """Create a missing HTTP Web SCF function from the COS archive."""
-    bucket_prefix = scf_bucket_name(config.bucket)
+def create_function(scf, config: Config, settings: dict[str, str], code: models.Code) -> None:
+    """Create a missing SCF function from the COS archive."""
     public_net = models.PublicNetConfigIn()
     public_net.PublicNetStatus = "ENABLE"
     eip = models.EipConfigIn()
@@ -493,9 +547,11 @@ def create_function(scf, config: Config, settings: dict[str, str], key: str) -> 
     request = models.CreateFunctionRequest()
     request.FunctionName = config.function
     request.Namespace = config.namespace
-    request.Type = "HTTP"
+    request.Type = config.function_type
     request.Runtime = config.runtime
-    request.Code = build_code(config, key)
+    if config.handler:
+        request.Handler = config.handler
+    request.Code = code
     request.Environment = build_environment(settings)
     request.VpcConfig = build_vpc_config(config)
     request.MemorySize = config.memory_size
@@ -504,42 +560,111 @@ def create_function(scf, config: Config, settings: dict[str, str], key: str) -> 
 
     response = scf.CreateFunction(request)
     print(
-        f"created HTTP {config.runtime} function {config.function} in namespace "
-        f"{config.namespace} from {bucket_prefix}/{key} "
-        f"({config.bucket_region}): {response.RequestId}"
+        f"created {config.function_type} {config.runtime} function {config.function} in namespace "
+        f"{config.namespace} from {code.CosBucketName}{code.CosObjectName} "
+        f"({code.CosBucketRegion}): {response.RequestId}"
     )
 
 
-def update_code(scf, config: Config, key: str, current) -> None:
+def update_code(scf, config: Config, code: models.Code, current) -> None:
     """Update function code from the uploaded COS object."""
-    bucket_prefix = scf_bucket_name(config.bucket)
     request = models.UpdateFunctionCodeRequest()
     request.FunctionName = config.function
     request.Namespace = getattr(current, "Namespace", None) or config.namespace
-    request.Code = build_code(config, key)
-    handler = getattr(current, "Handler", None)
+    request.Code = code
+    handler = config.handler or getattr(current, "Handler", None)
     if getattr(current, "Type", None) != "HTTP" and handler:
         request.Handler = handler
     response = scf.UpdateFunctionCode(request)
     print(
-        f"updated code for {config.function} from {bucket_prefix}/{key} "
-        f"({config.bucket_region}): {response.RequestId}"
+        f"updated code for {config.function} from {code.CosBucketName}{code.CosObjectName} "
+        f"({code.CosBucketRegion}): {response.RequestId}"
     )
 
 
 def update_configuration(scf, config: Config, settings: dict[str, str], current) -> None:
-    """Update function environment variables, memory limit, and VPC configuration."""
+    """Update function runtime settings and network configuration."""
     request = models.UpdateFunctionConfigurationRequest()
     request.FunctionName = config.function
     request.Namespace = getattr(current, "Namespace", None) or config.namespace
     request.MemorySize = config.memory_size
+    request.Timeout = config.timeout
     request.Environment = build_environment(settings)
     request.VpcConfig = build_vpc_config(config)
+    if config.function_type == "Event":
+        request.PublicNetConfig = models.PublicNetConfigIn()
+        request.PublicNetConfig.PublicNetStatus = "ENABLE"
     response = scf.UpdateFunctionConfiguration(request)
     print(
         f"updated configuration for {config.function} in "
         f"{config.vpc_id}/{config.subnet_id} (memory={config.memory_size}MB): {response.RequestId}"
     )
+
+
+def deploy_function(scf, config: Config, settings: dict[str, str], code: models.Code, *, sleep, grace_seconds) -> str:
+    existing = get_function_if_exists(scf, config)
+    if existing is None:
+        create_function(scf, config, settings, code)
+        settle(scf, config, sleep=sleep, grace_seconds=grace_seconds)
+        return "created"
+
+    current = wait_for_idle(scf, config, sleep=sleep, initial=existing)
+    if config.step_function and current.Type != config.function_type:
+        sys.exit(f"{config.function} must be an {config.function_type} function, found {current.Type}")
+    if config.function_type == "Event" and current.Runtime != config.runtime:
+        sys.exit(f"{config.function} must use {config.runtime}, found {current.Runtime}")
+    update_code(scf, config, code, current)
+    current = settle(scf, config, sleep=sleep, grace_seconds=grace_seconds)
+    update_configuration(scf, config, settings, current)
+    settle(scf, config, sleep=sleep, grace_seconds=grace_seconds)
+    return "updated"
+
+
+def find_sweep_trigger(scf, config: Config):
+    request = models.ListTriggersRequest()
+    request.FunctionName = config.function
+    request.Namespace = config.namespace
+    offset = 0
+    while True:
+        response = scf.ListTriggers(request)
+        triggers = response.Triggers or []
+        for trigger in triggers:
+            if trigger.TriggerName == SWEEP_TRIGGER_NAME and trigger.Type == "timer":
+                return trigger
+        offset += len(triggers)
+        if not triggers or offset >= (response.TotalCount or 0):
+            return None
+        request.Offset = offset
+
+
+def reconcile_sweep_trigger(scf, config: Config) -> None:
+    trigger = find_sweep_trigger(scf, config)
+    if trigger is not None:
+        if (
+            trigger.TriggerDesc == config.sweep_cron
+            and trigger.CustomArgument == SWEEP_TRIGGER_ARGUMENT
+            and trigger.Qualifier == SWEEP_TRIGGER_QUALIFIER
+            and trigger.Enable == 1
+        ):
+            return
+        request = models.DeleteTriggerRequest()
+        request.FunctionName = config.function
+        request.Namespace = config.namespace
+        request.TriggerName = trigger.TriggerName
+        request.Type = trigger.Type
+        request.Qualifier = trigger.Qualifier
+        scf.DeleteTrigger(request)
+
+    request = models.CreateTriggerRequest()
+    request.FunctionName = config.function
+    request.Namespace = config.namespace
+    request.TriggerName = SWEEP_TRIGGER_NAME
+    request.Type = "timer"
+    request.Qualifier = SWEEP_TRIGGER_QUALIFIER
+    request.TriggerDesc = config.sweep_cron
+    request.CustomArgument = SWEEP_TRIGGER_ARGUMENT
+    request.Enable = "OPEN"
+    scf.CreateTrigger(request)
 
 
 def deploy(
@@ -549,25 +674,38 @@ def deploy(
     sleep=time.sleep,
     grace_seconds=SETTLE_GRACE_SECONDS,
 ) -> dict[str, str]:
-    """Run COS upload, then create or update the SCF function and settle."""
-    settings = runtime_environment(config.environment_file)
+    """Upload the archive once and deploy the configured functions."""
+    settings = runtime_environment(config.environment_file, config.deploy_vars)
     if not os.path.exists(config.archive):
         sys.exit(f"SCF_ARCHIVE does not exist: {config.archive}")
     cos = cos_client(config) if cos is None else cos
     scf = scf_client_for(config) if scf is None else scf
     key = upload(cos, config, archive_digest(config.archive), sleep=sleep)
-    existing = get_function_if_exists(scf, config)
-    if existing is None:
-        create_function(scf, config, settings, key)
-        settle(scf, config, sleep=sleep, grace_seconds=grace_seconds)
-        action = "created"
-    else:
-        current = wait_for_idle(scf, config, sleep=sleep, initial=existing)
-        update_code(scf, config, key, current)
-        current = settle(scf, config, sleep=sleep, grace_seconds=grace_seconds)
-        update_configuration(scf, config, settings, current)
-        settle(scf, config, sleep=sleep, grace_seconds=grace_seconds)
-        action = "updated"
+    code = build_code(config, key)
+
+    step_action = ""
+    if config.step_function:
+        settings["SHINONA_SCF_STEP_FUNCTION"] = config.step_function
+        settings.setdefault("SHINONA_SCF_NAMESPACE", config.namespace)
+        settings.setdefault("SHINONA_SCF_REGION", config.region)
+        step_config = replace(
+            config,
+            function=config.step_function,
+            function_type="Event",
+            runtime=STEP_RUNTIME,
+            handler=STEP_HANDLER,
+            memory_size=config.step_memory_size,
+            timeout=config.step_timeout,
+        )
+        step_settings = dict(settings, SHINONA_ROLE="step")
+        step_action = deploy_function(
+            scf, step_config, step_settings, code, sleep=sleep, grace_seconds=grace_seconds
+        )
+        if config.sweep_cron:
+            reconcile_sweep_trigger(scf, step_config)
+        settings["SHINONA_ROLE"] = "api"
+
+    action = deploy_function(scf, config, settings, code, sleep=sleep, grace_seconds=grace_seconds)
     summary = {
         "function": config.function,
         "namespace": config.namespace,
@@ -577,6 +715,8 @@ def deploy(
         "region": config.region,
         "vpc": config.vpc_id,
     }
+    if config.step_function:
+        summary.update(step_function=config.step_function, step_action=step_action)
     print(json.dumps(summary))
     return summary
 

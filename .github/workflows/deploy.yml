@@ -128,19 +128,19 @@ jobs:
       - name: Package the archive
         id: archive
         run: |
-          cp .github/scf/scf_bootstrap .tmp/scf/scf_bootstrap
-          chmod +x .tmp/scf/scf_bootstrap
+          cp .github/scf/scf_bootstrap .github/scf/bootstrap .tmp/scf/
+          chmod 755 .tmp/scf/scf_bootstrap .tmp/scf/bootstrap
           cd .tmp/scf
-          zip -q -9 ../shinona.zip scf_bootstrap shinona
+          zip -q ../scf-package.zip scf_bootstrap bootstrap shinona
           cd ../..
-          size=$(stat --format=%s .tmp/shinona.zip)
-          echo "archive bytes: $size"
+          size=$(stat --format=%s .tmp/scf-package.zip)
+          echo "SCF archive bytes: $size (must be below 50000000)"
           test "$size" -lt 50000000
-          echo "value=.tmp/shinona.zip" >> "$GITHUB_OUTPUT"
+          echo "value=.tmp/scf-package.zip" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v5
         with:
           name: shinona-scf
-          path: .tmp/shinona.zip
+          path: .tmp/scf-package.zip
 
   deploy:
     needs: build
@@ -182,7 +182,7 @@ jobs:
           test -n "$SCF_VPC_ID"
           test -n "$SCF_SUBNET_ID"
           test -n "$SCF_COS_BUCKET"
-          test -s .tmp/shinona.zip
+          test -s .tmp/scf-package.zip
           test -f .github/scf/deploy.py
       - uses: actions/setup-python@v6
         with:
@@ -192,14 +192,21 @@ jobs:
           python -m venv .tmp/scf-venv
           .tmp/scf-venv/bin/pip install --disable-pip-version-check \
             "tencentcloud-sdk-python-scf==3.1.100" "cos-python-sdk-v5==1.9.38"
-      - name: Deploy the function
+      - name: Deploy the functions
         env:
           SCF_RUNTIME_ENV: ${{ secrets.SCF_RUNTIME_ENV }}
+          SCF_DEPLOY_VARS: ${{ secrets.SCF_DEPLOY_VARS }}
+          SCF_STEP_FUNCTION_NAME: ${{ vars.SCF_STEP_FUNCTION_NAME }}
+          SCF_STEP_MEMORY_SIZE: ${{ vars.SCF_STEP_MEMORY_SIZE }}
+          SCF_STEP_TIMEOUT: ${{ vars.SCF_STEP_TIMEOUT }}
+          SCF_SWEEP_CRON: ${{ vars.SCF_SWEEP_CRON }}
         run: |
-          test -n "$SCF_RUNTIME_ENV"
+          test -n "${SCF_DEPLOY_VARS:-$SCF_RUNTIME_ENV}"
           export SCF_ARCHIVE="$GITHUB_WORKSPACE/${{ needs.build.outputs.archive }}"
-          umask 077
-          printf '%s\n' "$SCF_RUNTIME_ENV" > .tmp/runtime.env
+          if [ -z "$SCF_DEPLOY_VARS" ]; then
+            umask 077
+            printf '%s\n' "$SCF_RUNTIME_ENV" > .tmp/runtime.env
+          fi
           .tmp/scf-venv/bin/python .github/scf/deploy.py
       - name: Remove the runtime configuration
         if: always()

@@ -286,13 +286,13 @@ Shinona uses the [Apache License 2.0](../LICENSE). See [Contributing](../CONTRIB
 
 ## Deploy
 
-`.github/workflows/deploy.yml` builds the frontend (`web/dist`), tests the deployment script and embedded frontend, builds a static binary, verifies `scf_bootstrap` against MySQL, and deploys to a Tencent function. It runs on a push to `main`, and only when `SCF_DEPLOY_ENABLED` is `true`. A pull request runs the tests and frontend build, builds the archive, checks it, and uploads the workflow artifact without touching a function.
+`.github/workflows/deploy.yml` builds the frontend (`web/dist`), tests the deployment script and embedded frontend, builds a static binary, and verifies `scf_bootstrap` against MySQL. A push to `main` or a manual run on `main` deploys when `SCF_DEPLOY_ENABLED` is `true`. A pull request runs the tests and frontend build, builds the archive, checks it, and uploads the workflow artifact without touching a function.
 
 The function does not need SQLite and serves the web UI directly, so the deployment builds `web/dist` with Node.js 24 and compiles Go with `-tags "nosqlite embedweb"`. Dropping SQLite removes the cgo driver, so `CGO_ENABLED=0` produces a static binary of about 61 MB that serves the SPA alongside `/auth/*` and `/api/*`. During the MySQL startup probe, the workflow verifies that `/`, `/login`, and the embedded `/assets/*` bundles return HTTP `200`, while unknown `/api/*`, `/auth/*`, and `/assets/*` paths return `404`. A normal `go build` and `go test` keep SQLite and omit the embedded web assets.
 
 The archive is about 19 MB, so the deploy step uploads it to a COS bucket and updates the function from COS. The object key carries the archive digest (`shinona/<sha256>.zip`), so a new archive never reuses an object that an older function version reads. Before uploading, the step checks the bucket region and checks whether an object with that digest and matching size already exists in COS, skipping re-upload when it matches. COS leaves `LocationConstraint` blank for a bucket in the default region, so a blank answer means the region matches; a different region aborts, non-retryable COS errors (such as `NoSuchBucket` or `BucketAccelerateNotEnabled`) abort immediately, and transient lookup failures warn and continue. Uploads run in 1 MiB parts over 2 connections with a 90 second timeout, 5 SDK retries per part, and up to 6 resumable attempts; the fixed digest key lets each attempt resume already-uploaded parts. By default, the COS client addresses the regional bucket endpoint directly (`SCF_COS_ACCELERATE` defaults to `false`). Set `SCF_COS_ACCELERATE` to `true` only after enabling COS Global Acceleration on the bucket; the client then routes through `Endpoint="cos.accelerate.myqcloud.com"`. After uploading, the step reads the object back and stops when its size differs from the archive.
 
-The script queries `GetFunction` (via its top-level `Status` field). If the function does not exist yet (`ResourceNotFound.Function`), it calls `CreateFunction` to create an `HTTP` function (defaulting to runtime `Go1`, overridable via `SCF_RUNTIME`) from the uploaded COS archive with `PublicNetStatus=ENABLE`, `VpcConfig`, `Environment`, and the configured memory and timeout, then waits for `Active`. Otherwise it waits for the existing function to be idle, calls `UpdateFunctionCode` with `Code.CosBucketName` (with the trailing `-<APPID>` suffix stripped for SCF), `Code.CosObjectName`, and `Code.CosBucketRegion`, waits for `Active`, and then calls `UpdateFunctionConfiguration` with `Environment`, `MemorySize`, and `VpcConfig` before settling to `Active` again. For `HTTP` Web functions, `Handler` is not overwritten; for `Event` functions, the existing `Handler` is preserved.
+The script queries `GetFunction` (via its top-level `Status` field). If the API function does not exist yet (`ResourceNotFound.Function`), it calls `CreateFunction` to create an `HTTP` function (defaulting to runtime `Go1`, overridable via `SCF_RUNTIME`) from the uploaded COS archive with `PublicNetStatus=ENABLE`, `VpcConfig`, `Environment`, and the configured memory and timeout, then waits for `Active`. Otherwise it waits for the existing function to be idle, calls `UpdateFunctionCode` with `Code.CosBucketName` (with the trailing `-<APPID>` suffix stripped for SCF), `Code.CosObjectName`, and `Code.CosBucketRegion`, waits for `Active`, and then calls `UpdateFunctionConfiguration` with `Environment`, `MemorySize`, `Timeout`, and `VpcConfig` before settling to `Active` again.
 
 The function keeps its data in MySQL. An instance owns one process, and a container file system does not outlive the instance, so a local file would lose every table on a cold start.
 
@@ -311,7 +311,11 @@ Set these repository variables:
 | `SCF_NAMESPACE` | Optional SCF namespace; defaults to `default` |
 | `SCF_RUNTIME` | Optional SCF runtime when creating a function (such as `Go1` or `Nodejs18.15`); defaults to `Go1` |
 | `SCF_MEMORY_SIZE` | Optional memory in MB when creating or updating a function (64 or 128–3072 in steps of 128); defaults to `64` |
-| `SCF_TIMEOUT` | Optional execution timeout in seconds when creating a function (1–900); defaults to `300` |
+| `SCF_TIMEOUT` | Optional function execution timeout in seconds (1–900), defaulting to `300` |
+| `SCF_STEP_FUNCTION_NAME` | Optional Event function name for separate step workers |
+| `SCF_STEP_MEMORY_SIZE` | Optional positive step function memory in MB, defaulting to `256` |
+| `SCF_STEP_TIMEOUT` | Optional step execution timeout in seconds (1–900), defaulting to `300` |
+| `SCF_SWEEP_CRON` | Optional Tencent seven-field cron expression for the step sweep timer |
 
 Set these repository secrets:
 
@@ -320,8 +324,9 @@ Set these repository secrets:
 | `TENCENT_SECRET_ID` | Credential for the function API |
 | `TENCENT_SECRET_KEY` | Credential secret |
 | `SCF_RUNTIME_ENV` | Environment of the function, one `KEY=VALUE` per line |
+| `SCF_DEPLOY_VARS` | Optional replacement for `SCF_RUNTIME_ENV` in the same format |
 
-`SCF_RUNTIME_ENV` must set `SHINONA_DATABASE` to a MySQL URL, such as `mysql://user:password@host:3306/shinona`, and `SHINONA_WEB_ORIGIN` to the origin that reaches the function. The deploy script injects `TZ=Asia/Shanghai` (UTC+8) by default unless `TZ` is set in `SCF_RUNTIME_ENV`. Empty optional values (`KEY=`) are skipped because Tencent SCF rejects empty variable values. The deploy step refuses the change when either required key is missing, or when the database is not a MySQL URL.
+The runtime settings must include `SHINONA_DATABASE` with a MySQL URL, such as `mysql://user:password@host:3306/shinona`, and `SHINONA_WEB_ORIGIN` with the origin that reaches the function. The deploy script defaults `TZ` to `Asia/Shanghai` (UTC+8), skips empty optional values (`KEY=`), and omits Tencent deploy credential keys from the runtime environment. The deploy step refuses the change when either required key is missing, or when the database is not a MySQL URL.
 
 The MySQL account needs the right to create tables, because the function creates its schema on the first start. The database has to be reachable from `SCF_VPC_ID`.
 
@@ -329,10 +334,10 @@ The MySQL account needs the right to create tables, because the function creates
 
 ### Separate SCF API and step workers
 
-Shinona defaults to `SHINONA_ROLE=all`, which serves HTTP and runs step workers in the same process. To deploy them separately, set `SHINONA_ROLE=api` on the HTTP function and configure a separate SCF Event function with `Runtime=CustomRuntime` whose executable bootstrap runs `shinona scf-step`. Point both functions at the same database. The deployment workflow above targets the HTTP function.
+Shinona defaults to `SHINONA_ROLE=all`, which serves HTTP and runs step workers in the same process. Set `SCF_STEP_FUNCTION_NAME` to deploy a separate Event function with `Runtime=CustomRuntime` and a `bootstrap` that runs `shinona scf-step`. Both functions use the same COS archive and database. The deployer sets `SHINONA_ROLE` to `api` and `step` respectively, sets `SHINONA_SCF_STEP_FUNCTION` on both, and fills in any missing `SHINONA_SCF_NAMESPACE` and `SHINONA_SCF_REGION` from the deployment.
 
 Set `SHINONA_SCF_STEP_FUNCTION` to the Event function name on both functions. Set `SHINONA_SCF_NAMESPACE` and `SHINONA_SCF_QUALIFIER` if the worker uses a nondefault namespace or a version or alias. `SHINONA_SCF_REGION` falls back to `TENCENTCLOUD_REGION`, then `ap-guangzhou`. Both functions need credentials authorized to call SCF Invoke. Shinona can use Tencent's injected `TENCENTCLOUD_SECRETID`, `TENCENTCLOUD_SECRETKEY`, and `TENCENTCLOUD_SESSIONTOKEN`, or explicit `SHINONA_SCF_SECRET_ID`, `SHINONA_SCF_SECRET_KEY`, and `SHINONA_SCF_SESSION_TOKEN` values.
 
-Configure a Timer trigger on the Event function to recover expired leases and dispatch eligible steps when the API is idle. The worker uses a 45-second lease by default, configurable with `SHINONA_STEP_LEASE_TTL`. The SCF runtime's reported invocation limit determines the budget when available, with time reserved for yielding and dispatching the next step. The fallback budget is 240 seconds. Set `SHINONA_STEP_BUDGET` to pin a budget. A value of `0` disables it.
+Set `SCF_SWEEP_CRON` to configure the `shinona-step-sweep` timer on the Event function. It recovers expired leases and dispatches eligible steps when the API is idle. The worker uses a 45-second lease by default, configurable with `SHINONA_STEP_LEASE_TTL`. The SCF runtime's reported invocation limit determines the budget when available, with time reserved for yielding and dispatching the next step. The fallback budget is 240 seconds. Set `SHINONA_STEP_BUDGET` to pin a budget. A value of `0` disables it.
 
 Starting `shinona` with `SHINONA_ROLE=step` uses Custom Runtime mode when `SCF_RUNTIME_API` is set. Otherwise it runs local polling workers without an HTTP listener. Those workers use the same lease and 240-second budget defaults. [Tencent Custom Runtime documentation](https://indonesia.tencentcloud.com/document/product/583/38129)
