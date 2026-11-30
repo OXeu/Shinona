@@ -300,7 +300,7 @@ func (p *Provider) reconnectProject(ctx context.Context, spec sandbox.Spec, proj
 	}
 	if err != nil {
 		if isGone(err) {
-			p.leases.update(p.leaseKey(spec), "", 0, nil)
+			p.leases.update(p.leaseKey(spec), nil, 0)
 			return nil, fmt.Errorf("%w: %w", sandbox.ErrWorkspaceMissing, err)
 		}
 		return nil, err
@@ -312,69 +312,24 @@ func (p *Provider) reconnectProject(ctx context.Context, spec sandbox.Spec, proj
 		return nil, err
 	}
 	if tokens != project.tokens {
-		encoded, err := json.Marshal(tokens)
-		if err != nil {
-			return nil, err
-		}
-		save, cancel := context.WithTimeout(context.WithoutCancel(ctx), p.config.CleanupTimeout)
-		defer cancel()
-		if err := p.store.UpdateE2BCredentials(save, spec.OwnerID, spec.ProjectID, p.endpoint, id, encoded); err != nil {
+		if err := p.updateProjectCredentials(ctx, spec, id, tokens); err != nil {
 			return nil, err
 		}
 	}
-	p.leases.update(p.leaseKey(spec), id, p.config.Timeout, box.RefreshTimeout)
+	key := p.leaseKey(spec)
+	p.leases.update(key, box, p.config.Timeout)
+	p.leases.rememberWarm(key, box, p.config.Timeout)
 	return workspace, nil
 }
 
-func (p *Provider) createProject(ctx context.Context, spec sandbox.Spec, previous projectSandbox, snapshot string) (*projectWorkspace, error) {
-	options := sdk.CreateOptions{
-		Template:               p.config.Template,
-		Timeout:                p.config.Timeout,
-		IdempotencyKey:         spec.RunID,
-		Lifecycle:              &sdk.LifecycleOptions{OnTimeout: p.config.OnTimeout},
-		AllowInternetAccess:    true,
-		AllowInternetAccessSet: true,
-		// Some self-hosted runtimes issue the traffic token only for private ingress.
-		Network: &sdk.NetworkOptions{AllowPublicTraffic: new(false)},
-	}
-	if spec.Template != "" {
-		options.Template = spec.Template
-	}
-	if snapshot != "" {
-		options.Template = snapshot
-		options.IdempotencyKey = snapshotKey(spec.RunID, snapshot)
-	}
-	box, err := p.requestSandbox(ctx, func(ctx context.Context, legacy bool) (*sdk.Sandbox, error) {
-		if legacy {
-			return p.api.CreateV1(ctx, options)
-		}
-		return p.api.Create(ctx, options)
-	})
+func (p *Provider) updateProjectCredentials(ctx context.Context, spec sandbox.Spec, id string, tokens credentials) error {
+	encoded, err := json.Marshal(tokens)
 	if err != nil {
-		if snapshot != "" && isGone(err) {
-			return nil, fmt.Errorf("%w: %w", errSnapshotMissing, err)
-		}
-		return nil, err
+		return err
 	}
-
-	tokens := credentials{RecoverySnapshot: snapshot, Timeout: p.config.Timeout}
-	if snapshot != "" {
-		tokens.WorkspaceUser, tokens.WorkDirectory = previous.tokens.WorkspaceUser, previous.tokens.WorkDirectory
-		tokens.Execution = previous.tokens.Execution
-	}
-	workspace, tokens, err := p.dataPlane(ctx, box, boxCredentials(box, tokens))
-	if err != nil {
-		return p.reconcileCreatedProject(ctx, spec, box, err)
-	}
-	saved, err := p.saveProject(ctx, spec, previous.id, box.ID, tokens)
-	if err != nil {
-		return p.reconcileCreatedProject(ctx, spec, box, err)
-	}
-	if saved {
-		p.leases.update(p.leaseKey(spec), box.ID, p.config.Timeout, box.RefreshTimeout)
-		return workspace, nil
-	}
-	return p.reconcileCreatedProject(ctx, spec, box, nil)
+	save, cancel := context.WithTimeout(context.WithoutCancel(ctx), p.config.CleanupTimeout)
+	defer cancel()
+	return p.store.UpdateE2BCredentials(save, spec.OwnerID, spec.ProjectID, p.endpoint, id, encoded)
 }
 
 // An explicitly selected version never probes another API. Auto starts with
@@ -410,43 +365,6 @@ func (p *Provider) requestSandbox(ctx context.Context, request func(context.Cont
 
 func routeUnavailable(err error) bool {
 	return hasStatus(err, http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusNotImplemented)
-}
-
-func (p *Provider) reconcileCreatedProject(ctx context.Context, spec sandbox.Spec, box *sdk.Sandbox, failure error) (*projectWorkspace, error) {
-	// A canceled request can still have created a sandbox. Resolve ownership
-	// before cleanup because an idempotent response might already be retained.
-	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), p.config.CleanupTimeout)
-	id, stored, err := p.store.E2BSandbox(cleanup, spec.OwnerID, spec.ProjectID, p.endpoint)
-	cancel()
-	if err != nil {
-		return nil, errors.Join(failure, fmt.Errorf("check retained project sandbox before cleanup: %w", err))
-	}
-	if id != box.ID {
-		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), p.config.CleanupTimeout)
-		defer cancel()
-		if err := p.killSandbox(cleanup, box.ID); err != nil {
-			return nil, errors.Join(failure, fmt.Errorf("discard unused E2B sandbox: %w", err))
-		}
-	}
-	if failure != nil || ctx.Err() != nil {
-		return nil, errors.Join(failure, ctx.Err())
-	}
-	current, err := decodeProject(id, stored)
-	if err != nil {
-		return nil, err
-	}
-	return p.reconnectProject(ctx, spec, current)
-}
-
-func (p *Provider) saveProject(ctx context.Context, spec sandbox.Spec, previousID, id string, tokens credentials) (bool, error) {
-	encoded, err := json.Marshal(tokens)
-	if err != nil {
-		return false, err
-	}
-	// A canceled turn can still have provisioned a workspace for the project.
-	save, cancel := context.WithTimeout(context.WithoutCancel(ctx), p.config.CleanupTimeout)
-	defer cancel()
-	return p.store.SaveE2BSandbox(save, spec.OwnerID, spec.ProjectID, p.endpoint, previousID, id, encoded)
 }
 
 func boxCredentials(box *sdk.Sandbox, previous credentials) credentials {

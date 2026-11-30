@@ -12,8 +12,43 @@ import (
 	"testing/synctest"
 	"time"
 
+	sdk "github.com/eric642/e2b-go-sdk"
+
 	"github.com/OXeu/shinona/internal/sandbox"
 )
+
+func TestProjectLeasesWarmHandleExpires(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var leases ProjectLeases
+		key := leaseKey{}
+		box := &sdk.Sandbox{ID: "box"}
+		leases.rememberWarm(key, box, 0)
+		if leases.warmBox(key, box.ID, 0) != nil {
+			t.Fatal("cached a sandbox with no timeout")
+		}
+		timeout := 6 * time.Minute
+		leases.rememberWarm(key, box, timeout)
+		leases.evictWarm(key, "another-box")
+		if leases.warmBox(key, "another-box", timeout) != nil || leases.warmBox(key, box.ID, timeout/2) != nil {
+			t.Fatal("reused a sandbox with a different ID or timeout")
+		}
+		time.Sleep(2*time.Minute - time.Nanosecond)
+		if leases.warmBox(key, box.ID, timeout) != box {
+			t.Fatal("sandbox is missing before the cache window ends")
+		}
+		time.Sleep(time.Nanosecond)
+		if leases.warmBox(key, box.ID, timeout) != nil || len(leases.warm) != 0 {
+			t.Fatal("sandbox remained cached at expiry")
+		}
+
+		timeout = 2 * time.Minute
+		leases.rememberWarm(key, box, timeout)
+		time.Sleep(time.Minute)
+		if leases.warmBox(key, box.ID, timeout) != nil {
+			t.Fatal("a sandbox with a short timeout stayed cached past half its timeout")
+		}
+	})
+}
 
 func TestReconnectingWithNewTimeoutUpdatesActiveRenewals(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -64,7 +99,16 @@ func TestReconnectingWithNewTimeoutUpdatesActiveRenewals(t *testing.T) {
 			}
 			windows = nil
 		}
+		key := provider.leaseKey(spec)
+		box := provider.leases.warmBox(key, "box", awakeWindow)
+		if box == nil {
+			t.Fatal("created sandbox was not cached")
+		}
 		checkRenewals(renewEvery+time.Millisecond, 300)
+		checkRenewals(renewEvery, 300)
+		if provider.leases.warmBox(key, "box", awakeWindow) != box {
+			t.Fatal("renewal did not keep the created sandbox handle warm")
+		}
 		updated := provider.WithIdleTimeout(sandbox.IdleTimeout{After: 3 * time.Second})
 		inspector, err := updated.OpenProject(ctx, spec)
 		if err != nil {
@@ -179,6 +223,7 @@ func TestActiveWorkspaceRenewsUntilClosed(t *testing.T) {
 		var calls int
 		workspace := projectWorkspace{
 			Workspace: leaseTestWorkspace{},
+			box:       &sdk.Sandbox{ID: "box"},
 			refresh: func(ctx context.Context, window time.Duration) error {
 				if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) != apiTimeout || window != awakeWindow {
 					t.Errorf("renewal deadline %v or window %v is incorrect", deadline, window)

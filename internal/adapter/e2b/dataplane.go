@@ -120,15 +120,20 @@ func (p *Provider) dataPlane(ctx context.Context, box *sdk.Sandbox, tokens crede
 	case user == "root":
 		directory = "/root"
 	}
-	ws := &workspace{box: box, user: user, directory: directory,
+	ws := &workspace{
+		box: box, user: user, directory: directory,
 		processCleanupTimeout: p.config.CleanupTimeout,
-		route:                 envdRoute{source: expected, target: endpoint, id: box.ID, accessToken: tokens.EnvdToken, trafficToken: tokens.TrafficToken}}
+		route: envdRoute{
+			source: expected, target: endpoint, id: box.ID, accessToken: tokens.EnvdToken, trafficToken: tokens.TrafficToken,
+		},
+	}
+	project := &projectWorkspace{Workspace: ws, box: box, refresh: box.RefreshTimeout}
 	if ws.directory == "" {
 		discovery, cancel := context.WithTimeout(ctx, apiTimeout)
 		defer cancel()
 		result, err := ws.Exec(discovery, sandbox.Command{Program: "sh", Args: []string{"-c", "pwd -P"}})
 		if err != nil {
-			return nil, tokens, fmt.Errorf("resolve E2B template working directory: %w", err)
+			return project, tokens, fmt.Errorf("resolve E2B template working directory: %w", err)
 		}
 		dir := strings.TrimSuffix(result.Stdout, "\n")
 		if result.ExitCode != 0 || result.Truncated || !path.IsAbs(dir) || strings.ContainsRune(dir, 0) {
@@ -142,5 +147,5 @@ func (p *Provider) dataPlane(ctx context.Context, box *sdk.Sandbox, tokens crede
 	}
 	// Preserve the effective fields so an older binary can still reconnect.
 	tokens.WorkspaceUser, tokens.WorkDirectory = user, ws.directory
-	return &projectWorkspace{Workspace: ws, terminal: ws, sandboxID: box.ID, refresh: box.RefreshTimeout}, tokens, nil
+	return project, tokens, nil
 }

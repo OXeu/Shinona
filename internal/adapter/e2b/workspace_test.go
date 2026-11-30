@@ -1,7 +1,6 @@
 package e2b
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/binary"
@@ -40,7 +39,6 @@ type startRequest struct {
 		Cmd string
 		Cwd string
 	}
-	PTY json.RawMessage
 	Tag string
 }
 
@@ -103,7 +101,7 @@ func (p cleanupProbeTransport) RoundTrip(r *http.Request) (*http.Response, error
 	return p.RoundTripper.RoundTrip(r)
 }
 
-func TestWorkspaceUsesSDKForFilesCommandsAndTerminal(t *testing.T) {
+func TestWorkspaceUsesSDKForFilesAndCommands(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v2/sandboxes", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-API-Key") != "team-key" || r.Header.Get("E2b-Traffic-Access-Token") != "" {
@@ -114,7 +112,6 @@ func TestWorkspaceUsesSDKForFilesCommandsAndTerminal(t *testing.T) {
 		_, _ = io.WriteString(w, `{"sandboxID":"sdk-test","envdVersion":"0.5.7","envdAccessToken":"data-key","trafficAccessToken":"route-key"}`)
 	})
 	taggedStops := make(chan bool, 4)
-	ptyExit := make(chan struct{}, 1)
 	data := http.NewServeMux()
 	data.HandleFunc("/envd/files", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("path") != "/workspace/src/hello.txt" || r.URL.Query().Get("username") != "user" {
@@ -133,21 +130,13 @@ func TestWorkspaceUsesSDKForFilesCommandsAndTerminal(t *testing.T) {
 		if request.Process.Cwd != "/workspace" || request.Tag == "" {
 			t.Error("command lost working directory or process tag")
 		}
-		cmd := request.Process.Cmd
 		beginProcess(t, w)
-		switch {
-		case len(request.PTY) != 0:
-			processOutput(t, w, "pty", "terminal")
-			select {
-			case <-ptyExit:
-				finishProcess(t, w, 0)
-			case <-r.Context().Done():
-			}
-		case cmd == "slow":
+		switch request.Process.Cmd {
+		case "slow":
 			processOutput(t, w, "stdout", "progress")
 			processOutput(t, w, "stderr", "still running")
 			<-r.Context().Done()
-		case cmd == "interrupted":
+		case "interrupted":
 			processFrame(t, w, 2, []byte("{}"))
 		default:
 			processOutput(t, w, "stdout", strings.Repeat("a", sandbox.DefaultOutputLimit+1))
@@ -160,13 +149,6 @@ func TestWorkspaceUsesSDKForFilesCommandsAndTerminal(t *testing.T) {
 			t.Errorf("decode envd SendSignal request: %v", err)
 		}
 		taggedStops <- signal.Process.Tag != ""
-		envdOK(w)
-	})
-	data.HandleFunc("POST /envd/process.Process/Update", func(w http.ResponseWriter, _ *http.Request) {
-		envdOK(w)
-	})
-	data.HandleFunc("POST /envd/process.Process/SendInput", func(w http.ResponseWriter, _ *http.Request) {
-		ptyExit <- struct{}{}
 		envdOK(w)
 	})
 	mux.Handle("/envd/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -231,149 +213,7 @@ func TestWorkspaceUsesSDKForFilesCommandsAndTerminal(t *testing.T) {
 	if cleanupDeadline := <-cleanupDeadlines; time.Until(cleanupDeadline) <= 0 || time.Until(cleanupDeadline) > cleanupTimeout {
 		t.Fatalf("post-cancellation signal did not have the configured cleanup deadline: %s", cleanupDeadline)
 	}
-
-	host := ws.(sandbox.TerminalWorkspace)
-	terminal, err := host.OpenTerminal(ctx, sandbox.TerminalSize{Cols: 80, Rows: 24})
-	if err != nil {
-		t.Fatal(err)
-	}
-	buffer := make([]byte, len("terminal"))
-	if _, err := io.ReadFull(terminal, buffer); err != nil || string(buffer) != "terminal" {
-		t.Fatalf("terminal output: %q, %v", buffer, err)
-	}
-	if err := terminal.Resize(ctx, sandbox.TerminalSize{Cols: 100, Rows: 28}); err != nil {
-		t.Fatal(err)
-	}
-	if err := terminal.Input(ctx, []byte("exit\n")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := terminal.Read(buffer); !errors.Is(err, io.EOF) {
-		t.Fatalf("unexpected terminal exit: %v", err)
-	}
-	if err := terminal.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case <-taggedStops:
-		t.Fatal("terminal that exited normally was killed again")
-	default:
-	}
-
-	open, err := host.OpenTerminal(ctx, sandbox.TerminalSize{Cols: 80, Rows: 24})
-	if err != nil {
-		t.Fatal(err)
-	}
-	closeCtx, cancelClose := context.WithTimeout(ctx, time.Second)
-	defer cancelClose()
-	if err := open.Close(closeCtx); err != nil {
-		t.Fatal(err)
-	}
-	requireTaggedStop(t, taggedStops)
-	want, _ := closeCtx.Deadline()
-	if got := <-cleanupDeadlines; !got.Equal(want) {
-		t.Fatalf("terminal cleanup replaced the caller's deadline: got %s, want %s", got, want)
-	}
 }
-
-func TestTerminalCancellationDoesNotWaitForEnvdResponse(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	start := []byte(`{"event":{"start":{"pid":17}}}`)
-	frame := binary.BigEndian.AppendUint32([]byte{0}, uint32(len(start)))
-	entered, release := make(chan struct{}), make(chan struct{})
-	defer close(release)
-	body := &stalledProcessBody{start: bytes.NewReader(append(frame, start...)), entered: entered, release: release}
-	stopped := make(chan bool, 1)
-	client := &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
-		response := &http.Response{StatusCode: http.StatusOK, Header: make(http.Header)}
-		response.Header.Set("Content-Type", "application/json")
-		switch r.URL.Path {
-		case "/v2/sandboxes":
-			response.StatusCode = http.StatusCreated
-			response.Body = io.NopCloser(strings.NewReader(`{"sandboxID":"sdk-test","envdVersion":"0.5.7","envdAccessToken":"data-key"}`))
-		case "/envd/process.Process/Start":
-			response.Header.Set("Content-Type", "application/connect+json")
-			response.Body = body
-		case "/envd/process.Process/SendSignal":
-			var signal struct{ Process struct{ Tag string } }
-			if err := json.NewDecoder(r.Body).Decode(&signal); err != nil {
-				return nil, err
-			}
-			stopped <- signal.Process.Tag != ""
-			response.Body = io.NopCloser(strings.NewReader("{}"))
-		default:
-			return nil, fmt.Errorf("unexpected endpoint %s", r.URL.Path)
-		}
-		return response, nil
-	})}
-	store := openStore(t)
-	seedWorkspaceOwner(t, store, "fixture", "")
-	provider, err := New(Config{APIKey: "team-key", APIVersion: "v2", BaseURL: "https://fixture.test",
-		ProxyURL: "https://fixture.test/envd", WorkspaceUser: "user", WorkDirectory: "/workspace"}, client, store.E2B)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ws, err := provider.Acquire(ctx, sandbox.Spec{Policy: sandbox.Shared, OwnerID: "fixture", RunID: "run"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = ws.Close(ctx) }()
-	lifetime, endTerminal := context.WithCancel(ctx)
-	defer endTerminal()
-	shell, err := ws.(sandbox.TerminalWorkspace).OpenTerminal(lifetime, sandbox.TerminalSize{Cols: 80, Rows: 24})
-	if err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case <-entered:
-	case <-ctx.Done():
-		t.Fatal("envd stream never reached the stalled read")
-	}
-	endTerminal()
-	read := make(chan error, 1)
-	go func() {
-		var data [1]byte
-		_, err := shell.Read(data[:])
-		read <- err
-	}()
-	select {
-	case err := <-read:
-		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("terminal read lost its cancellation cause: %v", err)
-		}
-	case <-ctx.Done():
-		t.Fatal("terminal read remained blocked on the envd response")
-	}
-	shutdown := make(chan error, 1)
-	go func() { shutdown <- shell.Close(ctx) }()
-	select {
-	case err := <-shutdown:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-ctx.Done():
-		t.Fatal("terminal close remained blocked on the envd response")
-	}
-	requireTaggedStop(t, stopped)
-}
-
-type stalledProcessBody struct {
-	start   *bytes.Reader
-	entered chan<- struct{}
-	release <-chan struct{}
-}
-
-func (b *stalledProcessBody) Read(p []byte) (int, error) {
-	if b.start.Len() > 0 {
-		return b.start.Read(p)
-	}
-	close(b.entered)
-	// Keep the SDK inside Read until the test releases the transport.
-	<-b.release
-	return 0, io.EOF
-}
-
-func (*stalledProcessBody) Close() error { return nil }
 
 func envdOK(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "application/json")

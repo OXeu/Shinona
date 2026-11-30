@@ -7,6 +7,7 @@ import (
 	"io"
 	"path"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	sdk "github.com/eric642/e2b-go-sdk"
@@ -22,6 +23,15 @@ type workspace struct {
 	user                  string
 	directory             string
 	processCleanupTimeout time.Duration
+	transportFailed       atomic.Bool
+}
+
+func (w *workspace) failedTransport() bool { return w.transportFailed.Load() }
+
+func (w *workspace) recordTransportFailure(ctx context.Context, err error) {
+	if err != nil && ctx.Err() == nil {
+		w.transportFailed.Store(true)
+	}
 }
 
 func (w *workspace) requestContext(ctx context.Context) context.Context {
@@ -38,6 +48,7 @@ func (w *workspace) ReadFile(ctx context.Context, name string) ([]byte, error) {
 	}
 	data, err := w.box.Files.ReadStream(w.requestContext(ctx), path.Join(w.directory, file), sdk.FsOptions{User: w.user})
 	if err != nil {
+		w.recordTransportFailure(ctx, err)
 		return nil, err
 	}
 	defer data.Close()
@@ -45,6 +56,7 @@ func (w *workspace) ReadFile(ctx context.Context, name string) ([]byte, error) {
 	if len(body) > sandbox.MaxFileBytes {
 		return nil, errors.New("file exceeds 64 KiB")
 	}
+	w.recordTransportFailure(ctx, err)
 	return body, err
 }
 
@@ -57,6 +69,7 @@ func (w *workspace) WriteFile(ctx context.Context, name string, data []byte) err
 		return err
 	}
 	_, err = w.box.Files.WriteBytes(w.requestContext(ctx), path.Join(w.directory, file), data, sdk.FsOptions{User: w.user})
+	w.recordTransportFailure(ctx, err)
 	return err
 }
 
@@ -85,6 +98,11 @@ func (w *workspace) Exec(ctx context.Context, command sandbox.Command) (sandbox.
 	if handle != nil {
 		defer handle.Disconnect()
 		exit, err = handle.Wait(ctx)
+	}
+	if exit == nil {
+		w.recordTransportFailure(ctx, err)
+	} else if exit.Error != "" && ctx.Err() == nil {
+		w.transportFailed.Store(true)
 	}
 	if exit == nil && err != nil && processMayHaveStarted(handle, err) {
 		if stopErr := w.stopProcess(context.WithoutCancel(ctx), tag); stopErr != nil {

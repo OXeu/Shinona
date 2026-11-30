@@ -55,14 +55,14 @@ func (p *Provider) DestroyProject(ctx context.Context, spec sandbox.Spec, expect
 		return sandbox.ErrProjectChanged
 	}
 	if id == "" {
-		p.leases.update(key, "", 0, nil)
+		p.leases.update(key, nil, 0)
 		return nil
 	}
 	if err := p.killSandbox(ctx, id); err != nil {
 		return err
 	}
 	// Give the binding deletion its own budget after remote confirmation.
-	p.leases.update(key, "", 0, nil)
+	p.leases.update(key, nil, 0)
 	cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), p.config.CleanupTimeout)
 	defer stop()
 	return p.store.DeleteE2BSandbox(cleanup, spec.OwnerID, spec.ProjectID, p.endpoint, id)

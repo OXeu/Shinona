@@ -7,6 +7,8 @@ import (
 	"sync"
 	"time"
 
+	sdk "github.com/eric642/e2b-go-sdk"
+
 	"github.com/OXeu/shinona/internal/keylock"
 	"github.com/OXeu/shinona/internal/sandbox"
 )
@@ -15,14 +17,13 @@ const renewEvery = time.Minute
 
 type projectWorkspace struct {
 	sandbox.Workspace
-	terminal     sandbox.TerminalWorkspace
-	sandboxID    string
+	box          *sdk.Sandbox
 	refresh      func(context.Context, time.Duration) error
 	releaseLease func(context.Context) error
 }
 
-func (w *projectWorkspace) OpenTerminal(ctx context.Context, size sandbox.TerminalSize) (sandbox.Terminal, error) {
-	return w.terminal.OpenTerminal(ctx, size)
+func (w *projectWorkspace) failedTransport() bool {
+	return w.Workspace.(*workspace).failedTransport()
 }
 
 func (w *projectWorkspace) ExecDurable(
@@ -34,12 +35,13 @@ func (w *projectWorkspace) ExecDurable(
 
 var _ sandbox.DurableExecWorkspace = (*projectWorkspace)(nil)
 
-// ProjectLeases shares provisioning and active renewals across provider
+// ProjectLeases shares provisioning, warm handles, and active renewals across provider
 // versions. Its zero value is ready to use.
 type ProjectLeases struct {
 	gates  keylock.Locks[leaseKey]
 	mu     sync.Mutex
 	active map[leaseKey]*projectLease
+	warm   map[leaseKey]warmSandbox
 }
 
 type leaseKey struct {
@@ -48,7 +50,7 @@ type leaseKey struct {
 }
 
 type projectLease struct {
-	id      string
+	box     *sdk.Sandbox
 	users   int
 	window  time.Duration
 	refresh func(context.Context, time.Duration) error
@@ -57,21 +59,81 @@ type projectLease struct {
 	done    chan struct{}
 }
 
-// update runs under the project's gate. A reconnect updates an existing
-// renewal task without starting one for a workspace inspection.
-func (p *ProjectLeases) update(key leaseKey, id string, window time.Duration, refresh func(context.Context, time.Duration) error) {
+type warmSandbox struct {
+	id        string
+	box       *sdk.Sandbox
+	timeout   time.Duration
+	expiresAt time.Time
+}
+
+func warmWindow(timeout time.Duration) time.Duration {
+	return max(0, min(timeout/2, 2*time.Minute))
+}
+
+func (p *ProjectLeases) rememberWarm(key leaseKey, box *sdk.Sandbox, timeout time.Duration) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.rememberWarmLocked(key, box, timeout)
+}
+
+func (p *ProjectLeases) rememberWarmLocked(key leaseKey, box *sdk.Sandbox, timeout time.Duration) {
+	window := warmWindow(timeout)
+	if window <= 0 {
+		return
+	}
+	if p.warm == nil {
+		p.warm = make(map[leaseKey]warmSandbox)
+	}
+	p.warm[key] = warmSandbox{id: box.ID, box: box, timeout: timeout, expiresAt: time.Now().Add(window)}
+}
+
+func (p *ProjectLeases) warmBox(key leaseKey, id string, timeout time.Duration) *sdk.Sandbox {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	entry, ok := p.warm[key]
+	if !ok {
+		return nil
+	}
+	if !time.Now().Before(entry.expiresAt) {
+		delete(p.warm, key)
+		return nil
+	}
+	if entry.id == id && entry.timeout == timeout {
+		return entry.box
+	}
+	return nil
+}
+
+func (p *ProjectLeases) evictWarm(key leaseKey, id string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.evictWarmLocked(key, id)
+}
+
+func (p *ProjectLeases) evictWarmLocked(key leaseKey, id string) {
+	if id == "" || p.warm[key].id == id {
+		delete(p.warm, key)
+	}
+}
+
+// update runs under the project's gate. A reconnect updates an existing
+// renewal task without starting one for a workspace inspection.
+func (p *ProjectLeases) update(key leaseKey, box *sdk.Sandbox, window time.Duration) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if box == nil || p.warm[key].id != box.ID {
+		p.evictWarmLocked(key, "")
+	}
 	lease := p.active[key]
 	if lease == nil {
 		return
 	}
-	if lease.id != id || window/3 <= 0 {
+	if box == nil || lease.box.ID != box.ID || window/3 <= 0 {
 		delete(p.active, key)
 		lease.stop()
 		return
 	}
-	lease.window, lease.refresh = window, refresh
+	lease.box, lease.window, lease.refresh = box, window, box.RefreshTimeout
 	close(lease.changed)
 	lease.changed = make(chan struct{})
 }
@@ -84,7 +146,7 @@ func (p *ProjectLeases) retain(ctx context.Context, key leaseKey, workspace *pro
 	lease := p.active[key]
 	if lease == nil {
 		lifetime, stop := context.WithCancel(context.Background())
-		lease = &projectLease{id: workspace.sandboxID, window: window, refresh: workspace.refresh,
+		lease = &projectLease{box: workspace.box, window: window, refresh: workspace.refresh,
 			changed: make(chan struct{}), stop: stop, done: make(chan struct{})}
 		if p.active == nil {
 			p.active = make(map[leaseKey]*projectLease)
@@ -126,7 +188,7 @@ func (p *ProjectLeases) renew(ctx context.Context, key leaseKey, lease *projectL
 	defer close(lease.done)
 	for ctx.Err() == nil {
 		p.mu.Lock()
-		window, changed, refresh := lease.window, lease.changed, lease.refresh
+		box, window, changed, refresh := lease.box, lease.window, lease.changed, lease.refresh
 		p.mu.Unlock()
 		timer := time.NewTimer(min(renewEvery, window/3))
 		select {
@@ -148,12 +210,19 @@ func (p *ProjectLeases) renew(ctx context.Context, key leaseKey, lease *projectL
 			p.mu.Unlock()
 			if current {
 				err = refresh(request, window)
+				p.mu.Lock()
+				// The refresh can overlap a reconnect. Keep the newer handle
+				// when the active lease changed while the request was in flight.
+				if err == nil && p.active[key] == lease && lease.changed == changed {
+					p.rememberWarmLocked(key, box, window)
+				}
+				p.mu.Unlock()
 			}
 			release()
 		}
 		cancel()
 		if err != nil && ctx.Err() == nil {
-			slog.Warn("renew E2B workspace lease", "sandbox_id", lease.id, "error", err)
+			slog.Warn("renew E2B workspace lease", "sandbox_id", box.ID, "error", err)
 		}
 	}
 }
