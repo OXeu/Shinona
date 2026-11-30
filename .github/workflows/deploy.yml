@@ -39,6 +39,7 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+          cache: false
       - name: Prepare workspace temporary directory
         run: |
           rm -rf .tmp
@@ -47,8 +48,6 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
-          cache: npm
-          cache-dependency-path: web/package-lock.json
       - name: Build the frontend
         working-directory: web
         run: |
