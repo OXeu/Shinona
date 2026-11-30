@@ -37,6 +37,7 @@ const ordered = computed(() => props.sessions
   .toSorted((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt.localeCompare(a.updatedAt)))
 const needsAttention = computed(() => ordered.value.filter((item) => !item.active && (item.unread || item.turnCount === 0)))
 const active = computed(() => ordered.value.filter((item) => item.active))
+const hasActive = computed(() => store.recent.some((item) => item.active))
 const recent = computed(() => ordered.value.filter((item) => !item.active && !item.unread && item.turnCount > 0))
 const visibleRecent = computed(() => recentOpen.value || query.value.trim() ? recent.value : recent.value.slice(0, 5))
 
@@ -62,17 +63,18 @@ async function closeSearch() {
 
 async function refresh() {
   clearTimeout(timer)
+  timer = undefined
   listing?.abort()
   if (document.hidden) return
-  listing = new AbortController()
-  const { signal } = listing
+  const request = listing = new AbortController()
+  const { signal } = request
   let delay: number | undefined
   try {
     await store.refresh(signal)
     if (!signal.aborted) {
       hadError = false
       retry.reset()
-      delay = sessionPollInterval
+      delay = hasActive.value ? sessionPollInterval : undefined
     }
   } catch (error) {
     if (signal.aborted) return
@@ -85,13 +87,29 @@ async function refresh() {
     delay = retry.next()
     refreshPaused.value = delay === undefined
   } finally {
+    if (listing === request) listing = undefined
     if (!signal.aborted && !document.hidden && delay !== undefined) {
       timer = setTimeout(() => {
+        timer = undefined
         void refresh()
       }, delay)
     }
   }
 }
+
+watch(hasActive, (isActive) => {
+  if (!isActive) {
+    clearTimeout(timer)
+    timer = undefined
+    return
+  }
+  if (!document.hidden && !listing && timer === undefined && !refreshPaused.value) {
+    timer = setTimeout(() => {
+      timer = undefined
+      void refresh()
+    }, sessionPollInterval)
+  }
+})
 
 function restart() {
   retry.reset()
