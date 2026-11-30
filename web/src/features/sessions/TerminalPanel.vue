@@ -220,6 +220,7 @@ onUnmounted(() => request.abort())
       :aria-labelledby="panelId + '-' + tab.id"
       :session-id="sessionId"
       :terminal-id="tab.id"
+      :active="visible && active === tab.id"
       @settled="settle(tab.id)"
       @disconnected="checkDisconnectedTab(tab.id)"
       @unauthorized="emit('unauthorized')"

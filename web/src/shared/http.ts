@@ -13,10 +13,11 @@ export function navigateToOAuth(raw: string) {
 }
 
 export async function request(
-  path: string, body?: unknown, signal?: AbortSignal, method = body === undefined ? 'GET' : 'POST',
+  path: string, body?: unknown, signal?: AbortSignal, method = body === undefined ? 'GET' : 'POST', cache?: RequestCache,
 ): Promise<Response> {
   return checkedFetch(path, {
     method,
+    cache,
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
     signal,
@@ -47,14 +48,6 @@ export function requestConditional(path: string, etag: string | undefined, signa
   }, true)
 }
 
-export function requestEventStream(path: string, signal: AbortSignal): Promise<Response> {
-  return checkedFetch(path, {
-    cache: 'no-store',
-    headers: { Accept: 'text/event-stream' },
-    signal,
-  })
-}
-
 async function checkedFetch(path: string, options: RequestInit, conditional = false): Promise<Response> {
   const response = await fetch(path, options)
   if (!response.ok && !(conditional && response.status === 304)) {
@@ -73,8 +66,10 @@ async function checkedFetch(path: string, options: RequestInit, conditional = fa
   return response
 }
 
-export async function requestJSON<T>(path: string, body?: unknown, signal?: AbortSignal, method?: string): Promise<T> {
-  const response = await request(path, body, signal, method)
+export async function requestJSON<T>(
+  path: string, body?: unknown, signal?: AbortSignal, method?: string, cache?: RequestCache,
+): Promise<T> {
+  const response = await request(path, body, signal, method, cache)
   if (response.status === 204) return undefined as T
   return await response.json() as T
 }

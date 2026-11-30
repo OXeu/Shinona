@@ -1,9 +1,160 @@
+import { HttpError } from '../../shared/http'
+import type { TerminalPollResponse, TerminalState } from './terminalApi'
+
 export const terminalChunkSize = 16_384
 export const terminalMaxBufferedBytes = 512 * 1024
 
-export interface TerminalEvent {
-  event: string
-  data: string
+const maxPollDelay = 2_500
+export const terminalPollDelays = [100, 200, 400, 800, 1_500, maxPollDelay] as const
+export const terminalStartingPollDelay = 150
+export const terminalPollRetryDelays = [500, 1_000, 2_000] as const
+
+const [fastPollDelay] = terminalPollDelays
+
+interface TerminalPollerOptions {
+  poll: (offset: number, signal: AbortSignal) => Promise<TerminalPollResponse>
+  onResponse: (response: TerminalPollResponse) => void
+  onUnauthorized: () => void
+  onSettled: (state?: Extract<TerminalState, 'exited' | 'failed'>) => void
+  onDisconnected: () => void
+}
+
+export function createTerminalPoller(options: TerminalPollerOptions) {
+  let active = false
+  let stopped = false
+  let inputPending = false
+  let offset = 0
+  let idleStep = 0
+  let failures = 0
+  let timer: { id: ReturnType<typeof setTimeout>; delay: number } | undefined
+  let request: AbortController | undefined
+
+  function cancelPoll() {
+    clearTimeout(timer?.id)
+    timer = undefined
+    request?.abort()
+    request = undefined
+  }
+
+  function stop() {
+    stopped = true
+    cancelPoll()
+  }
+
+  function canPoll() {
+    return active && !stopped && !inputPending && !request
+  }
+
+  function schedule(delay: number) {
+    if (!canPoll()) return
+    clearTimeout(timer?.id)
+    const id = setTimeout(() => {
+      timer = undefined
+      void poll()
+    }, delay)
+    timer = { id, delay }
+  }
+
+  function nextPollDelay(response: TerminalPollResponse) {
+    if (response.data) idleStep = 0
+    if (response.more) return 0
+    if (response.state === 'starting') return terminalStartingPollDelay
+    if (response.data) return fastPollDelay
+    const delay = terminalPollDelays[idleStep] ?? maxPollDelay
+    idleStep = Math.min(idleStep + 1, terminalPollDelays.length - 1)
+    return delay
+  }
+
+  function applyResponse(response: TerminalPollResponse) {
+    failures = 0
+    if (response.offset < offset) return
+    const frame = response.offset === offset && response.data ? { ...response, data: undefined } : response
+    offset = frame.offset
+    options.onResponse(frame)
+    if (!frame.more && (frame.state === 'exited' || frame.state === 'failed')) {
+      stop()
+      options.onSettled(frame.state)
+    }
+    return frame
+  }
+
+  function handlePollError(error: unknown) {
+    const status = error instanceof HttpError ? error.status : undefined
+    if (status === 401) {
+      stop()
+      options.onUnauthorized()
+      return
+    }
+    if (status === 404) {
+      stop()
+      options.onSettled()
+      return
+    }
+    const delay = terminalPollRetryDelays[failures]
+    if (delay === undefined) {
+      stop()
+      options.onDisconnected()
+      return
+    }
+    failures++
+    schedule(delay)
+  }
+
+  async function poll() {
+    if (!canPoll()) return
+    const controller = new AbortController()
+    request = controller
+    let response: TerminalPollResponse
+    try {
+      response = await options.poll(offset, controller.signal)
+    } catch (error) {
+      if (request !== controller) return
+      request = undefined
+      handlePollError(error)
+      return
+    }
+    if (request !== controller) return
+    request = undefined
+    const frame = applyResponse(response)
+    schedule(frame ? nextPollDelay(frame) : fastPollDelay)
+  }
+
+  function notifyActivity() {
+    idleStep = 0
+    if (!timer || timer.delay > fastPollDelay) schedule(fastPollDelay)
+  }
+
+  return {
+    setActive(value: boolean) {
+      if (active === value || stopped) return
+      active = value
+      if (!active) {
+        cancelPoll()
+        return
+      }
+      idleStep = 0
+      void poll()
+    },
+    beforeInput() {
+      inputPending = true
+      cancelPoll()
+      return offset
+    },
+    applyInputResponse(response: TerminalPollResponse) {
+      if (!inputPending || stopped) return
+      inputPending = false
+      idleStep = 0
+      const frame = applyResponse(response)
+      schedule(frame?.more ? 0 : fastPollDelay)
+    },
+    resumeAfterInput() {
+      if (!inputPending) return
+      inputPending = false
+      notifyActivity()
+    },
+    notifyActivity,
+    stop,
+  }
 }
 
 export interface TerminalInputQueueOptions {
@@ -38,63 +189,6 @@ export function decodeBase64(encoded: string): Uint8Array<ArrayBuffer> {
     bytes[i] = binary.charCodeAt(i)
   }
   return bytes
-}
-
-export async function readTerminalEvents(
-  stream: ReadableStream<Uint8Array>,
-  onEvent: (event: TerminalEvent) => void,
-): Promise<void> {
-  const reader = stream.getReader()
-  const decoder = new TextDecoder('utf-8')
-  let buffer = ''
-  let eventName = ''
-  let dataLines: string[] = []
-
-  const processLine = (rawLine: string) => {
-    const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine
-    if (line === '') {
-      if (dataLines.length > 0) {
-        onEvent({ event: eventName || 'message', data: dataLines.join('\n') })
-      }
-      eventName = ''
-      dataLines = []
-      return
-    }
-    if (line.startsWith(':')) return
-    const colon = line.indexOf(':')
-    const field = colon === -1 ? line : line.slice(0, colon)
-    let value = colon === -1 ? '' : line.slice(colon + 1)
-    if (value.startsWith(' ')) value = value.slice(1)
-    if (field === 'event') {
-      eventName = value
-    } else if (field === 'data') {
-      dataLines.push(value)
-    }
-  }
-
-  const consumeLines = () => {
-    let newline = buffer.indexOf('\n')
-    while (newline !== -1) {
-      processLine(buffer.slice(0, newline))
-      buffer = buffer.slice(newline + 1)
-      newline = buffer.indexOf('\n')
-    }
-  }
-
-  try {
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) {
-        buffer += decoder.decode()
-        consumeLines()
-        return
-      }
-      buffer += decoder.decode(value, { stream: true })
-      consumeLines()
-    }
-  } finally {
-    reader.releaseLock()
-  }
 }
 
 function takeNextBatch(

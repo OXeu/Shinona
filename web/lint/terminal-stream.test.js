@@ -1,17 +1,36 @@
 import assert from 'node:assert/strict'
-import { ReadableStream } from 'node:stream/web'
+import { Buffer } from 'node:buffer'
 import { test } from 'node:test'
-import { setTimeout } from 'node:timers/promises'
-import { TextEncoder } from 'node:util'
+import { setImmediate, setTimeout } from 'node:timers/promises'
+import { fileURLToPath, URL } from 'node:url'
+import { build } from 'esbuild'
 
-import {
+const modules = [
+  new URL('../src/features/sessions/terminalStream.ts', import.meta.url),
+  new URL('../src/features/sessions/terminalApi.ts', import.meta.url),
+  new URL('../src/shared/http.ts', import.meta.url),
+]
+const { outputFiles } = await build({
+  stdin: {
+    contents: modules.map(url => 'export * from ' + JSON.stringify(fileURLToPath(url))).join('\n'),
+    resolveDir: import.meta.dirname,
+  },
+  platform: 'node',
+  format: 'esm',
+  bundle: true,
+  write: false,
+  footer: { js: '//# sourceURL=terminal-stream.test.bundle.js' },
+})
+const {
   createTerminalInputQueue,
+  createTerminalPoller,
   decodeBase64,
   encodeBase64,
-  readTerminalEvents,
+  HttpError,
+  terminalApi,
   terminalChunkSize,
   terminalMaxBufferedBytes,
-} from '../src/features/sessions/terminalStream.ts'
+} = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'))
 
 test('base64 helpers round-trip all byte values and large payloads', () => {
   const allBytes = new Uint8Array(new ArrayBuffer(256))
@@ -25,33 +44,6 @@ test('base64 helpers round-trip all byte values and large payloads', () => {
     large[i] = (i * 31) & 0xff
   }
   assert.deepEqual(decodeBase64(encodeBase64(large)), large)
-})
-
-test('readTerminalEvents parses split chunks, CRLF, comments, multiline data, and ignores trailing incomplete frames', async () => {
-  const encoder = new TextEncoder()
-  const chunks = [
-    ': initial ',
-    'ping\r\nevent: state\r',
-    '\ndata: {"state":"running"}\r\n\r\n',
-    'event: output\ndata: line1\n',
-    'data: line2\n\n: keepalive\n\nevent: output\ndata: truncated',
-  ]
-  const stream = new ReadableStream({
-    start(controller) {
-      for (const chunk of chunks) {
-        controller.enqueue(encoder.encode(chunk))
-      }
-      controller.close()
-    },
-  })
-
-  const events = []
-  await readTerminalEvents(stream, event => events.push(event))
-
-  assert.deepEqual(events, [
-    { event: 'state', data: '{"state":"running"}' },
-    { event: 'output', data: 'line1\nline2' },
-  ])
 })
 
 test('createTerminalInputQueue serializes FIFO writes, coalesces small chunks, and splits oversized payloads', async () => {
@@ -139,34 +131,6 @@ test('createTerminalInputQueue rejects overflow without mutating queue and suppr
   assert.deepEqual(sent, [6, 4])
 })
 
-test('readTerminalEvents handles default event name, event resets, leading spaces, and split UTF-8 bytes', async () => {
-  const encoder = new TextEncoder()
-  const raw = 'data:   two leading spaces\n\nevent: stale\n\ndata: fallback\n\n'
-  const rawBytes = encoder.encode(raw)
-  const utf8Bytes = encoder.encode('event: text\ndata: 中文\n\n')
-  const combined = new Uint8Array(rawBytes.length + utf8Bytes.length)
-  combined.set(rawBytes, 0)
-  combined.set(utf8Bytes, rawBytes.length)
-
-  const stream = new ReadableStream({
-    start(controller) {
-      for (const byte of combined) {
-        controller.enqueue(new Uint8Array([byte]))
-      }
-      controller.close()
-    },
-  })
-
-  const events = []
-  await readTerminalEvents(stream, event => events.push(event))
-
-  assert.deepEqual(events, [
-    { event: 'message', data: '  two leading spaces' },
-    { event: 'message', data: 'fallback' },
-    { event: 'text', data: '中文' },
-  ])
-})
-
 test('createTerminalInputQueue drops pending chunks on error, resets in-flight queues, and recovers', async () => {
   let failNext = true
   let releaseSecond
@@ -207,4 +171,230 @@ test('createTerminalInputQueue drops pending chunks on error, resets in-flight q
   queue.push(new Uint8Array([5]))
   await setTimeout(10)
   assert.deepEqual(sent, [[1], [3], [5]])
+})
+
+function polling(t) {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const calls = []
+  const events = []
+  const poller = createTerminalPoller({
+    poll(offset, signal) {
+      const { promise, resolve, reject } = Promise.withResolvers()
+      calls.push({ offset, signal, resolve, reject })
+      return promise
+    },
+    onResponse: response => events.push(response),
+    onUnauthorized: () => events.push('unauthorized'),
+    onSettled: state => events.push(state ?? 'settled'),
+    onDisconnected: () => events.push('disconnected'),
+  })
+  t.after(() => poller.stop())
+
+  async function advance(delay) {
+    const count = calls.length
+    if (delay > 0) {
+      t.mock.timers.tick(delay - 1)
+      assert.equal(calls.length, count)
+      t.mock.timers.tick(1)
+    } else {
+      t.mock.timers.tick(0)
+    }
+    assert.equal(calls.length, count + 1)
+    return calls.at(-1)
+  }
+
+  async function respond(frame = {}) {
+    const call = calls.at(-1)
+    call.resolve({ state: 'running', offset: call.offset, ...frame })
+    await setImmediate()
+  }
+
+  async function reject(error) {
+    calls.at(-1).reject(error)
+    await setImmediate()
+  }
+
+  return { poller, calls, events, advance, respond, reject }
+}
+
+test('polling backs off through consecutive empty frames and resets on output and activity', async t => {
+  const { poller, events, advance, respond } = polling(t)
+  poller.setActive(true)
+  for (const delay of [100, 200, 400, 800, 1_500, 2_500, 2_500]) {
+    await respond()
+    await advance(delay)
+  }
+  const output = { state: 'running', offset: 3, data: 'YWJj' }
+  await respond(output)
+  assert.deepEqual(events.at(-1), output)
+  assert.equal((await advance(100)).offset, 3)
+  await respond()
+  await advance(100)
+  await respond()
+  poller.notifyActivity()
+  await advance(100)
+  await respond()
+  await advance(100)
+})
+
+test('polling uses the starting cadence and drains backlog immediately', async t => {
+  const { poller, advance, respond } = polling(t)
+  poller.setActive(true)
+  await respond({ state: 'starting' })
+  await advance(150)
+  await respond({ state: 'starting', offset: 1, data: 'YQ==', more: true })
+  assert.equal((await advance(0)).offset, 1)
+  await respond({ state: 'starting' })
+  await advance(150)
+})
+
+test('deactivation cancels timers and requests and reactivation resumes from the saved offset', async t => {
+  const { poller, calls, events, respond } = polling(t)
+  assert.equal(calls.length, 0)
+  poller.setActive(true)
+  const output = { state: 'running', offset: 1, data: 'YQ==' }
+  await respond(output)
+  poller.setActive(false)
+  t.mock.timers.tick(3_000)
+  assert.equal(calls.length, 1)
+  poller.setActive(true)
+  const interrupted = calls[1]
+  assert.equal(interrupted.offset, 1)
+  poller.setActive(false)
+  assert.equal(interrupted.signal.aborted, true)
+  poller.setActive(true)
+  assert.equal(calls[2].offset, 1)
+  interrupted.resolve({ state: 'running', offset: 2, data: 'Yg==' })
+  await setImmediate()
+  assert.deepEqual(events, [output])
+  assert.equal(calls[2].signal.aborted, false)
+})
+
+test('piggyback replies advance the shared offset and discard stale or duplicate poll output', async t => {
+  const { poller, calls, events, advance, respond } = polling(t)
+  poller.setActive(true)
+  await respond({ offset: 1, data: 'YQ==' })
+  await advance(100)
+  for (const delay of [100, 200, 400]) {
+    await respond()
+    await advance(delay)
+  }
+  const interrupted = calls.at(-1)
+  events.length = 0
+  assert.equal(poller.beforeInput(), 1)
+  assert.equal(interrupted.signal.aborted, true)
+  t.mock.timers.tick(5_000)
+  assert.equal(calls.length, 5)
+
+  const echo = { state: 'running', offset: 3, data: 'YmM=' }
+  poller.applyInputResponse(echo)
+  interrupted.resolve({ state: 'running', offset: 4, data: 'YmNk' })
+  await setImmediate()
+  assert.deepEqual(events, [echo])
+  assert.equal((await advance(100)).offset, 3)
+  await respond({ state: 'exited', offset: 2, data: 'Yg==' })
+  assert.deepEqual(events, [echo])
+  assert.equal((await advance(100)).offset, 3)
+  await respond(echo)
+  assert.equal(events.at(-1).data, undefined)
+  assert.equal(poller.beforeInput(), 3)
+  poller.applyInputResponse({ state: 'running', offset: 4, data: 'ZA==', more: true })
+  assert.equal((await advance(0)).offset, 4)
+})
+
+test('polling resumes after an unsuccessful input and stays paused while inactive', async t => {
+  const { poller, calls, advance, respond } = polling(t)
+  poller.setActive(true)
+  assert.equal(poller.beforeInput(), 0)
+  poller.resumeAfterInput()
+  assert.equal((await advance(100)).offset, 0)
+  await respond()
+
+  poller.beforeInput()
+  poller.setActive(false)
+  poller.resumeAfterInput()
+  t.mock.timers.tick(5_000)
+  assert.equal(calls.length, 2)
+  poller.setActive(true)
+  assert.equal(calls[2].offset, 0)
+})
+
+for (const state of ['exited', 'failed']) {
+  test(`polling drains all output before reporting ${state}`, async t => {
+    const { poller, calls, events, advance, respond } = polling(t)
+    poller.setActive(true)
+    const first = { state, offset: 1, data: 'YQ==', more: true }
+    const last = { state, offset: 2, data: 'Yg==' }
+    await respond(first)
+    assert.deepEqual(events, [first])
+    assert.equal((await advance(0)).offset, 1)
+    await respond(last)
+    assert.deepEqual(events, [first, last, state])
+    poller.setActive(false)
+    poller.setActive(true)
+    t.mock.timers.tick(5_000)
+    assert.equal(calls.length, 2)
+  })
+}
+
+for (const [status, outcome] of [[401, 'unauthorized'], [404, 'settled']]) {
+  test(`polling stops on HTTP ${status}`, async t => {
+    const { poller, calls, events, reject } = polling(t)
+    poller.setActive(true)
+    await reject(new HttpError(status, 'failed'))
+    assert.deepEqual(events, [outcome])
+    t.mock.timers.tick(5_000)
+    assert.equal(calls.length, 1)
+  })
+}
+
+test('transient poll failures retry and successful polls and input replies reset the retry count', async t => {
+  const { poller, calls, events, advance, respond, reject } = polling(t)
+  poller.setActive(true)
+  await reject(new HttpError(409, 'busy'))
+  await advance(500)
+  await respond()
+  await advance(100)
+  await reject(new HttpError(500, 'unavailable'))
+  await advance(500)
+  await reject(new HttpError(503, 'unavailable'))
+  poller.beforeInput()
+  poller.applyInputResponse({ state: 'running', offset: 0 })
+  await advance(100)
+
+  for (const delay of [500, 1_000, 2_000]) {
+    await reject(new Error('network error'))
+    await advance(delay)
+  }
+  await reject(new Error('network error'))
+  assert.deepEqual(events.map(event => event.state ?? event), ['running', 'running', 'disconnected'])
+  t.mock.timers.tick(5_000)
+  assert.equal(calls.length, 8)
+})
+
+test('terminal API encodes poll cursors and input and accepts optional creation dimensions', async t => {
+  const calls = []
+  const reply = { state: 'running', offset: 5, data: 'YQ==' }
+  t.mock.method(globalThis, 'fetch', async (path, options) => {
+    calls.push({ path, ...options })
+    if (path.endsWith('/create')) return globalThis.Response.json({ id: 'tab', number: 1 }, { status: 201 })
+    return globalThis.Response.json(reply)
+  })
+  const { signal } = new globalThis.AbortController()
+
+  assert.deepEqual(await terminalApi.poll('session &', 'tab?', 4, signal), reply)
+  const { path, method, cache, signal: pollSignal } = calls[0]
+  const url = new URL(path, 'https://example.test')
+  assert.equal(url.pathname, '/api/terminal/v1/poll')
+  assert.deepEqual(Object.fromEntries(url.searchParams), { session: 'session &', terminal: 'tab?', offset: '4' })
+  assert.deepEqual([method, cache, pollSignal], ['GET', 'no-store', signal])
+  assert.deepEqual(await terminalApi.input('session', 'tab', 'YQ==', 0, signal), reply)
+  assert.equal(calls[1].path, '/api/terminal/v1/input')
+  assert.equal(calls[1].method, 'POST')
+  assert.deepEqual(JSON.parse(calls[1].body), { session: 'session', terminal: 'tab', data: 'YQ==', offset: 0 })
+
+  await terminalApi.create('session', signal, { cols: 120, rows: 36 })
+  assert.deepEqual(JSON.parse(calls[2].body), { session: 'session', cols: 120, rows: 36 })
+  await terminalApi.create('session', signal)
+  assert.deepEqual(JSON.parse(calls[3].body), { session: 'session' })
 })
