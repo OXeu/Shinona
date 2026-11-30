@@ -21,7 +21,7 @@ jobs:
       - uses: golangci/golangci-lint-action@v9
         with:
           version: v2.15.0
-          args: ./cmd/... ./internal/...
+          args: ./cmd/... ./internal/... ./web
       - name: Check Go reachability
         run: |
           findings=$(go run golang.org/x/tools/cmd/deadcode@v0.50.0 -test ./cmd/... ./internal/...)
@@ -31,7 +31,7 @@ jobs:
           fi
       - name: Report Go structure
         run: bash .github/scripts/report-go-structure.sh
-      - run: go test -race ./cmd/... ./internal/...
+      - run: go test -race ./cmd/... ./internal/... ./web
       - name: Check the build without SQLite
         run: |
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags nosqlite ./cmd/...

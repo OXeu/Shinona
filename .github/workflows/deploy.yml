@@ -43,7 +43,17 @@ jobs:
       - name: Prepare workspace temporary directory
         run: |
           mkdir -p .tmp
-          printf '%s=%s\n' TMPDIR "$PWD/.tmp" TMP "$PWD/.tmp" TEMP "$PWD/.tmp" >> "$GITHUB_ENV"
+          printf '%s=%s\n' TMPDIR "$PWD/.tmp" TMP "$PWD/.tmp" TEMP "$PWD/.tmp" GOTMPDIR "$PWD/.tmp" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build the frontend
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -53,10 +63,12 @@ jobs:
           .tmp/scf-venv/bin/pip install --disable-pip-version-check \
             "tencentcloud-sdk-python-scf==3.1.100" "cos-python-sdk-v5==1.9.38"
           .tmp/scf-venv/bin/python -m unittest discover -s .github/scf -p 'test_*.py' -v
+      - name: Test the embedded frontend
+        run: go test -tags "nosqlite embedweb" ./web ./internal/adapter/httpserver
       - name: Build the static binary
         run: |
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
-            -tags nosqlite -trimpath -ldflags "-s -w" \
+            -tags "nosqlite embedweb" -trimpath -ldflags "-s -w" \
             -o .tmp/scf/shinona ./cmd/shinona
       - name: Check that the binary has no dynamic library
         run: |
@@ -90,6 +102,29 @@ jobs:
           done
           cat .tmp/scf.log || true
           test "$status" = ready
+
+          root_code=$(curl --silent --show-error --dump-header .tmp/root.headers --output .tmp/root.html --write-out '%{http_code}' http://127.0.0.1:9000/)
+          test "$root_code" = "200"
+          grep -qi '^content-type: text/html; charset=utf-8' .tmp/root.headers
+          grep -qi '^cache-control: no-cache' .tmp/root.headers
+          grep -q '<title>Shinona</title>' .tmp/root.html
+
+          login_code=$(curl --silent --show-error --output .tmp/login.html --write-out '%{http_code}' http://127.0.0.1:9000/login)
+          test "$login_code" = "200"
+          grep -q '<title>Shinona</title>' .tmp/login.html
+
+          assets=$(grep -oE '/assets/[^"'\''?#[:space:]]+' .tmp/root.html | sort -u)
+          test -n "$assets"
+          for asset in $assets; do
+            asset_code=$(curl --silent --show-error --dump-header .tmp/asset.headers --output /dev/null --write-out '%{http_code}' "http://127.0.0.1:9000${asset}")
+            test "$asset_code" = "200"
+            grep -qi '^cache-control: .*immutable' .tmp/asset.headers
+          done
+
+          for missing in /api/v1/does-not-exist /auth/does-not-exist /assets/does-not-exist.js; do
+            missing_code=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "http://127.0.0.1:9000${missing}")
+            test "$missing_code" = "404"
+          done
       - name: Package the archive
         id: archive
         run: |
