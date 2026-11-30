@@ -54,7 +54,7 @@ func assertStepRuntimeSchema(t *testing.T, db *gorm.DB) {
 
 func assertStepRuntimeVersion(t *testing.T, db *gorm.DB) {
 	t.Helper()
-	const latest = 5
+	const latest = 6
 	if engineOf(db) == engineSQLite {
 		var version int
 		if err := db.Raw("PRAGMA user_version").Row().Scan(&version); err != nil || version != latest {

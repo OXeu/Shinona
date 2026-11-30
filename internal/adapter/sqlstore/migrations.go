@@ -6,6 +6,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"gorm.io/gorm"
 
@@ -20,6 +22,34 @@ var migrations = [...]func(*gorm.DB) error{
 	func(db *gorm.DB) error {
 		return ensureCompactColumns(db, schema.SQLite{}, "runs", schema.RunCheckpointColumns)
 	},
+	migrateSQLiteStoredBytes,
+}
+
+func migrateSQLiteStoredBytes(db *gorm.DB) error {
+	columns, err := oidcMigrationColumns(db, "runs")
+	if err != nil || slices.Contains(columns, schema.RunStoredBytes.Name) {
+		return err
+	}
+	dialect := schema.SQLite{}
+	var copyColumns []string
+	for _, table := range schema.Tables {
+		if table.Name == "runs" {
+			for _, column := range table.Columns {
+				if column.Generated == "" && slices.Contains(columns, column.Name) {
+					copyColumns = append(copyColumns, dialect.Quote(column.Name))
+				}
+			}
+			break
+		}
+	}
+	// SQLite adds stored generated columns by rebuilding the table. The
+	// INSERT backfills the count and retains the run IDs referenced by child tables.
+	names := strings.Join(copyColumns, ", ")
+	copySQL := "INSERT INTO runs (" + names + ") SELECT " + names + " FROM runs_before_compact"
+	if err := rebuildSQLiteTable(db, "runs", copySQL); err != nil {
+		return err
+	}
+	return installSessionListRevisionTriggers(db)
 }
 
 func initializeSchema(db *gorm.DB) error {
@@ -31,7 +61,7 @@ func initializeSchema(db *gorm.DB) error {
 	if err := db.Exec("INSERT INTO instance_state (id, settings_revision, oidc_claimed) VALUES (?, ?, ?)", 1, 0, false).Error; err != nil {
 		return err
 	}
-	return installSessionListRevisionTriggers(db, "")
+	return installSessionListRevisionTriggers(db)
 }
 
 func migrate(db *gorm.DB) error {

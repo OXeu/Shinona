@@ -2,6 +2,23 @@ package run
 
 import "context"
 
+type transcriptStateKey struct{}
+
+type transcriptPreflight struct {
+	owner, session string
+	state          *TranscriptState
+}
+
+// WithTranscriptState shares the metadata read by the response cache or sync validator.
+func WithTranscriptState(ctx context.Context, owner, session string, state *TranscriptState) context.Context {
+	return context.WithValue(ctx, transcriptStateKey{}, transcriptPreflight{owner, session, state})
+}
+
+func TranscriptStateFromContext(ctx context.Context, owner, session string) (*TranscriptState, bool) {
+	read, ok := ctx.Value(transcriptStateKey{}).(transcriptPreflight)
+	return read.state, ok && read.owner == owner && read.session == session
+}
+
 func (s *Service) runningTurnState(ctx context.Context, owner, sessionID string) (string, string, error) {
 	if s.stores.RunControl != nil {
 		return s.stores.RunControl.RunningTurnState(ctx, owner, sessionID)

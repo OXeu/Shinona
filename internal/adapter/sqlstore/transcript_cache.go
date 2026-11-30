@@ -121,23 +121,13 @@ func readTranscriptHead(db *gorm.DB, owner, id string) (transcriptHeadRow, error
 	return current, err
 }
 
-func (r *ConversationStore) cachedTranscriptState(ctx context.Context, key latestTranscriptKey,
-	page *latestTranscriptPage,
-) (*run.TranscriptState, bool, error) {
-	state, err := r.TranscriptSyncState(ctx, key.owner, key.session)
-	if err != nil {
-		return nil, false, err
-	}
-	if state == nil {
-		r.latest.discard(page)
-		return nil, true, nil
-	}
-	if state.Session.Active || state.HeadID != page.head || state.Session.TurnCount != page.turnCount ||
+func (r *ConversationStore) matchesLatestPage(state *run.TranscriptState, page *latestTranscriptPage) bool {
+	if state == nil || state.Session.Active || state.HeadID != page.head || state.Session.TurnCount != page.turnCount ||
 		!run.SameInstant(state.Session.CreatedAt, page.createdAt) || !run.SameInstant(state.Session.UpdatedAt, page.updatedAt) {
 		r.latest.discard(page)
-		return nil, false, nil
+		return false
 	}
-	return state, true, nil
+	return true
 }
 
 func cloneTranscriptTurns(turns []run.Run) []run.Run {

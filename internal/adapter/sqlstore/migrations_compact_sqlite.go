@@ -44,7 +44,7 @@ func migrateSQLiteCompactSchema(db *gorm.DB) error {
 		return backfillDefaultProjects(db)
 	}
 	if !slices.Contains(projectCols, "workspace_root") {
-		if err := rebuildSQLiteTable(db, dialect, "projects", `INSERT INTO projects (id, owner_id, name)
+		if err := rebuildSQLiteTable(db, "projects", `INSERT INTO projects (id, owner_id, name)
 			SELECT id, owner_id, name FROM projects_before_compact`); err != nil {
 			return err
 		}
@@ -56,7 +56,7 @@ func migrateSQLiteCompactSchema(db *gorm.DB) error {
 		return err
 	}
 	if slices.Contains(sessionCols, "project_ref") {
-		if err := rebuildSQLiteTable(db, dialect, "agent_sessions", `INSERT INTO agent_sessions (
+		if err := rebuildSQLiteTable(db, "agent_sessions", `INSERT INTO agent_sessions (
 				id, owner_id, project_id, title, turn_count, created_at, updated_at, pinned, custom_title, read_through, archived_at
 			) SELECT id, owner_id, project_id, title, turn_count, created_at, updated_at, pinned, custom_title, read_through, archived_at
 			FROM agent_sessions_before_compact`); err != nil {
@@ -64,17 +64,18 @@ func migrateSQLiteCompactSchema(db *gorm.DB) error {
 		}
 	}
 	if slices.Contains(e2bCols, "project_ref") {
-		if err := rebuildSQLiteTable(db, dialect, "e2b_project_workspaces", `INSERT INTO e2b_project_workspaces (
+		if err := rebuildSQLiteTable(db, "e2b_project_workspaces", `INSERT INTO e2b_project_workspaces (
 				owner_id, project_id, endpoint, sandbox_id, credentials
 			) SELECT owner_id, project_id, endpoint, sandbox_id, credentials
 			FROM e2b_project_workspaces_before_compact`); err != nil {
 			return err
 		}
 	}
-	return installSessionListRevisionTriggers(db, "")
+	return installSessionListRevisionTriggers(db)
 }
 
-func rebuildSQLiteTable(db *gorm.DB, dialect schema.Dialect, name, copySQL string) error {
+func rebuildSQLiteTable(db *gorm.DB, name, copySQL string) error {
+	dialect := schema.SQLite{}
 	var target *schema.Table
 	for i := range schema.Tables {
 		if schema.Tables[i].Name == name {

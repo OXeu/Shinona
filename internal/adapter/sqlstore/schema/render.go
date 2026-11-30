@@ -62,7 +62,7 @@ func ready(table Table, emitted map[string]bool) bool {
 func renderTable(table Table, dialect Dialect) string {
 	definitions := make([]string, 0, len(table.Columns)+len(table.ForeignKeys)+2)
 	for _, column := range table.Columns {
-		definitions = append(definitions, renderColumn(column, dialect))
+		definitions = append(definitions, RenderColumn(column, dialect))
 	}
 	if len(table.PrimaryKey) != 0 {
 		definitions = append(definitions, "PRIMARY KEY ("+renderColumns(table.PrimaryKey, dialect)+")")
@@ -88,10 +88,14 @@ func renderTable(table Table, dialect Dialect) string {
 		strings.Join(definitions, ",\n\t") + "\n)" + dialect.TableSuffix()
 }
 
-func renderColumn(column Column, dialect Dialect) string {
+func RenderColumn(column Column, dialect Dialect) string {
 	definition := dialect.Quote(column.Name) + " " + dialect.ColumnType(column)
 	if column.Generated != "" {
-		definition += " GENERATED ALWAYS AS (" + column.Generated + ") " + dialect.GeneratedSuffix()
+		suffix := dialect.GeneratedSuffix()
+		if column.Stored {
+			suffix = "STORED"
+		}
+		definition += " GENERATED ALWAYS AS (" + column.Generated + ") " + suffix
 	} else if column.NotNull {
 		definition += " NOT NULL"
 	}

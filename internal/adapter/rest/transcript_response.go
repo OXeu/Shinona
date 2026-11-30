@@ -77,30 +77,33 @@ func (key transcriptPageKey) withState(state run.TranscriptState) transcriptPage
 	return key
 }
 
-func (r *handler) lookupTranscriptKey(ctx context.Context, key transcriptPageKey) (transcriptPageKey, bool, error) {
+func (r *handler) lookupTranscriptKey(ctx context.Context, key transcriptPageKey) (transcriptPageKey, bool, context.Context, error) {
 	if r.transcriptPages == nil {
-		return key, false, nil
+		return key, false, ctx, nil
 	}
 	readState := r.service.TranscriptState
 	if key.latest() {
 		readState = r.service.TranscriptSyncState
 	}
 	state, err := readState(ctx, key.owner, key.session)
+	if err == nil && key.latest() {
+		ctx = run.WithTranscriptState(ctx, key.owner, key.session, state)
+	}
 	if err != nil || state == nil || state.Session.Active {
-		return key, false, err
+		return key, false, ctx, err
 	}
 	if key.latest() {
 		settings, err := r.service.TranscriptSettings(ctx, key.owner, state.Sync)
 		if err != nil {
-			return key, false, err
+			return key, false, ctx, err
 		}
 		key = key.withSettings(settings)
 		key.syncTag, err = transcriptSyncTag(*state, settings, "", true)
 		if err != nil {
-			return key, false, err
+			return key, false, ctx, err
 		}
 	}
-	return key.withState(*state), true, nil
+	return key.withState(*state), true, ctx, nil
 }
 
 func (r *handler) serveCachedTranscript(c *gin.Context, key transcriptPageKey) bool {

@@ -127,14 +127,15 @@ func (t TranscriptState) CheckRevert(expectedHeadID string) error {
 
 // TranscriptSyncState holds metadata read with the latest transcript snapshot.
 type TranscriptSyncState struct {
-	ReadThrough    int
-	QueuedCount    int
-	RunningCount   int
-	ActiveSeqSum   int
-	RunningID      string
-	LiveRevision   int64
-	SavedPolicy    sandbox.Policy
-	HasPersonalSSH bool
+	SnapshotRevision int64 `json:"-"`
+	ReadThrough      int
+	QueuedCount      int
+	RunningCount     int
+	ActiveSeqSum     int
+	RunningID        string
+	LiveRevision     int64
+	SavedPolicy      sandbox.Policy
+	HasPersonalSSH   bool
 }
 
 func (s TranscriptSyncState) DatabaseRevision() string {

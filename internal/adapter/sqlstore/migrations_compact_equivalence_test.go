@@ -71,7 +71,7 @@ func assertMigratedSchemaMatchesFresh(t *testing.T, migrated, fresh *gorm.DB) {
 }
 
 func installSQLiteRevisionTriggersForTest(db *gorm.DB) error {
-	return installSessionListRevisionTriggers(db, "")
+	return installSessionListRevisionTriggers(db)
 }
 
 func rerunCompactMigrationForTest(db *gorm.DB) error {

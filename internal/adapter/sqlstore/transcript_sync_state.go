@@ -17,16 +17,15 @@ const transcriptSyncStateQuery = `SELECT ` + transcriptSummaryColumns + `,
 		AND reverted_at IS NULL ORDER BY sequence DESC LIMIT 1), ''),
 	COALESCE(counts.queued_count, 0), COALESCE(counts.running_count, 0), COALESCE(counts.active_seq_sum, 0),
 	COALESCE(running.id, ''), COALESCE(running.live_revision, 0), COALESCE(users.sandbox_policy, ''),
-	EXISTS (SELECT 1 FROM ssh_servers WHERE owner_id = agent_sessions.owner_id)
+	EXISTS (SELECT 1 FROM ssh_servers WHERE owner_id = agent_sessions.owner_id), COALESCE(revisions.revision, 0)
 	FROM agent_sessions JOIN users ON users.id = agent_sessions.owner_id
-	LEFT JOIN (
-		SELECT owner_id, session_id,
-			SUM(CASE WHEN status = 'QUEUED' THEN 1 ELSE 0 END) AS queued_count,
+	LEFT JOIN session_list_revisions AS revisions ON revisions.owner_id = agent_sessions.owner_id
+	CROSS JOIN (
+		SELECT SUM(CASE WHEN status = 'QUEUED' THEN 1 ELSE 0 END) AS queued_count,
 			SUM(CASE WHEN status = 'RUNNING' THEN 1 ELSE 0 END) AS running_count,
 			COALESCE(SUM(sequence), 0) AS active_seq_sum
 		FROM runs WHERE owner_id = ? AND session_id = ? AND reverted_at IS NULL AND status IN ('QUEUED', 'RUNNING')
-		GROUP BY owner_id, session_id
-	) AS counts ON counts.owner_id = agent_sessions.owner_id AND counts.session_id = agent_sessions.id
+	) AS counts
 	LEFT JOIN (
 		SELECT id, live_revision FROM runs
 		WHERE owner_id = ? AND session_id = ? AND reverted_at IS NULL AND status = 'RUNNING'
@@ -46,7 +45,7 @@ func transcriptSyncState(db *gorm.DB, owner, id string) (*run.TranscriptState, e
 		&session.ProjectID, &session.Title, &session.TurnCount, &session.CreatedAt, &session.UpdatedAt,
 		&session.Pinned, &session.CustomTitle, &session.ReadThrough, &state.HeadID,
 		&sync.QueuedCount, &sync.RunningCount, &sync.ActiveSeqSum,
-		&sync.RunningID, &sync.LiveRevision, &sync.SavedPolicy, &sync.HasPersonalSSH,
+		&sync.RunningID, &sync.LiveRevision, &sync.SavedPolicy, &sync.HasPersonalSSH, &sync.SnapshotRevision,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil

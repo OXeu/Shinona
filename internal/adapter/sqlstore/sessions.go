@@ -116,33 +116,6 @@ func (r *ConversationStore) Transcript(ctx context.Context, ownerID, sessionID s
 	return r.transcript(ctx, ownerID, sessionID, transcriptWindow{limit: limit})
 }
 
-func (r *ConversationStore) TranscriptPage(ctx context.Context, ownerID, sessionID string, beforeSequence int) (*run.Transcript, error) {
-	window := transcriptWindow{before: beforeSequence, paged: true}
-	if beforeSequence != 0 {
-		return r.transcript(ctx, ownerID, sessionID, window)
-	}
-	key := latestTranscriptKey{owner: ownerID, session: sessionID}
-	if cached := r.latest.get(key); cached != nil {
-		state, hit, err := r.cachedTranscriptState(ctx, key, cached)
-		if err != nil || (hit && state == nil) {
-			return nil, err
-		}
-		if hit {
-			defer timing.Start(ctx, "transcript_cache_hit")()
-			page := &run.Transcript{TranscriptState: *state, Turns: cloneTranscriptTurns(cached.turns), NextBeforeSequence: cached.next}
-			if cached.earlier != nil {
-				page.EarlierTurn = new(cloneTranscriptTurn(*cached.earlier))
-			}
-			return page, nil
-		}
-	}
-	page, err := r.transcript(ctx, ownerID, sessionID, window)
-	if err == nil && page != nil && !page.Session.Active && len(page.Turns) > 0 {
-		r.latest.put(key, page)
-	}
-	return page, err
-}
-
 type transcriptWindow struct {
 	limit  int
 	before int
@@ -188,7 +161,7 @@ func (r *ConversationStore) transcript(ctx context.Context, ownerID, sessionID s
 	var result *run.Transcript
 	var turns []transcriptRow
 	var earlier transcriptRow
-	err := r.read.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := transcriptReadTransaction(r.read.WithContext(ctx), func(tx *gorm.DB) error {
 		readState := transcriptState
 		if window.paged && window.before == 0 {
 			readState = transcriptSyncState
@@ -210,7 +183,14 @@ func (r *ConversationStore) transcript(ctx context.Context, ownerID, sessionID s
 	if err != nil || result == nil {
 		return nil, err
 	}
+	return decodeTranscriptPage(ctx, result, turns, earlier)
+}
+
+func decodeTranscriptPage(ctx context.Context, result *run.Transcript, turns []transcriptRow,
+	earlier transcriptRow,
+) (*run.Transcript, error) {
 	slices.Reverse(turns)
+	var err error
 	result.Turns, err = decodeTranscriptRows(ctx, turns)
 	if err == nil && earlier.Run.ID != "" {
 		turn, decodeErr := earlier.turn()
@@ -241,10 +221,7 @@ func readTranscriptWindow(query *gorm.DB, window transcriptWindow, result *run.T
 		}
 		turns, before, err := readTranscriptPage(query.Session(&gorm.Session{}))
 		result.NextBeforeSequence = before
-		if err != nil || window.before != 0 || result.NextBeforeSequence == 0 {
-			return turns, err
-		}
-		if slices.ContainsFunc(turns, func(turn transcriptRow) bool { return turn.Run.StartedAt != nil }) {
+		if err != nil || window.before != 0 || !needsEarlierTranscriptTurn(turns, before) {
 			return turns, nil
 		}
 		err = readEarlierTranscriptTurn(query, before, earlier)
@@ -256,6 +233,10 @@ func readTranscriptWindow(query *gorm.DB, window transcriptWindow, result *run.T
 	var turns []transcriptRow
 	err := transcriptQuery(query).Order("sequence DESC").Find(&turns).Error
 	return turns, err
+}
+
+func needsEarlierTranscriptTurn(turns []transcriptRow, before int) bool {
+	return before != 0 && !slices.ContainsFunc(turns, func(turn transcriptRow) bool { return turn.Run.StartedAt != nil })
 }
 
 func transcriptQuery(query *gorm.DB) *gorm.DB {

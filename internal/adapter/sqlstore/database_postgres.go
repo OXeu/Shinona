@@ -58,6 +58,7 @@ var postgresMigrations = []func(*gorm.DB) error{initializePostgresSchema, migrat
 	func(db *gorm.DB) error {
 		return ensureCompactColumns(db, schema.Postgres{}, "runs", schema.RunCheckpointColumns)
 	},
+	func(db *gorm.DB) error { return migrateNetworkStoredBytes(db, schema.Postgres{}) },
 }
 
 func postgresDriverDSN(dsn string) (string, error) {

@@ -9,9 +9,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const revisionOwnerExists = "EXISTS (SELECT 1 FROM users WHERE id = %s.owner_id)"
-
-func installSessionListRevisionTriggers(db *gorm.DB, ownerCheck string) error {
+func installSessionListRevisionTriggers(db *gorm.DB) error {
 	for _, table := range []struct {
 		name    string
 		columns []string
@@ -52,9 +50,7 @@ func installSessionListRevisionTriggers(db *gorm.DB, ownerCheck string) error {
 				switch {
 				case operation.name == "delete":
 					// Account cascades must not recreate a deleted owner's revision.
-					predicates = append(predicates, fmt.Sprintf(revisionOwnerExists, owner))
-				case ownerCheck != "":
-					predicates = append(predicates, fmt.Sprintf(ownerCheck, owner))
+					predicates = append(predicates, fmt.Sprintf(revisionOwnerExistsSQL, owner))
 				case table.name == "runs":
 					// Unowned legacy runs have no session or revision.
 					predicates = append(predicates, owner+".owner_id IS NOT NULL")

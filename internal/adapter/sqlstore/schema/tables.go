@@ -13,6 +13,13 @@ var RunCheckpointColumns = []Column{
 	{Name: "checkpoint_parts", Kind: KindLongText},
 }
 
+// Persist the byte count so readers do not have to fetch off-page turn data.
+var RunStoredBytes = Column{Name: "stored_bytes", Kind: KindInteger, Stored: true,
+	Generated: `CAST(0 AS DECIMAL(20,0)) + COALESCE(OCTET_LENGTH(prompt), 0) + COALESCE(OCTET_LENGTH(output), 0)
+		+ COALESCE(OCTET_LENGTH(parts), 0) + COALESCE(OCTET_LENGTH(steering), 0) + COALESCE(OCTET_LENGTH(payload), 0)
+		+ COALESCE(OCTET_LENGTH(token_usage), 0) + COALESCE(OCTET_LENGTH(live_context), 0)`,
+}
+
 var RunLeaseIndex = []string{"status", "lease_expires_at"}
 
 var Tables = []Table{
@@ -208,6 +215,7 @@ var Tables = []Table{
 			{Name: "started_at", Kind: KindTime},
 			{Name: "updated_at", Kind: KindTime, NotNull: true},
 			{Name: "reverted_at", Kind: KindTime},
+			RunStoredBytes,
 		}, RunStepColumns...), RunCheckpointColumns...),
 		PrimaryKey: []string{"id"},
 		Indexes: [][]string{

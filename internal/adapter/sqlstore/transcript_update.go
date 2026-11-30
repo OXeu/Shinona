@@ -16,10 +16,7 @@ import (
 
 const transcriptBatchBytes = 4 << 20
 
-// SQLite can read the byte counts of text and blob values from record headers.
-const transcriptStoredBytes = `coalesce(octet_length(prompt), 0) + coalesce(octet_length(output), 0)
-	+ coalesce(octet_length(parts), 0) + coalesce(octet_length(steering), 0)
-	+ coalesce(octet_length(payload), 0) + coalesce(octet_length(token_usage), 0) + coalesce(octet_length(live_context), 0)`
+const transcriptStoredBytes = "COALESCE(stored_bytes, 0)"
 
 // readTranscriptPage reads bodies in descending order and stops after the first
 // row outside the page. JSON decoding happens after the snapshot is released.
@@ -156,24 +153,35 @@ func (r *ConversationStore) TranscriptUpdate(ctx context.Context, owner, id stri
 		return updateFromPage(*page, query), nil
 	}
 	key := latestTranscriptKey{owner: owner, session: id}
-	if cached := r.latest.get(key); cached != nil {
-		state, hit, err := r.cachedTranscriptState(ctx, key, cached)
-		if err != nil || (hit && state == nil) {
+	cached := r.latest.get(key)
+	state, haveState := run.TranscriptStateFromContext(ctx, owner, id)
+	if !haveState && cached != nil {
+		var err error
+		state, err = r.TranscriptSyncState(ctx, owner, id)
+		if err != nil {
 			return nil, err
 		}
-		if hit {
-			defer timing.Start(ctx, "transcript_cache_hit")()
-			update := updateFromPage(run.Transcript{
-				TranscriptState: *state, Turns: cached.turns, NextBeforeSequence: cached.next, EarlierTurn: cached.earlier,
-			}, query)
-			update.ChangedTurns = cloneTranscriptTurns(update.ChangedTurns)
-			if update.LastOptions != nil {
-				update.LastOptions.MCPServers = slices.Clone(update.LastOptions.MCPServers)
-			}
-			return update, nil
-		}
+		haveState = true
 	}
-	return r.readTranscriptUpdate(ctx, owner, id, query)
+	if cached != nil && r.matchesLatestPage(state, cached) {
+		defer timing.Start(ctx, "transcript_cache_hit")()
+		update := updateFromPage(run.Transcript{
+			TranscriptState: *state, Turns: cached.turns, NextBeforeSequence: cached.next, EarlierTurn: cached.earlier,
+		}, query)
+		update.ChangedTurns = cloneTranscriptTurns(update.ChangedTurns)
+		if update.LastOptions != nil {
+			update.LastOptions.MCPServers = slices.Clone(update.LastOptions.MCPServers)
+		}
+		return update, nil
+	}
+	if haveState && state == nil {
+		return nil, nil
+	}
+	update, err := r.readTranscriptUpdate(ctx, owner, id, query, state)
+	if errors.Is(err, errTranscriptSnapshotChanged) {
+		return r.readTranscriptUpdate(ctx, owner, id, query, nil)
+	}
+	return update, err
 }
 
 func updateFromPage(page run.Transcript, query run.TranscriptUpdateQuery) *run.TranscriptUpdate {
@@ -202,20 +210,35 @@ func updateFromPage(page run.Transcript, query run.TranscriptUpdateQuery) *run.T
 }
 
 func (r *ConversationStore) readTranscriptUpdate(ctx context.Context, owner, id string,
-	query run.TranscriptUpdateQuery,
+	query run.TranscriptUpdateQuery, preflight *run.TranscriptState,
 ) (*run.TranscriptUpdate, error) {
 	var update *run.TranscriptUpdate
 	var changed []transcriptRow
 	var latest []byte
 	// Keep the versions, cursor, and required bodies in the same read snapshot.
-	err := r.read.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		state, err := transcriptSyncState(tx, owner, id)
-		if err != nil || state == nil {
-			return err
+	err := transcriptReadTransaction(r.read.WithContext(ctx), func(tx *gorm.DB) error {
+		state := preflight
+		if state == nil {
+			var err error
+			state, err = transcriptSyncState(tx, owner, id)
+			if err != nil || state == nil {
+				return err
+			}
 		}
 		update = &run.TranscriptUpdate{TranscriptState: *state, RunningRevision: state.Sync.DatabaseRevision()}
+		if state.HeadID == "" {
+			if preflight != nil {
+				return checkEmptyTranscriptSnapshot(tx, state)
+			}
+			return nil
+		}
 		turns := func() *gorm.DB { return conversationTurns(tx, owner, id) }
-		changed, err = readChangedTurns(turns, update, query)
+		versions := turns()
+		if preflight != nil {
+			versions = versions.Where("EXISTS (?)", transcriptSnapshotGuard(tx, preflight))
+		}
+		var err error
+		changed, err = readChangedTurns(turns, versions, update, query)
 		if err != nil || len(update.Versions) == 0 {
 			return err
 		}
@@ -263,10 +286,15 @@ func decodeTranscriptUpdate(ctx context.Context, update *run.TranscriptUpdate, c
 	return nil
 }
 
-func readChangedTurns(turns func() *gorm.DB, update *run.TranscriptUpdate, query run.TranscriptUpdateQuery) ([]transcriptRow, error) {
-	versions, cursor, err := readTranscriptVersions(turns())
-	if err != nil || len(versions) == 0 {
+func readChangedTurns(turns func() *gorm.DB, versionQuery *gorm.DB, update *run.TranscriptUpdate,
+	query run.TranscriptUpdateQuery,
+) ([]transcriptRow, error) {
+	versions, cursor, err := readTranscriptVersions(versionQuery)
+	if err != nil {
 		return nil, err
+	}
+	if len(versions) == 0 || versions[0].ID != update.HeadID {
+		return nil, errTranscriptSnapshotChanged
 	}
 	update.NextBeforeSequence = cursor
 	update.Versions = make([]run.TurnVersion, 0, len(versions))

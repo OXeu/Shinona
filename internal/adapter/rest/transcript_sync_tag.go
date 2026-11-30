@@ -39,6 +39,9 @@ func (r *handler) checkTranscriptSyncTag(c *gin.Context, owner, id string, inclu
 	}
 	ctx := c.Request.Context()
 	state, revision, err := r.service.CheckTranscriptSync(ctx, owner, id)
+	if err == nil {
+		c.Request = c.Request.WithContext(run.WithTranscriptState(ctx, owner, id, state))
+	}
 	if err != nil || state == nil || state.Sync == nil {
 		return false, err
 	}

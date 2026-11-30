@@ -73,7 +73,7 @@ func (r *ConversationStore) StreamTranscript(ctx context.Context, owner, id stri
 }
 
 func readExportMetadata(turns func() *gorm.DB, stream *run.TranscriptStream) ([]exportTurnRef, error) {
-	// Measure the variable-size fields without pulling their bodies into Go.
+	// Read the stored size without fetching turn bodies, including MySQL off-page data.
 	const columns = "id, " + transcriptStoredBytes + " AS size"
 	var refs []exportTurnRef
 	if err := turns().Select(columns).Order("sequence ASC, id ASC").Limit(run.MaxTranscriptExportTurns + 1).Find(&refs).Error; err != nil {

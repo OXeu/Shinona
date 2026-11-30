@@ -17,6 +17,7 @@ type Column struct {
 	Size      int
 	NotNull   bool
 	Generated string
+	Stored    bool
 }
 
 type ForeignKey struct {

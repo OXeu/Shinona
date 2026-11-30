@@ -175,7 +175,7 @@ func (r *handler) writeTranscript(c *gin.Context, key transcriptPageKey) error {
 		}
 		key = key.withSettings(settings)
 	}
-	cacheKey, cacheable, err := r.lookupTranscriptKey(ctx, key)
+	cacheKey, cacheable, ctx, err := r.lookupTranscriptKey(ctx, key)
 	if err != nil {
 		return err
 	}
@@ -205,6 +205,7 @@ func (r *handler) writeTranscript(c *gin.Context, key transcriptPageKey) error {
 	if key.full {
 		return r.fullTranscriptResponse(c, key, settings)
 	}
+	c.Request = c.Request.WithContext(ctx)
 	return r.pagedTranscriptResponse(c, key, settings)
 }
 
