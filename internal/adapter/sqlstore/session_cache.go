@@ -11,7 +11,7 @@ import (
 const (
 	sessionCacheSize = 4096
 	// External writers can leave an authentication result valid for this long.
-	sessionCacheTTL = 2 * time.Second
+	sessionCacheTTL = 10 * time.Second
 )
 
 type cachedSession struct {
