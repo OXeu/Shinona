@@ -6,10 +6,9 @@ See the [English README](../README.md) or [简体中文 README](../README_zh.md)
 
 Use Go 1.26.2 or later, a C compiler for SQLite, and Node.js 24. Node.js 22 is supported from 22.13 onward.
 
-Create a password account and start the API from the project root. The account command reads the password from a hidden terminal prompt or from one line of stdin and prints the account ID.
+Register an OpenID Connect (OIDC) client with callback URL `http://127.0.0.1:5173/auth/oauth/callback`. Set `SHINONA_OAUTH_ISSUER`, `SHINONA_OAUTH_CLIENT_ID`, and `SHINONA_OAUTH_CLIENT_SECRET` in the project-root `.env` and start the API.
 
 ```sh
-go run ./cmd/shinona create-user you@example.test
 go run ./cmd/shinona
 ```
 
@@ -53,11 +52,11 @@ Shinona supports English (US), Simplified Chinese (China), and Traditional Chine
 
 Set the listen address with `SHINONA_ADDR`, the database with `SHINONA_DATABASE`, and the browser origin with `SHINONA_WEB_ORIGIN` in the startup environment or `.env`. If upgrading from a release with a saved Web origin, copy its value to `SHINONA_WEB_ORIGIN` before restarting.
 
-Password and OAuth sign-in limits are per IPv4 address or IPv6 /64 network. If you run Shinona behind a reverse proxy, set `SHINONA_TRUSTED_PROXIES` to the proxy's CIDR range and have the proxy append the client address to `X-Forwarded-For`.
+OIDC sign-in limits are per IPv4 address or IPv6 /64 network. If you run Shinona behind a reverse proxy, set `SHINONA_TRUSTED_PROXIES` to the proxy's CIDR range and have the proxy append the client address to `X-Forwarded-For`.
 
 **Sandbox** and **Shinona SSO** configure the instance. These settings use saved instance overrides first, then the startup environment, then built-in defaults. **Use startup value** removes an individual override. Each account configures its own **Model** and **MCP servers**. Those endpoints use public network addresses by default. An operator can allow specific private model endpoints by listing their HTTPS origins in `SHINONA_TRUSTED_MODEL_ORIGINS`. After upgrading from shared settings, enter the model and MCP settings for each account. Save applies a validated change without restarting Shinona.
 
-Grant an existing account access to instance settings by ID. Use the ID printed by `create-user` or returned by `GET /auth/session` for a signed-in account.
+Grant an existing account access to instance settings by ID. Use the ID printed by `create-oidc-user` or returned by `GET /auth/session` for a signed-in account.
 
 ```sh
 go run ./cmd/shinona grant-admin USER_ID
@@ -87,11 +86,11 @@ Use **Revert message** under a user prompt once the session is idle. Confirm to 
 
 ## Authentication
 
-Password login uses Argon2id and requires a password of 12–128 bytes. Login uses revocable, seven-day, HTTP-only cookies with SameSite Lax. An HTTPS `SHINONA_WEB_ORIGIN` enables secure cookies. HTTP origins are accepted on loopback or an explicitly configured private IP address. The REST API requires sign-in, scopes sessions and preferences by account ID, and checks the browser origin on writes.
+Shinona signs users in through OpenID Connect. Login uses revocable, seven-day, HTTP-only cookies with SameSite Lax. An HTTPS `SHINONA_WEB_ORIGIN` enables secure cookies. HTTP origins are accepted on loopback or an explicitly configured private IP address. The REST API requires sign-in, scopes sessions and preferences by account ID, and checks the browser origin on writes.
 
-`SHINONA_AUTH_PASSWORD_CONCURRENCY` controls how many password operations can run at once across sign-in and account changes. It defaults to 2 and accepts 1–64. Size it together with the Argon2 memory setting. `SHINONA_AUTH_RATE_LIMIT_ENTRIES` caps the number of recently used rate-limit buckets in each of three pools for password login, OAuth login, and account changes. The default is 8192 per pool and the accepted range is 1–262144. Login buckets use client addresses with IPv6 grouped by /64. Account changes use account IDs. Restart Shinona after changing either setting.
+`SHINONA_AUTH_RATE_LIMIT_ENTRIES` caps the number of recently used address buckets for the OIDC start route. It defaults to 8192 and accepts 1–262144. Restart Shinona after changing the setting.
 
-Configure OpenID Connect in **Settings → Shinona SSO** and register the callback with the issuer. The corresponding startup variables are listed below. Clear the issuer, client ID, and secret together to disable OAuth.
+Configure the provider with the startup variables before signing in. Administrators can manage provider configuration under **Settings → Shinona SSO**. Use a provider or client that restricts sign-in to your intended users.
 
 | Setting | Value |
 | --- | --- |
@@ -100,23 +99,41 @@ Configure OpenID Connect in **Settings → Shinona SSO** and register the callba
 | `SHINONA_OAUTH_CLIENT_ID`, `SHINONA_OAUTH_CLIENT_SECRET` | The provider's confidential web client credentials. |
 | Callback URL | Append `/auth/oauth/callback` to `SHINONA_WEB_ORIGIN`. Open the app from that exact origin. |
 
-OAuth uses the authorization-code flow with PKCE, state, and nonce checks. A verified issuer and subject identify each OAuth account. Matching email addresses on password and OAuth accounts remain separate. OAuth accounts are created on first sign-in. [OpenID Connect Go library](https://github.com/coreos/go-oidc)
+OIDC uses the authorization-code flow with PKCE, state, and nonce checks. The provider's exact issuer and subject identify an account. Email is profile information. Accounts are created on first sign-in unless the issuer and subject already belong to an account.
+
+### First administrator and pre-created accounts
+
+On a new database, the first successful OIDC session grants its account administrator access in the same transaction. The grant is awarded once, even if sign-ins overlap. Later accounts start as members, and deleting or demoting the first administrator does not reopen the grant. Complete the first sign-in with the intended administrator before opening the application to other eligible users.
+
+You can pre-create an account to obtain its ID before the user signs in. Use the exact issuer and subject that the provider issues for your client.
+
+```sh
+go run ./cmd/shinona create-oidc-user https://id.example.com/tenant OIDC_SUBJECT you@example.test
+```
+
+The command prints the account ID. It accepts an HTTPS issuer, a non-empty subject, and a valid email address, which it trims and lowercases. Pre-created accounts start as members. If a pre-created account signs in first, it becomes administrator. If another account signs in first, that account becomes administrator instead. Use `grant-admin USER_ID` to grant or recover administrator access explicitly.
+
+### Upgrade an existing database
+
+Back up the database and stop older Shinona processes before starting the upgrade. The migration removes password credentials, email verification data, and saved Resend settings. All users must sign in again. Existing OIDC bindings, account IDs, roles, and account data are preserved. A database with existing accounts keeps its existing role assignments and skips the automatic first-admin grant.
+
+For an account that previously signed in only with a password, verify the new issuer and subject with your identity provider and bind them to its existing account ID before the user signs in. Use the account ID from your existing installation or account records.
+
+```sh
+go run ./cmd/shinona bind-oidc-user USER_ID https://id.example.com/tenant OIDC_SUBJECT
+```
+
+Binding preserves ownership and permissions and requires both an unbound account and an unclaimed issuer and subject. If the database has no enabled OIDC administrator, bind an existing admin or run `grant-admin USER_ID` for an enabled OIDC account.
 
 ### Account
 
-Open **Account** from the avatar menu to edit the nickname or upload a PNG, JPEG, or WebP avatar up to 512 KiB. Resetting an uploaded avatar restores the OAuth profile picture when available. Each account can bind one email address for password sign-in.
-
-To bind or change a sign-in email, enter the code from the new mailbox. The code lasts 10 minutes and allows five attempts. Changing credentials requires the current password or, for an account with only OAuth, a sign-in from the last 15 minutes. After the email is verified, an OAuth account can set its first password. Changing the sign-in email or password revokes other login sessions.
-
-Configure **Settings → Email delivery** with a Resend API key and a sender address on a verified domain to enable email binding. The startup fallbacks are `SHINONA_RESEND_API_KEY` and `SHINONA_RESEND_FROM`. At startup, `SHINONA_RESEND_API_URL` can override the public HTTPS endpoint, and `SHINONA_RESEND_TIMEOUT_SECONDS` controls the delivery timeout (1–60 seconds, default 8).
-
-To attach the configured OAuth provider to an existing password account, sign in with the password and choose **Link OAuth** under **Account → Sign-in and security**. Confirm the current password and complete the provider sign-in. An OAuth identity can belong to only one account. An existing account can disconnect OAuth after setting a password. Disconnecting revokes the account's other sign-ins.
+Open **Account** from the avatar menu to edit the nickname or upload a PNG, JPEG, or WebP avatar up to 512 KiB. Resetting an uploaded avatar restores the OIDC profile picture when available.
 
 ### User management
 
-Grant the first super administrator role with `shinona grant-admin USER_ID`. Super administrators can open **User management** from the avatar menu to search accounts, create password users, grant or revoke administrator access, and disable or re-enable other users. A disabled account loses its login sessions and keeps its projects and conversation history.
+Administrators can open **User management** from the avatar menu to search accounts, grant or revoke administrator access, and disable or re-enable other users. A disabled account loses its login sessions and keeps its projects and conversation history.
 
-An administrator can permanently delete another account from the same menu. This removes its projects, conversations, settings, and sign-in credentials from Shinona and stops its active turn and terminal shells. Retained workspaces and snapshots can be cleaned up through their provider. When OAuth account creation is available, a deleted or disconnected OAuth identity can sign in again as a new account.
+An administrator can permanently delete another account from the same menu. This removes its projects, conversations, settings, and OIDC binding from Shinona and stops its active turns and terminal shells. Retained workspaces and snapshots can be cleaned up through their provider. An eligible OIDC identity can sign in again as a new account after deletion.
 
 ## Sandboxes
 
@@ -231,7 +248,7 @@ Firefox displays phase durations in the Network Timings panel in a secure contex
 
 | API | Business phases |
 | --- | --- |
-| Sign-in and OAuth | Session lookup, password lookup and verification on successful sign-in, session creation, OIDC token exchange and verification, MCP resource and issuer discovery, registration, and grant persistence. |
+| Sign-in and OAuth | Session lookup and creation, OIDC token exchange and verification, MCP resource and issuer discovery, registration, and grant persistence. |
 | REST | Model discovery reports upstream HTTP, catalog decoding, normalization, and caller wait time. Workspace operations report sandbox acquisition, command execution, file reads, and release when used. |
 | SQLite-backed APIs | `sqlite` sums GORM statement durations, including row scanning, across the request. |
 | Transcript and attachments | Transcript admission wait, retrieval, stored turn JSON decoding (`transcript_json`), cache hits, and JSON encoding. Attachments report retrieval and image decoding. |
@@ -263,7 +280,7 @@ The API listens where `SHINONA_ADDR` points. The skeleton uses Vite for frontend
 
 Existing pre-login runs stay private until an operator assigns them. Stop the server, use the same database, and run `go run ./cmd/shinona adopt-legacy USER_ID`. Each old run becomes its own conversation. Old unfinished runs are imported as failed. The command preserves completed prompts and results.
 
-Password and conversation flows have browser coverage. Tests exercise signed OpenID Connect responses, automatic MCP client registration and token refresh, and local HTTP fixtures for both E2B endpoints.
+Tests exercise OIDC sign-in and conversation flows, signed OpenID Connect responses, automatic MCP client registration and token refresh, and local HTTP fixtures for both E2B endpoints.
 
 Shinona uses the [Apache License 2.0](../LICENSE). See [Contributing](../CONTRIBUTING.md) for lint policies and local checks.
 

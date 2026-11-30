@@ -47,7 +47,7 @@ Call `dbtest.SkipUnlessSQLite` with a reason when a test asserts SQLite behavior
 SHINONA_TEST_DATABASE=sqlite go test -race ./cmd/... ./internal/...
 ```
 
-The MySQL provider joins the registry when the MySQL store lands. Until then a MySQL run skips the database tests and keeps the rest.
+MySQL and PostgreSQL providers register when their respective test DSNs are configured. Without a DSN, a run for that engine skips the database tests.
 
 ## Checks
 

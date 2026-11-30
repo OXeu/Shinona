@@ -27,17 +27,15 @@
 - 按项目管理多轮会话，实时查看智能体回复和工具输出。
 - 同一项目的会话共享 E2B 工作区，可使用交互式终端、浏览文件和查看 Git 变更。
 - 接入 OpenAI 兼容的模型接口，并在输入区选择 MCP 服务。
-- 支持密码和 OpenID Connect 登录，界面提供英语、简体中文和香港繁体中文。
+- 使用 OpenID Connect 登录，界面提供英语、简体中文和香港繁体中文。
 
 ## 快速开始
 
 安装 Go 1.26.2 或更高版本、用于编译 SQLite 的 C 编译器，以及带 npm 的 Node.js 24。Node.js 22 系列需使用 22.13 或更高版本。
 
-1. 在仓库根目录创建密码账户。复制 `create-user` 输出的账户 ID，替换 `USER_ID`，再启动 API。
+1. 注册 OpenID Connect 客户端，回调地址设为 `http://127.0.0.1:5173/auth/oauth/callback`。在仓库根目录的 `.env` 中设置 `SHINONA_OAUTH_ISSUER`、`SHINONA_OAUTH_CLIENT_ID` 和 `SHINONA_OAUTH_CLIENT_SECRET`，然后启动 API。
 
    ```sh
-   go run ./cmd/shinona create-user you@example.test
-   go run ./cmd/shinona grant-admin USER_ID
    go run ./cmd/shinona
    ```
 
@@ -48,11 +46,11 @@
    npm --prefix web run dev
    ```
 
-3. 打开 [http://127.0.0.1:5173](http://127.0.0.1:5173) 并登录。
+3. 打开 [http://127.0.0.1:5173](http://127.0.0.1:5173) 并登录。全新安装时，首位成功登录的用户自动获得管理员权限。
 4. 在**设置 → 模型**中填写 OpenAI 兼容的 API 地址和密钥。获取模型列表后，选择默认模型。
 5. 在**设置 → 沙箱**中填写 E2B API 密钥。使用自托管 E2B 时，还需填写控制平面地址。
 
-局域网预览、单点登录、MCP 和工作区配置见[使用指南（英文）](docs/guide.md)。启动环境变量见 [.env.example](.env.example)。
+OIDC 账号预建、旧版升级、局域网预览、MCP 和工作区配置见[使用指南（英文）](docs/guide.md)。启动环境变量见 [.env.example](.env.example)。
 
 ## 星标历史
 

@@ -27,17 +27,15 @@
 - Organize multi-turn conversations by project and stream agent replies and tool output as they arrive.
 - Share an E2B workspace across each project's sessions, with interactive terminals, files, and Git changes.
 - Connect an OpenAI-compatible model endpoint and select MCP servers in the composer.
-- Sign in with a password or OpenID Connect and use the UI in English, Simplified Chinese, or Traditional Chinese.
+- Sign in with OpenID Connect and use the UI in English, Simplified Chinese, or Traditional Chinese.
 
 ## Quick Start
 
 Install Go 1.26.2 or later, a C compiler for SQLite, and Node.js 24 with npm. Node.js 22.13 or later in the 22.x series also works.
 
-1. From the checkout root, create a password account. Copy the account ID printed by `create-user`, use it in place of `USER_ID`, and start the API.
+1. Register an OpenID Connect client with callback URL `http://127.0.0.1:5173/auth/oauth/callback`. Set `SHINONA_OAUTH_ISSUER`, `SHINONA_OAUTH_CLIENT_ID`, and `SHINONA_OAUTH_CLIENT_SECRET` in the checkout root’s `.env`, then start the API.
 
    ```sh
-   go run ./cmd/shinona create-user you@example.test
-   go run ./cmd/shinona grant-admin USER_ID
    go run ./cmd/shinona
    ```
 
@@ -48,11 +46,11 @@ Install Go 1.26.2 or later, a C compiler for SQLite, and Node.js 24 with npm. No
    npm --prefix web run dev
    ```
 
-3. Sign in at [http://127.0.0.1:5173](http://127.0.0.1:5173).
+3. Sign in at [http://127.0.0.1:5173](http://127.0.0.1:5173). On a new installation, the first successful sign-in becomes an administrator.
 4. In **Settings → Model**, set an OpenAI-compatible base URL and API key. Fetch the model list and select a default model.
 5. In **Settings → Sandbox**, set the E2B API key. For self-hosted E2B, also set its control-plane URL.
 
-See the [guide](docs/guide.md) for LAN preview, single sign-on, MCP, and workspace configuration. [.env.example](.env.example) lists the startup variables.
+See the [guide](docs/guide.md) for OIDC account pre-creation, upgrades, LAN preview, MCP, and workspace configuration. [.env.example](.env.example) lists the startup variables.
 
 ## Star History
 
