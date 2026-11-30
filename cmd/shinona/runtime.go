@@ -85,7 +85,8 @@ func newRuntime(ctx context.Context, repo runtimeRepository, workspaces e2b.Work
 	models := newModelRuntime(repo, modelPolicy, mcpSettings)
 	instance := &instanceSettings{
 		repo: repo, defaults: settings.Defaults(environment.lookup), origin: origin,
-		e2bStore: workspaces, e2bCleanup: workspaceCleanup, buildSSH: sshSettings.sshSandboxProvider, agent: models.resolveAgent,
+		e2bStore: workspaces, e2bCleanup: workspaceCleanup, buildSSH: sshSettings.sshSandboxProvider,
+		agent: models.resolveAgent, validateAgent: models.validateAgent,
 		e2bHTTP: &http.Client{
 			Timeout:       35 * time.Second,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },

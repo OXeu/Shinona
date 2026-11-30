@@ -94,13 +94,20 @@ const MaxKnownTranscriptTurns = 64
 const maxActiveSessionTurns = 8
 
 func CheckTurnAdmission(active int64, queue bool) error {
-	if active > 0 && !queue {
+	if active < TurnAdmissionLimit(queue) {
+		return nil
+	}
+	if !queue {
 		return ErrActiveRun
 	}
-	if active >= maxActiveSessionTurns {
-		return ErrQueueFull
+	return ErrQueueFull
+}
+
+func TurnAdmissionLimit(queue bool) int64 {
+	if queue {
+		return maxActiveSessionTurns
 	}
-	return nil
+	return 1
 }
 
 const MaxTranscriptExportTurns = 5000
@@ -371,11 +378,12 @@ type Agent interface {
 // Target supplies the sandbox and agent used by one backend. Resolving an empty
 // name selects the instance default. A queued turn retains the selected name.
 type Target struct {
-	Name         string
-	Label        string
-	Provider     sandbox.Provider
-	ResolveAgent func(context.Context, string) (Agent, error)
-	Defaults     ProjectSandboxConfig
+	Name          string
+	Label         string
+	Provider      sandbox.Provider
+	ResolveAgent  func(context.Context, string) (Agent, error)
+	ValidateAgent func(context.Context, string) error
+	Defaults      ProjectSandboxConfig
 }
 
 type ResolveTarget func(ctx context.Context, owner, name string) (Target, error)

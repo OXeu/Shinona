@@ -21,19 +21,20 @@ import (
 
 // instanceSettings builds the live service configuration from a committed revision.
 type instanceSettings struct {
-	repo       settings.Repository
-	defaults   settings.Values
-	origin     *url.URL
-	e2bHTTP    *http.Client
-	e2bStore   e2b.WorkspaceStore
-	e2bCleanup time.Duration
-	e2bLeases  e2b.ProjectLeases
-	buildSSH   func(settings.Values) (sandbox.Provider, error)
-	agent      func(context.Context, string) (run.Agent, error)
-	current    atomic.Pointer[runtimeConfig]
-	checkedAt  atomic.Int64
-	refreshing sync.Mutex
-	closed     bool // guarded by refreshing
+	repo          settings.Repository
+	defaults      settings.Values
+	origin        *url.URL
+	e2bHTTP       *http.Client
+	e2bStore      e2b.WorkspaceStore
+	e2bCleanup    time.Duration
+	e2bLeases     e2b.ProjectLeases
+	buildSSH      func(settings.Values) (sandbox.Provider, error)
+	agent         func(context.Context, string) (run.Agent, error)
+	validateAgent func(context.Context, string) error
+	current       atomic.Pointer[runtimeConfig]
+	checkedAt     atomic.Int64
+	refreshing    sync.Mutex
+	closed        bool // guarded by refreshing
 }
 
 type runtimeConfig struct {
@@ -84,8 +85,8 @@ func (r *instanceSettings) prepare(ctx context.Context, overrides settings.Value
 	if err != nil {
 		return nil, err
 	}
-	e2bTarget := run.Target{Name: sandbox.ProviderE2B, Defaults: e2bDefaults, ResolveAgent: r.agent}
-	sshTarget := run.Target{Name: sandbox.ProviderSSH, ResolveAgent: r.agent,
+	e2bTarget := run.Target{Name: sandbox.ProviderE2B, Defaults: e2bDefaults, ResolveAgent: r.agent, ValidateAgent: r.validateAgent}
+	sshTarget := run.Target{Name: sandbox.ProviderSSH, ResolveAgent: r.agent, ValidateAgent: r.validateAgent,
 		Defaults: run.ProjectSandboxConfig{Template: values[settings.SSHTemplate]}}
 	if previous != nil && sameSettings(previous.values, values, settings.E2BAPIKey, settings.E2BTemplate,
 		settings.E2BBaseURL, settings.E2BProxyURL, settings.E2BDomain, settings.E2BTimeout, settings.E2BOnTimeout,

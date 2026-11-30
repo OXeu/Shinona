@@ -64,6 +64,12 @@ func projectTarget(ctx context.Context, repo ProjectSandboxRepository, resolve R
 		}
 		config = &saved
 	}
+	return configuredProjectTarget(ctx, resolve, spec, *config)
+}
+
+func configuredProjectTarget(ctx context.Context, resolve ResolveTarget, spec sandbox.Spec,
+	config ProjectSandboxConfig,
+) (sandbox.Spec, Target, error) {
 	target, err := resolve(ctx, spec.OwnerID, config.Provider)
 	if err != nil {
 		return sandbox.Spec{}, Target{}, err

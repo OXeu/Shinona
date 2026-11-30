@@ -2,6 +2,7 @@ package sqlstore
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"slices"
 	"time"
@@ -11,6 +12,27 @@ import (
 	"github.com/OXeu/shinona/internal/run"
 	"github.com/OXeu/shinona/internal/timing"
 )
+
+func (r *ConversationStore) TurnAdmission(ctx context.Context, ownerID, sessionID string) (run.TurnAdmission, error) {
+	var admission run.TurnAdmission
+	var project projectSandboxColumns
+	err := r.read.WithContext(ctx).Raw(`SELECT s.project_id, COALESCE(u.sandbox_policy, ''),
+		EXISTS (SELECT 1 FROM ssh_servers WHERE owner_id = s.owner_id),
+		p.ssh_server_id, p.sandbox_provider, p.sandbox_template, p.sandbox_timeout_seconds, p.sandbox_on_timeout
+		FROM agent_sessions AS s JOIN users AS u ON u.id = s.owner_id
+		LEFT JOIN projects AS p ON p.owner_id = s.owner_id AND p.id = s.project_id
+		WHERE s.owner_id = ? AND s.id = ? AND s.archived_at IS NULL`, ownerID, sessionID).
+		Row().Scan(&admission.ProjectID, &admission.Policy, &admission.HasPersonalSSH,
+		&project.SSHServerID, &project.Provider, &project.Template, &project.TimeoutSeconds, &project.OnTimeout)
+	if errors.Is(err, sql.ErrNoRows) {
+		return run.TurnAdmission{}, run.ErrSession
+	}
+	if err != nil {
+		return run.TurnAdmission{}, err
+	}
+	admission.Sandbox = project.config()
+	return admission, nil
+}
 
 func (r *ConversationStore) Enqueue(ctx context.Context, item run.Run, firstTitle string, queue bool) (run.Run, error) {
 	return r.enqueue(ctx, item, firstTitle, queue, nil)
@@ -38,26 +60,31 @@ func (r *ConversationStore) enqueue(ctx context.Context, item run.Run, firstTitl
 			return item, err
 		}
 	}
-	err := r.transaction(ctx, func(tx *gorm.DB) error {
+	err := r.coordinationTransaction(ctx, func(tx *gorm.DB) error {
 		session, err := lockTurnSession(tx, item.OwnerID, item.SessionID)
 		if err != nil {
 			return err
 		}
-		if err := checkTurnAdmission(tx, session, item, queue); err != nil {
+		if retry == nil {
+			err = reserveTurnSequence(tx, session, item, firstTitle, queue)
+		} else {
+			err = prepareRetry(tx, session, &item, *retry)
+		}
+		if err != nil {
 			return err
 		}
-		if retry != nil {
-			if err := prepareRetry(tx, session, &item, *retry); err != nil {
-				return err
-			}
-		}
 
-		return appendQueuedTurn(tx, session, &item, firstTitle, func() error {
-			if retry == nil {
-				return insertRunAttachments(tx, attachments)
-			}
-			return copyRunAttachments(tx, item.RetryOf, item.ID, item.Payload.Images, copied)
-		})
+		item.Sequence = session.TurnCount + 1
+		if err := insertQueuedTurn(tx, item); err != nil {
+			return err
+		}
+		if retry == nil {
+			return insertRunAttachments(tx, attachments)
+		}
+		if err := copyRunAttachments(tx, item.RetryOf, item.ID, item.Payload.Images, copied); err != nil {
+			return err
+		}
+		return tx.Model(&session).UpdateColumns(queuedSessionUpdates(session, item, firstTitle)).Error
 	})
 	if err == nil && len(item.Payload.Images) != 0 {
 		encodeRunAttachments(item.Payload.Images, copied)
@@ -65,7 +92,30 @@ func (r *ConversationStore) enqueue(ctx context.Context, item run.Run, firstTitl
 	return item, err
 }
 
+func reserveTurnSequence(tx *gorm.DB, session sessionRow, item run.Run, firstTitle string, queue bool) error {
+	if session.ProjectID != item.ProjectID {
+		return run.ErrWorkspaceBusy
+	}
+	// The caller already holds the session lock. Read committed starts this
+	// statement's snapshot after the lock was acquired and keeps the InnoDB
+	// subquery a consistent read, so it does not lock rows in runs.
+	active := conversationTurns(tx, item.OwnerID, session.ID).Select("COUNT(*)").Where("status IN ?", activeRunStatuses)
+	limit := run.TurnAdmissionLimit(queue)
+	result := sessionScope(tx, item.OwnerID).Where("id = ? AND (?) < ?", session.ID, active, limit).
+		UpdateColumns(queuedSessionUpdates(session, item, firstTitle))
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return run.CheckTurnAdmission(limit, queue)
+	}
+	return nil
+}
+
 func prepareRetry(tx *gorm.DB, session sessionRow, item *run.Run, retry run.RetryOptions) error {
+	if err := checkTurnAdmission(tx, session, *item, false); err != nil {
+		return err
+	}
 	var previous transcriptRow
 	err := conversationTurns(tx, item.OwnerID, item.SessionID).Select("id", "sequence", "status", "prompt", "payload").
 		Take(&previous, "id = ?", item.RetryOf).Error
@@ -173,26 +223,21 @@ func checkTurnAdmission(tx *gorm.DB, session sessionRow, item run.Run, queue boo
 	return run.CheckTurnAdmission(active, queue)
 }
 
-func appendQueuedTurn(tx *gorm.DB, session sessionRow, item *run.Run, firstTitle string, writeAttachments func() error) error {
-	item.Sequence = session.TurnCount + 1
-	record := row(*item)
+func insertQueuedTurn(tx *gorm.DB, item run.Run) error {
+	record := row(item)
 	record.Payload.Images = slices.Clone(record.Payload.Images)
 	for i := range record.Payload.Images {
 		record.Payload.Images[i].Data = ""
 	}
-	if err := tx.Create(&record).Error; err != nil {
-		return err
-	}
-	if writeAttachments != nil {
-		if err := writeAttachments(); err != nil {
-			return err
-		}
-	}
-	updates := map[string]any{"turn_count": item.Sequence, "updated_at": item.UpdatedAt}
+	return tx.Create(&record).Error
+}
+
+func queuedSessionUpdates(session sessionRow, item run.Run, firstTitle string) map[string]any {
+	updates := map[string]any{"turn_count": session.TurnCount + 1, "updated_at": item.UpdatedAt}
 	if title := describeSession(session).TitleAfterAppend(firstTitle); title != session.Title {
 		updates["title"] = title
 	}
-	return tx.Model(&session).UpdateColumns(updates).Error
+	return updates
 }
 
 func queuedTurn(db *gorm.DB, ownerID, sessionID, id string) *gorm.DB {

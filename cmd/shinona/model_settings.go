@@ -154,15 +154,35 @@ func (m *modelRuntime) resolveAgent(ctx context.Context, owner string) (run.Agen
 	if err != nil {
 		return nil, err
 	}
-	id := values[settings.ModelID]
-	if endpoint == nil || id == "" || values[settings.ModelAPIKey] == "" {
-		return nil, run.ErrModelConfig
+	if err := checkModelConfig(values, endpoint); err != nil {
+		return nil, err
 	}
 	tools, err := m.mcp.tools(ctx, owner)
 	if err != nil {
 		return nil, err
 	}
-	return pigo.New(endpoint, id, tools), nil
+	return pigo.New(endpoint, values[settings.ModelID], tools), nil
+}
+
+func (m *modelRuntime) validateAgent(ctx context.Context, owner string) error {
+	values, endpoint, found, err := m.loadCached(ctx, owner)
+	if err != nil {
+		return err
+	}
+	if !found {
+		endpoint, err = m.endpoint(values[settings.ModelBaseURL], values[settings.ModelAPIKey])
+		if err != nil {
+			return err
+		}
+	}
+	return checkModelConfig(values, endpoint)
+}
+
+func checkModelConfig(values settings.Values, endpoint *pigo.Endpoint) error {
+	if endpoint == nil || values[settings.ModelID] == "" || values[settings.ModelAPIKey] == "" {
+		return run.ErrModelConfig
+	}
+	return nil
 }
 
 func (m *modelRuntime) ComposerOptions(ctx context.Context) (rest.ComposerOptions, error) {

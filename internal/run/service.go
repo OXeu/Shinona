@@ -13,17 +13,18 @@ import (
 )
 
 type Service struct {
-	logger          atomic.Pointer[slog.Logger]
-	lastStepSweep   atomic.Int64
-	stores          ServiceStores
-	resolve         ResolveTarget
-	resolvePolicies ResolveSandboxPolicies
-	projectTargets  ListProjectTargets
-	newID           func() string
-	controls        *Controls
-	workspace       WorkspaceTimeouts
-	projectChanges  keylock.Locks[sandbox.ProjectKey]
-	terminals       terminalRegistry
+	logger           atomic.Pointer[slog.Logger]
+	lastStepSweep    atomic.Int64
+	stores           ServiceStores
+	resolve          ResolveTarget
+	resolveAdmission ResolveAdmissionTarget
+	resolvePolicies  ResolveSandboxPolicies
+	projectTargets   ListProjectTargets
+	newID            func() string
+	controls         *Controls
+	workspace        WorkspaceTimeouts
+	projectChanges   keylock.Locks[sandbox.ProjectKey]
+	terminals        terminalRegistry
 }
 
 type Settings struct {
@@ -109,23 +110,25 @@ func (s *Service) enqueue(ctx context.Context, item Run, firstTitle string, queu
 }
 
 func (s *Service) prepareQueued(ctx context.Context, item Run) (Run, error) {
-	project, err := s.stores.Sessions.SessionProject(ctx, item.OwnerID, item.SessionID)
+	project, target, policy, err := s.queuedTarget(ctx, item.OwnerID, item.SessionID)
 	if err != nil {
 		return Run{}, err
 	}
-	spec := sandbox.Spec{OwnerID: item.OwnerID, SessionID: item.SessionID, ProjectID: project, Policy: sandbox.Shared}
-	_, target, err := projectTarget(ctx, s.stores.Projects, s.resolve, spec, "", false)
-	if err != nil {
-		return Run{}, err
-	}
-	settings, err := s.settingsForPolicies(ctx, item.OwnerID, target.Policies(item.OwnerID), nil)
+	settings, err := s.settingsForPolicies(ctx, item.OwnerID, target.Policies(item.OwnerID), policy)
 	if err != nil {
 		return Run{}, err
 	}
 	if settings.Selected == "" {
 		return Run{}, ErrPolicy
 	}
-	if _, err := target.ResolveAgent(ctx, item.OwnerID); err != nil {
+	validate := target.ValidateAgent
+	if validate == nil {
+		validate = func(ctx context.Context, owner string) error {
+			_, err := target.ResolveAgent(ctx, owner)
+			return err
+		}
+	}
+	if err := validate(ctx, item.OwnerID); err != nil {
 		return Run{}, err
 	}
 	now := time.Now().UTC()

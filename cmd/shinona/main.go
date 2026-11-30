@@ -134,6 +134,7 @@ func serveHTTP(ctx context.Context, logger *slog.Logger, environment environment
 	stores.Dispatcher = dispatcher
 	service := run.NewService(stores, config.ResolveForAccount, uuid.NewString, controls, config.ProjectTargets, workspace)
 	service.SetSandboxPolicyResolver(config.ResolveSandboxPolicies)
+	service.SetAdmissionTargetResolver(config.ResolveForAdmission)
 	service.SetLogger(logger)
 
 	authConfig := func() httpauth.Config {

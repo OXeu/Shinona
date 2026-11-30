@@ -34,9 +34,13 @@ func readProjectSandboxConfig(db *gorm.DB, ownerID, projectID string) (*run.Proj
 	if err != nil {
 		return nil, err
 	}
+	return record.config(), nil
+}
+
+func (record projectSandboxColumns) config() *run.ProjectSandboxConfig {
 	if record.SSHServerID == nil && record.Provider == nil && record.Template == nil &&
 		record.TimeoutSeconds == nil && record.OnTimeout == nil {
-		return nil, nil
+		return nil
 	}
 	config := run.ProjectSandboxConfig{
 		Provider:       derefString(record.Provider),
@@ -47,7 +51,7 @@ func readProjectSandboxConfig(db *gorm.DB, ownerID, projectID string) (*run.Proj
 	if record.SSHServerID != nil {
 		config.Provider = settings.SSHProviderName(*record.SSHServerID)
 	}
-	return &config, nil
+	return &config
 }
 
 func (r *ProjectStore) SaveProjectSandboxConfig(ctx context.Context, ownerID, projectID string, config run.ProjectSandboxConfig) error {

@@ -142,6 +142,14 @@ func (r *sshRuntime) personalSSH(server settings.SSHServer) (*sshsandbox.Provide
 }
 
 func (r *runtime) ResolveForAccount(ctx context.Context, owner, name string) (run.Target, error) {
+	return r.resolveAccountTarget(ctx, owner, name, nil)
+}
+
+func (r *runtime) ResolveForAdmission(ctx context.Context, owner, name string, hasPersonalSSH bool) (run.Target, error) {
+	return r.resolveAccountTarget(ctx, owner, name, &hasPersonalSSH)
+}
+
+func (r *runtime) resolveAccountTarget(ctx context.Context, owner, name string, hasPersonalSSH *bool) (run.Target, error) {
 	target := r.Resolve(name)
 	id, personal := settings.SSHProviderServerID(name)
 	if !personal && (name != "" || target.Provider != nil) {
@@ -152,6 +160,9 @@ func (r *runtime) ResolveForAccount(ctx context.Context, owner, name string) (ru
 	if personal {
 		server, err = r.sshRuntime.repo.SSHServer(ctx, owner, id)
 	} else {
+		if hasPersonalSSH != nil && !*hasPersonalSSH {
+			return target, nil
+		}
 		server, err = r.sshRuntime.repo.DefaultSSHServer(ctx, owner)
 	}
 	if errors.Is(err, settings.ErrSSHServer) {
@@ -165,6 +176,7 @@ func (r *runtime) ResolveForAccount(ctx context.Context, owner, name string) (ru
 	}
 	target = sshTarget(server.SSHServerInfo)
 	target.ResolveAgent = r.resolveAgent
+	target.ValidateAgent = r.modelRuntime.validateAgent
 	provider, err := r.resolvePersonalSSH(owner, server)
 	if err != nil {
 		return target, err

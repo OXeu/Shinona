@@ -296,6 +296,10 @@ A turn begins with one user submission and can include multiple model requests a
 
 `SHINONA_ROLE=all` serves HTTP and runs local step workers. `SHINONA_ROLE=api` serves HTTP and dispatches steps to SCF. `SHINONA_ROLE=step` consumes SCF events when `SCF_RUNTIME_API` is set and polls the database locally otherwise. The step role starts without an HTTP listener. `SHINONA_AGENT_WORKERS` controls local step concurrency in `all` and polling `step` modes (default 64, range 1–64). The local step budget defaults to disabled in `all` mode and 240 seconds in polling `step` mode. A split SCF deployment pairs an HTTP function such as `api-fn` with an Event function such as `step-fn`. See [Separate SCF API and step workers](#separate-scf-api-and-step-workers).
 
+Turn submission and retry read current session, sandbox, and account settings for admission. They validate model configuration before
+enqueueing. Workers load MCP settings when preparing to execute an admitted turn. In the API role, step dispatch finishes before the
+HTTP response starts so SCF can freeze the API container after the response.
+
 Each worker claim uses a renewable database lease to execute one Pi `RunStep`. A step advances one model iteration and its tool calls, resumes pending tool calls, or finishes the turn. The database stores progress at checkpoints in `step_index`, `agent_messages`, `checkpoint_parts`, and `compacted_context`. It also stores steering in `run_steering_messages` and stop requests in `stop_requested_at`. A step with work remaining yields its lease for another step. After shutdown or lease expiry, a worker can resume from the last saved checkpoint. A lease sweep recovers expired claims and dispatches eligible runs whose events were lost. If a run's lease expires with a stop request pending, the sweep marks it stopped.
 
 On E2B and SSH Docker, `bash` jobs are stored in the sandbox and keyed by run ID and `tool_call_id`. When a worker yields, a later step can reattach to the same command or read its saved result while the sandbox and job state remain available.

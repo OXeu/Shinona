@@ -12,6 +12,7 @@ type ServiceStores struct {
 	Sessions     SessionRepository
 	Transcripts  TranscriptRepository
 	Turns        TurnRepository
+	Admission    TurnAdmissionRepository
 	Projects     ProjectRepository
 	Preferences  PreferenceRepository
 	Steering     SteeringRepository
@@ -20,6 +21,17 @@ type ServiceStores struct {
 	ProjectLocks ProjectLockRepository
 	Execution    ExecutionRepository
 	Dispatcher   StepDispatcher
+}
+
+type TurnAdmission struct {
+	ProjectID      string
+	Sandbox        *ProjectSandboxConfig
+	Policy         sandbox.Policy
+	HasPersonalSSH bool
+}
+
+type TurnAdmissionRepository interface {
+	TurnAdmission(ctx context.Context, ownerID, sessionID string) (TurnAdmission, error)
 }
 
 type SessionRepository interface {

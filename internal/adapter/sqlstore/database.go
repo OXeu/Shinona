@@ -48,6 +48,7 @@ func (d *Database) RunStores() run.ServiceStores {
 		Sessions:     d.Conversations,
 		Transcripts:  d.Conversations,
 		Turns:        d.Conversations,
+		Admission:    d.Conversations,
 		Projects:     d.Projects,
 		Preferences:  d.Settings,
 		Steering:     d.Conversations,

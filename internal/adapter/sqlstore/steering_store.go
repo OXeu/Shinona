@@ -151,7 +151,11 @@ func queueSteeringMessage(tx *gorm.DB, session sessionRow, item run.Run, runID, 
 		return err
 	}
 	item.Prompt, item.Status = message.Text, run.Queued
-	return appendQueuedTurn(tx, session, &item, "", nil)
+	item.Sequence = session.TurnCount + 1
+	if err := insertQueuedTurn(tx, item); err != nil {
+		return err
+	}
+	return tx.Model(&session).UpdateColumns(queuedSessionUpdates(session, item, "")).Error
 }
 
 func (r *ConversationStore) SteerQueued(ctx context.Context, ownerID, sessionID, queuedTurnID, targetRunID string, now time.Time) error {
