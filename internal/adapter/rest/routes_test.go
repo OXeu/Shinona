@@ -145,6 +145,10 @@ func TestConversationLifecycleAndOwnership(t *testing.T) {
 	if first.Status != run.Queued || first.Policy == nil || *first.Policy != sandbox.Shared {
 		t.Fatalf("unexpected submitted turn: %+v", first)
 	}
+	queuedPage := decodeTranscript(t, perform(t, router, "alice", "GET", path+"/transcript", nil, 200))
+	if queuedPage.GetStopCode() != sessionpb.TranscriptStopCode_TRANSCRIPT_STOP_NONE || queuedPage.GetRunningRevision() != "" {
+		t.Fatalf("unexpected queued stop code or revision: %+v", queuedPage)
+	}
 	checkCode(t, perform(t, router, "alice", "POST", path+"/turns", body, 409), "ACTIVE_TURN")
 	now := time.Now().UTC()
 	if _, err := repo.Conversations.ClaimNext(t.Context(), now); err != nil {
@@ -158,11 +162,12 @@ func TestConversationLifecycleAndOwnership(t *testing.T) {
 	page := decodeTranscript(t, response)
 	if page.Session == nil || page.Session.Title != "first prompt" || page.Session.DefaultTitle || page.Session.TurnCount != 1 ||
 		!page.GetLastOptions().GetArrowJs() || len(page.Turns) != 1 || page.Turns[0].StartedAt == nil ||
-		len(page.Turns[0].Parts) != 1 || page.Turns[0].Parts[0].Text != "Review the request." {
+		len(page.Turns[0].Parts) != 1 || page.Turns[0].Parts[0].Text != "Review the request." ||
+		page.GetStopCode() != sessionpb.TranscriptStopCode_TRANSCRIPT_STOP_IDLE || page.GetRunningRevision() != "" {
 		t.Fatalf("unexpected transcript: %v", page)
 	}
 	hidden := decodeTranscript(t, perform(t, router, "bob", "GET", path+"/transcript", nil, 200))
-	if hidden.Session != nil {
+	if hidden.Session != nil || hidden.GetStopCode() != sessionpb.TranscriptStopCode_TRANSCRIPT_STOP_NOT_FOUND {
 		t.Fatalf("another account received the transcript: %+v", hidden)
 	}
 	named := decode[sessionSummary](t, perform(t, router, "alice", "PATCH", path, map[string]string{"title": "Named session"}, 200))
@@ -175,10 +180,15 @@ func TestConversationLifecycleAndOwnership(t *testing.T) {
 	}
 	perform(t, router, "alice", "POST", path+"/turns/"+first.ID+"/revert", map[string]string{"expectedHeadId": first.ID}, 200)
 	reverted := decodeTranscript(t, perform(t, router, "alice", "GET", path+"/transcript", nil, 200))
-	if reverted.Session == nil || len(reverted.Turns) != 0 || reverted.Session.TurnCount != 0 {
+	if reverted.Session == nil || len(reverted.Turns) != 0 || reverted.Session.TurnCount != 0 ||
+		reverted.GetStopCode() != sessionpb.TranscriptStopCode_TRANSCRIPT_STOP_IDLE {
 		t.Fatalf("encoded cache retained a reverted turn: %+v", reverted)
 	}
 	perform(t, router, "alice", "DELETE", path, nil, 204)
+	archivedPage := decodeTranscript(t, perform(t, router, "alice", "GET", path+"/transcript", nil, 200))
+	if archivedPage.Session != nil || archivedPage.GetStopCode() != sessionpb.TranscriptStopCode_TRANSCRIPT_STOP_NOT_FOUND {
+		t.Fatalf("archived transcript returned %+v", archivedPage)
+	}
 }
 
 func TestComposerDefaultsAreAccountScopedAndValidated(t *testing.T) {
@@ -417,7 +427,8 @@ func TestLatestTranscriptIncludesDisplacedStartedTurnWithoutMovingCursor(t *test
 	const path = "/sessions/" + session + "/transcript"
 	page := decodeTranscript(t, perform(t, router, owner, "GET", path, nil, 200))
 	if page.GetEarlierTurn().GetStatus() != string(run.Running) || page.GetEarlierTurn().GetSequence() != 1 ||
-		len(page.GetTurns()) != run.TranscriptPageSize || page.GetTurns()[0].GetSequence() != 2 || page.GetNextBeforeSequence() != 2 {
+		len(page.GetTurns()) != run.TranscriptPageSize || page.GetTurns()[0].GetSequence() != 2 || page.GetNextBeforeSequence() != 2 ||
+		page.GetStopCode() != sessionpb.TranscriptStopCode_TRANSCRIPT_STOP_NONE {
 		t.Fatalf("latest page lost the running turn or changed its cursor: %v", page)
 	}
 	older := decodeTranscript(t, perform(t, router, owner, "GET", path+"?beforeSequence=2", nil, 200))
@@ -431,7 +442,8 @@ func TestLatestTranscriptIncludesDisplacedStartedTurnWithoutMovingCursor(t *test
 	}
 	finished := decodeTranscript(t, perform(t, router, owner, "GET", path, nil, 200))
 	if finished.GetSession().GetActive() || finished.GetEarlierTurn().GetStatus() != string(run.Succeeded) ||
-		finished.GetEarlierTurn().GetOutput() != "Finished outside the latest page." {
+		finished.GetEarlierTurn().GetOutput() != "Finished outside the latest page." ||
+		finished.GetStopCode() != sessionpb.TranscriptStopCode_TRANSCRIPT_STOP_IDLE {
 		t.Fatalf("latest page lost the completed reply: %v", finished)
 	}
 }
@@ -588,4 +600,299 @@ func TestFullTranscriptQueueAllowsPagedReadsAndCancellation(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("the canceled request remained in the full queue")
 	}
+}
+
+type syncTestAgent struct {
+	started chan run.Input
+	finish  chan run.Result
+}
+
+func (a syncTestAgent) Run(ctx context.Context, input run.Input, _ sandbox.Workspace) (run.Result, error) {
+	a.started <- input
+	select {
+	case result := <-a.finish:
+		return result, nil
+	case <-ctx.Done():
+		return run.Result{}, ctx.Err()
+	}
+}
+
+func decodeTranscriptSync(t *testing.T, response *httptest.ResponseRecorder) *sessionpb.TranscriptSyncResponse {
+	t.Helper()
+	if got := response.Header().Get("Content-Type"); got != httpserver.ProtobufMediaType {
+		t.Fatalf("sync content type = %s", got)
+	}
+	var syncResponse sessionpb.TranscriptSyncResponse
+	if err := proto.Unmarshal(response.Body.Bytes(), &syncResponse); err != nil {
+		t.Fatal(err)
+	}
+	if !syncResponse.Complete || syncResponse.SandboxSettings == nil {
+		t.Fatalf("incomplete transcript sync: %v", &syncResponse)
+	}
+	return &syncResponse
+}
+
+func performTranscriptSync(t *testing.T, handler http.Handler, owner, sessionID string,
+	req *sessionpb.TranscriptSyncRequest, want int, headers ...string,
+) *httptest.ResponseRecorder {
+	t.Helper()
+	body, err := proto.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequestWithContext(
+		auth.WithUser(t.Context(), auth.User{ID: owner}),
+		http.MethodPost,
+		Prefix+"/sessions/"+sessionID+"/transcript",
+		bytes.NewReader(body),
+	)
+	request.Header.Set("Content-Type", httpserver.ProtobufMediaType)
+	for i := 0; i+1 < len(headers); i += 2 {
+		request.Header.Set(headers[i], headers[i+1])
+	}
+	return serve(t, handler, request, want)
+}
+
+func knownTurnVersions(turns ...*sessionpb.Turn) []*sessionpb.TurnVersion {
+	known := make([]*sessionpb.TurnVersion, 0, len(turns))
+	for _, turn := range turns {
+		known = append(known, &sessionpb.TurnVersion{
+			Id:        turn.GetId(),
+			UpdatedAt: turn.GetUpdatedAt(),
+			Status:    turn.GetStatus(),
+		})
+	}
+	return known
+}
+
+func TestTranscriptSyncIncrementalAndStopCode(t *testing.T) {
+	repo, _ := restFixture(t)
+	agent := syncTestAgent{started: make(chan run.Input, 4), finish: make(chan run.Result, 4)}
+	controls := &run.Controls{}
+	resolve := func(context.Context, string, string) (run.Target, error) {
+		return run.Target{Name: "demo", Provider: demo.Provider{}, ResolveAgent: func(context.Context, string) (run.Agent, error) {
+			return agent, nil
+		}}, nil
+	}
+	service := run.NewService(repo.RunStores(), resolve, uuid.NewString, controls, nil, run.DefaultWorkspaceTimeouts())
+	router := gin.New()
+	Register(router.Group(Prefix), service, fixtureApplication{}, slog.New(slog.DiscardHandler), DefaultConfig())
+
+	workerCtx, stopWorker := context.WithCancel(t.Context())
+	workerDone := make(chan struct{})
+	go func() {
+		defer close(workerDone)
+		run.NewWorker(repo.Conversations, repo.Projects, resolve, slog.New(slog.DiscardHandler), controls, 2,
+			run.DefaultWorkspaceTimeouts()).Serve(workerCtx)
+	}()
+	t.Cleanup(func() {
+		stopWorker()
+		<-workerDone
+	})
+
+	created := decode[sessionSummary](t, perform(t, router, "alice", "POST", "/sessions", map[string]string{}, 201))
+	path := "/sessions/" + created.ID
+
+	// Seed one completed turn first.
+	perform(t, router, "alice", "POST", path+"/turns", map[string]any{"prompt": "first turn"}, 202)
+	select {
+	case <-agent.started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("first turn did not start")
+	}
+	agent.finish <- run.Result{Output: "First done."}
+	var initial *sessionpb.TranscriptPage
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		initial = decodeTranscript(t, perform(t, router, "alice", "GET", path+"/transcript", nil, 200))
+		if initial.GetStopCode() == sessionpb.TranscriptStopCode_TRANSCRIPT_STOP_IDLE {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if initial.GetStopCode() != sessionpb.TranscriptStopCode_TRANSCRIPT_STOP_IDLE || len(initial.Turns) != 1 {
+		t.Fatalf("expected settled first turn, got %+v", initial)
+	}
+
+	// Empty known_turns sync returns all turns and STOP_IDLE.
+	fullSync := decodeTranscriptSync(t, performTranscriptSync(t, router, "alice", created.ID, &sessionpb.TranscriptSyncRequest{}, 200))
+	if fullSync.GetStopCode() != sessionpb.TranscriptStopCode_TRANSCRIPT_STOP_IDLE || len(fullSync.ChangedTurns) != 1 ||
+		fullSync.GetRunningRevision() != "" || len(fullSync.TurnIds) != 1 {
+		t.Fatalf("unexpected idle full sync: %+v", fullSync)
+	}
+
+	// Start a second turn and verify running_revision + incremental omission.
+	perform(t, router, "alice", "POST", path+"/turns", map[string]any{"prompt": "second turn"}, 202)
+	var input run.Input
+	select {
+	case input = <-agent.started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("second turn did not start")
+	}
+	input.ReportParts(0, []run.TurnPart{{Kind: "text", Text: "Working"}})
+
+	activeSync := decodeTranscriptSync(t, performTranscriptSync(t, router, "alice", created.ID, &sessionpb.TranscriptSyncRequest{
+		KnownTurns: knownTurnVersions(initial.Turns...),
+	}, 200))
+	if activeSync.GetStopCode() != sessionpb.TranscriptStopCode_TRANSCRIPT_STOP_NONE ||
+		activeSync.GetRunningRevision() == "" || len(activeSync.TurnIds) != 2 || len(activeSync.ChangedTurns) != 1 ||
+		activeSync.ChangedTurns[0].GetStatus() != string(run.Running) ||
+		activeSync.ChangedTurns[0].GetParts()[0].GetText() != "Working" {
+		t.Fatalf("unexpected active sync: %+v", activeSync)
+	}
+	runningTurn := activeSync.ChangedTurns[0]
+	known := knownTurnVersions(initial.Turns[0], runningTurn)
+
+	// Matching running_revision omits even the running turn body.
+	unchangedResp := performTranscriptSync(t, router, "alice", created.ID, &sessionpb.TranscriptSyncRequest{
+		KnownTurns:      known,
+		RunningRevision: activeSync.GetRunningRevision(),
+	}, 200)
+	unchanged := decodeTranscriptSync(t, unchangedResp)
+	if unchanged.GetStopCode() != sessionpb.TranscriptStopCode_TRANSCRIPT_STOP_NONE ||
+		unchanged.GetRunningRevision() != activeSync.GetRunningRevision() || len(unchanged.ChangedTurns) != 0 {
+		t.Fatalf("expected unchanged running sync to omit turns: %+v", unchanged)
+	}
+
+	// Updating parts advances running_revision and triggers delivery on the next sync.
+	input.ReportParts(0, []run.TurnPart{{Kind: "text", Text: strings.Repeat("Working closely ", 80)}})
+	updated := decodeTranscriptSync(t, performTranscriptSync(t, router, "alice", created.ID, &sessionpb.TranscriptSyncRequest{
+		KnownTurns:      known,
+		RunningRevision: activeSync.GetRunningRevision(),
+	}, 200))
+	if updated.GetStopCode() != sessionpb.TranscriptStopCode_TRANSCRIPT_STOP_NONE ||
+		updated.GetRunningRevision() == activeSync.GetRunningRevision() || len(updated.ChangedTurns) != 1 ||
+		!strings.HasPrefix(updated.ChangedTurns[0].GetParts()[0].GetText(), "Working closely") {
+		t.Fatalf("expected updated running turn: %+v", updated)
+	}
+
+	// Verify Zstd compression and prefix-truncation safety on the sync response.
+	rawResp := performTranscriptSync(t, router, "alice", created.ID, &sessionpb.TranscriptSyncRequest{
+		KnownTurns: known,
+	}, 200)
+	zstdResp := performTranscriptSync(t, router, "alice", created.ID, &sessionpb.TranscriptSyncRequest{
+		KnownTurns: known,
+	}, 200, "Accept-Encoding", "zstd")
+	if zstdResp.Header().Get("Content-Encoding") != "zstd" {
+		t.Fatalf("expected zstd response encoding, got %q", zstdResp.Header().Get("Content-Encoding"))
+	}
+	zstdReader, err := zstd.NewReader(nil, zstd.WithDecoderMaxWindow(8<<20))
+	if err != nil {
+		t.Fatal(err)
+	}
+	decodedZstd, err := zstdReader.DecodeAll(zstdResp.Body.Bytes(), nil)
+	zstdReader.Close()
+	if err != nil || !bytes.Equal(decodedZstd, rawResp.Body.Bytes()) {
+		t.Fatalf("zstd sync payload mismatch: %v", err)
+	}
+	rawBytes := rawResp.Body.Bytes()
+	for offset := 0; offset < len(rawBytes); {
+		_, _, size := protowire.ConsumeField(rawBytes[offset:])
+		if size <= 0 {
+			t.Fatalf("invalid sync field at byte %d: %v", offset, protowire.ParseError(size))
+		}
+		offset += size
+		if offset == len(rawBytes) {
+			break
+		}
+		var partial sessionpb.TranscriptSyncResponse
+		if err := proto.Unmarshal(rawBytes[:offset], &partial); err != nil || partial.GetComplete() {
+			t.Fatalf("sync prefix at byte %d was accepted as complete: %v", offset, err)
+		}
+	}
+
+	// Complete the second turn and verify STOP_IDLE + empty running_revision.
+	agent.finish <- run.Result{Output: "Second done."}
+	var doneSync *sessionpb.TranscriptSyncResponse
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		doneSync = decodeTranscriptSync(t, performTranscriptSync(t, router, "alice", created.ID, &sessionpb.TranscriptSyncRequest{
+			KnownTurns:      known,
+			RunningRevision: updated.GetRunningRevision(),
+		}, 200))
+		if doneSync.GetStopCode() == sessionpb.TranscriptStopCode_TRANSCRIPT_STOP_IDLE {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if doneSync.GetStopCode() != sessionpb.TranscriptStopCode_TRANSCRIPT_STOP_IDLE ||
+		doneSync.GetRunningRevision() != "" || len(doneSync.ChangedTurns) != 1 ||
+		doneSync.ChangedTurns[0].GetStatus() != string(run.Succeeded) {
+		t.Fatalf("expected completed turn with STOP_IDLE: %+v", doneSync)
+	}
+
+	// Verify foreign/missing session returns TRANSCRIPT_STOP_NOT_FOUND.
+	foreign := decodeTranscriptSync(t, performTranscriptSync(t, router, "bob", created.ID, &sessionpb.TranscriptSyncRequest{}, 200))
+	if foreign.Session != nil || foreign.GetStopCode() != sessionpb.TranscriptStopCode_TRANSCRIPT_STOP_NOT_FOUND {
+		t.Fatalf("foreign sync = %+v, want STOP_NOT_FOUND", foreign)
+	}
+
+	// Verify displaced earlierTurn tracking.
+	now := time.Now().UTC()
+	const displacedID = "displaced-sync"
+	if err := repo.Conversations.CreateSession(t.Context(), run.Session{
+		ID: displacedID, OwnerID: "alice", CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var earlierID string
+	for i := range run.TranscriptPageSize + 1 {
+		id := fmt.Sprintf("disp-%d", i+1)
+		if _, err := repo.Conversations.Enqueue(t.Context(), run.Run{
+			ID: id, OwnerID: "alice", SessionID: displacedID, Status: run.Queued, CreatedAt: now, UpdatedAt: now,
+		}, "Displaced", i != 0); err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			earlierID = id
+			if _, err := repo.Conversations.ClaimNext(t.Context(), now); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := repo.Conversations.StopQueued(t.Context(), "alice", displacedID, id, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	displacedPage := decodeTranscript(t, perform(t, router, "alice", "GET", "/sessions/"+displacedID+"/transcript", nil, 200))
+	displacedSync := decodeTranscriptSync(t, performTranscriptSync(t, router, "alice", displacedID, &sessionpb.TranscriptSyncRequest{
+		KnownTurns:         knownTurnVersions(displacedPage.Turns...),
+		IncludeEarlierTurn: true,
+	}, 200))
+	if displacedSync.GetEarlierTurnId() != earlierID || len(displacedSync.ChangedTurns) != 1 ||
+		displacedSync.ChangedTurns[0].GetId() != earlierID {
+		t.Fatalf("unexpected displaced earlier turn sync: %+v", displacedSync)
+	}
+
+	// Verify validation and cross-origin protections.
+	badCT := httptest.NewRequestWithContext(
+		auth.WithUser(t.Context(), auth.User{ID: "alice"}),
+		http.MethodPost, Prefix+path+"/transcript", bytes.NewReader([]byte("{}")),
+	)
+	badCT.Header.Set("Content-Type", "application/json")
+	checkCode(t, serve(t, router, badCT, 415), "PROTOBUF_REQUIRED")
+
+	badBody := httptest.NewRequestWithContext(
+		auth.WithUser(t.Context(), auth.User{ID: "alice"}),
+		http.MethodPost, Prefix+path+"/transcript", bytes.NewReader([]byte{0xff, 0xff, 0xff}),
+	)
+	badBody.Header.Set("Content-Type", httpserver.ProtobufMediaType)
+	checkCode(t, serve(t, router, badBody, 400), "INVALID_TRANSCRIPT_SYNC")
+
+	tooMany := &sessionpb.TranscriptSyncRequest{KnownTurns: make([]*sessionpb.TurnVersion, run.MaxKnownTranscriptTurns+1)}
+	checkCode(t, performTranscriptSync(t, router, "alice", created.ID, tooMany, 400), "INVALID_TRANSCRIPT_SYNC")
+
+	oversized := httptest.NewRequestWithContext(
+		auth.WithUser(t.Context(), auth.User{ID: "alice"}),
+		http.MethodPost, Prefix+path+"/transcript", bytes.NewReader(bytes.Repeat([]byte("a"), maxTranscriptSyncRequestBytes+1)),
+	)
+	oversized.Header.Set("Content-Type", httpserver.ProtobufMediaType)
+	checkCode(t, serve(t, router, oversized, 413), "REQUEST_TOO_LARGE")
+
+	crossOrigin := httptest.NewRequestWithContext(
+		auth.WithUser(t.Context(), auth.User{ID: "alice"}),
+		http.MethodPost, Prefix+path+"/transcript", bytes.NewReader(nil),
+	)
+	crossOrigin.Header.Set("Content-Type", httpserver.ProtobufMediaType)
+	crossOrigin.Header.Set("Origin", "https://evil.example.test")
+	crossOrigin.Header.Set("Sec-Fetch-Site", "cross-site")
+	checkCode(t, serve(t, router, crossOrigin, 403), "CROSS_ORIGIN_REQUEST")
 }

@@ -99,7 +99,6 @@ func (s *Service) enqueue(ctx context.Context, item Run, firstTitle string, queu
 		turn, err = s.stores.Turns.EnqueueRetry(ctx, item, *retry)
 	}
 	if err == nil {
-		s.controls.changed(item.OwnerID, item.SessionID)
 		s.controls.wakeQueue()
 	}
 	return turn, err
@@ -137,7 +136,7 @@ func (s *Service) Steer(owner, sessionID, id, prompt string) error {
 	if err != nil {
 		return err
 	}
-	return s.controls.updateSteering(owner, sessionID, id, false, func(mailbox *Steering) error {
+	return s.controls.updateSteering(owner, sessionID, id, func(mailbox *Steering) error {
 		return mailbox.enqueue(func() (SteeringMessage, error) {
 			return SteeringMessage{ID: s.newID(), Text: prompt}, nil
 		})
@@ -165,14 +164,26 @@ func (s *Service) Transcript(ctx context.Context, owner, id string) (*Transcript
 	return s.TranscriptPage(ctx, owner, id, 0)
 }
 
-func (s *Service) TranscriptUpdate(ctx context.Context, owner, id string, window LiveTranscriptWindow,
-	known map[string]TurnVersion,
-) (*TranscriptUpdate, error) {
-	update, err := s.stores.Transcripts.TranscriptUpdate(ctx, owner, id, window, known)
-	if err == nil && update != nil {
-		update.FinalizedParts = s.addTranscriptProgress(update.ChangedTurns)
+func (s *Service) TranscriptUpdate(ctx context.Context, owner, id string, query TranscriptSyncQuery) (*TranscriptUpdate, error) {
+	activeID, activeRev := s.controls.runningTurn(sessionKey{owner: owner, id: id})
+	var skipRunningID string
+	if activeRev != "" && query.RunningRevision != "" && query.RunningRevision == activeRev {
+		skipRunningID = activeID
 	}
-	return update, err
+	update, err := s.stores.Transcripts.TranscriptUpdate(ctx, owner, id, TranscriptUpdateQuery{
+		Known:              query.Known,
+		IncludeEarlierTurn: query.IncludeEarlierTurn,
+		SkipRunningID:      skipRunningID,
+	})
+	if err != nil || update == nil {
+		return update, err
+	}
+	if rev := s.addTranscriptProgress(update.ChangedTurns); rev != "" {
+		update.RunningRevision = rev
+	} else if skipRunningID != "" && update.HasRunningTurn(skipRunningID) {
+		update.RunningRevision = activeRev
+	}
+	return update, nil
 }
 
 func (s *Service) TranscriptPage(ctx context.Context, owner, id string, beforeSequence int) (*Transcript, error) {
@@ -204,21 +215,21 @@ func (s *Service) withTranscriptProgress(transcript *Transcript, err error) (*Tr
 	if err != nil || transcript == nil {
 		return transcript, err
 	}
-	s.addTranscriptProgress(transcript.Turns)
+	transcript.RunningRevision = s.addTranscriptProgress(transcript.Turns)
 	if turn := transcript.EarlierTurn; turn != nil && turn.Status == Running {
-		s.controls.addProgress(turn)
+		transcript.RunningRevision = s.controls.addProgress(turn)
 	}
 	return transcript, nil
 }
 
-func (s *Service) addTranscriptProgress(turns []Run) int {
+func (s *Service) addTranscriptProgress(turns []Run) string {
 	for i := range turns {
 		turn := &turns[i]
 		if turn.Status == Running {
 			return s.controls.addProgress(turn)
 		}
 	}
-	return 0
+	return ""
 }
 
 func (s *Service) Attachment(ctx context.Context, owner, sessionID, turnID string, index int) (*Attachment, error) {
@@ -243,36 +254,23 @@ func (s *Service) UpdateSession(ctx context.Context, owner, id string, changes S
 		}
 		changes.Title = &title
 	}
-	updated, err := s.stores.Sessions.UpdateSession(ctx, owner, id, changes)
-	if err == nil {
-		s.controls.changed(owner, id)
-	}
-	return updated, err
+	return s.stores.Sessions.UpdateSession(ctx, owner, id, changes)
 }
 
 func (s *Service) ArchiveSession(ctx context.Context, owner, id string) error {
 	err := s.stores.Sessions.ArchiveSession(ctx, owner, id, time.Now().UTC())
 	if err == nil {
 		s.terminals.closeSession(sessionKey{owner, id})
-		s.controls.changed(owner, id)
 	}
 	return err
 }
 
 func (s *Service) MarkSessionRead(ctx context.Context, owner, id string, through int, throughID string) error {
-	err := s.stores.Sessions.MarkSessionRead(ctx, owner, id, through, throughID)
-	if err == nil {
-		s.controls.changed(owner, id)
-	}
-	return err
+	return s.stores.Sessions.MarkSessionRead(ctx, owner, id, through, throughID)
 }
 
 func (s *Service) RevertTurn(ctx context.Context, owner, sessionID, turnID, expectedHeadID string) (RevertedTurn, error) {
-	result, err := s.stores.Turns.RevertTurn(ctx, owner, sessionID, turnID, expectedHeadID, time.Now().UTC())
-	if err == nil {
-		s.controls.changed(owner, sessionID)
-	}
-	return result, err
+	return s.stores.Turns.RevertTurn(ctx, owner, sessionID, turnID, expectedHeadID, time.Now().UTC())
 }
 
 func (s *Service) Settings(ctx context.Context, owner string) (Settings, error) {
@@ -322,6 +320,5 @@ func (s *Service) SetPolicy(ctx context.Context, owner string, choice sandbox.Po
 	if err := s.stores.Preferences.SetPolicy(ctx, owner, choice); err != nil {
 		return Settings{}, err
 	}
-	s.controls.changedAccount(owner)
 	return Settings{Available: available, Selected: choice}, nil
 }

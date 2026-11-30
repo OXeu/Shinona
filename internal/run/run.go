@@ -90,8 +90,7 @@ type SessionChanges struct {
 }
 
 const TranscriptPageSize = 30
-const MaxLiveTranscriptTurns = 256
-const MaxLiveMessageBytes = 64 << 20
+const MaxKnownTranscriptTurns = 64
 const maxActiveSessionTurns = 8
 
 func CheckTurnAdmission(active int64, queue bool) error {
@@ -130,21 +129,7 @@ type Transcript struct {
 	Turns              []Run
 	NextBeforeSequence int
 	EarlierTurn        *Run // Most recent started turn, when it falls before the latest page.
-}
-
-type LiveTranscriptWindow uint8
-
-const (
-	LiveLatestPage LiveTranscriptWindow = iota
-	LiveFullHistory
-	LiveLatestPageWithEarlierTurn
-)
-
-func (w LiveTranscriptWindow) Limit() int {
-	if w == LiveFullHistory {
-		return MaxLiveTranscriptTurns
-	}
-	return TranscriptPageSize
+	RunningRevision    string
 }
 
 type TurnVersion struct {
@@ -153,9 +138,12 @@ type TurnVersion struct {
 	Status    Status
 }
 
-func (v TurnVersion) NeedsSync(known map[string]TurnVersion) bool {
+func (v TurnVersion) NeedsSync(known map[string]TurnVersion, skipRunningID string) bool {
 	previous, ok := known[v.ID]
-	return !ok || v.Status == Running || v.Status != previous.Status || !SameInstant(v.UpdatedAt, previous.UpdatedAt)
+	if !ok || v.Status != previous.Status || !SameInstant(v.UpdatedAt, previous.UpdatedAt) {
+		return true
+	}
+	return v.Status == Running && (skipRunningID == "" || v.ID != skipRunningID)
 }
 
 func SameInstant(left, right time.Time) bool {
@@ -168,14 +156,41 @@ func SameInstant(left, right time.Time) bool {
 
 const InstantPrecision = time.Microsecond
 
+type TranscriptSyncQuery struct {
+	Known              map[string]TurnVersion
+	IncludeEarlierTurn bool
+	RunningRevision    string
+}
+
+type TranscriptUpdateQuery struct {
+	Known              map[string]TurnVersion
+	IncludeEarlierTurn bool
+	SkipRunningID      string
+}
+
 type TranscriptUpdate struct {
 	Session            Session
 	Versions           []TurnVersion
 	ChangedTurns       []Run
 	LastOptions        *Options
 	NextBeforeSequence int
-	FinalizedParts     int          // Immutable prefix of the running turn's parts, if present.
+	RunningRevision    string
 	EarlierTurn        *TurnVersion // Outside Versions. ChangedTurns carries its body when needed.
+}
+
+func (u *TranscriptUpdate) HasRunningTurn(id string) bool {
+	if id == "" {
+		return false
+	}
+	if u.EarlierTurn != nil && u.EarlierTurn.ID == id && u.EarlierTurn.Status == Running {
+		return true
+	}
+	for _, version := range u.Versions {
+		if version.ID == id && version.Status == Running {
+			return true
+		}
+	}
+	return false
 }
 
 type Attachment struct {

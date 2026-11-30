@@ -2,7 +2,10 @@ package run
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"time"
@@ -11,6 +14,19 @@ import (
 	"github.com/OXeu/shinona/internal/sandbox"
 )
 
+type sessionKey struct {
+	owner string
+	id    string
+}
+
+type LiveProgress struct {
+	TurnID   string
+	Revision string
+	Parts    []TurnPart
+	Steering []SteeringMessage
+	Context  ContextUsage
+}
+
 // Controls routes commands to the active turn of each session.
 type Controls struct {
 	mu           sync.Mutex
@@ -18,9 +34,10 @@ type Controls struct {
 	leases       keylock.Locks[sandbox.ProjectKey]
 	active       map[sessionKey]*activeTurn
 	liveProjects map[sandbox.ProjectKey][]*liveWorkspace
-	watchers     map[sessionKey]map[*SessionWatch]struct{}
 	wakeOnce     sync.Once
 	wake         chan struct{}
+	instanceOnce sync.Once
+	instanceID   string
 }
 
 type activeTurn struct {
@@ -31,9 +48,38 @@ type activeTurn struct {
 	parts     []TurnPart
 	finalized int
 	usage     ContextUsage
+	revision  uint64
 	stopping  bool
 	finishing bool
 	workspace *liveWorkspace
+}
+
+func (c *Controls) instance() string {
+	c.instanceOnce.Do(func() {
+		var raw [8]byte
+		_, _ = rand.Read(raw[:])
+		c.instanceID = hex.EncodeToString(raw[:])
+	})
+	return c.instanceID
+}
+
+func (a *activeTurn) revisionToken(instance string) string {
+	if a == nil {
+		return ""
+	}
+	return fmt.Sprintf("%s:%s:%d", instance, a.item.ID, a.revision)
+}
+
+func (a *activeTurn) progress(instance string) LiveProgress {
+	if a == nil {
+		return LiveProgress{}
+	}
+	return LiveProgress{
+		TurnID:   a.item.ID,
+		Revision: a.revisionToken(instance),
+		Parts:    slices.Clone(a.parts),
+		Context:  a.usage,
+	}
 }
 
 func (a *activeTurn) matches(owner, session, id string) bool {
@@ -68,20 +114,19 @@ func (c *Controls) claim(ctx context.Context, repo turnClaimer) (*activeTurn, er
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	runCtx, cancel := context.WithCancel(ctx)
-	active := &activeTurn{item: *item, ctx: runCtx, cancel: cancel}
+	active := &activeTurn{item: *item, ctx: runCtx, cancel: cancel, revision: 1}
 	key := active.key()
 	active.steering.onDelivery = func() {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		if c.active[key] == active {
-			c.notifyLocked(key, false)
+			active.revision++
 		}
 	}
 	if c.active == nil {
 		c.active = make(map[sessionKey]*activeTurn)
 	}
 	c.active[key] = active
-	c.notifyLocked(key, true)
 	return active, nil
 }
 
@@ -111,7 +156,7 @@ func (c *Controls) endClaim() {
 	c.claiming = nil
 }
 
-func (c *Controls) updateSteering(owner, session, id string, durable bool, change func(*Steering) error) error {
+func (c *Controls) updateSteering(owner, session, id string, change func(*Steering) error) error {
 	c.mu.Lock()
 	key := sessionKey{owner: owner, id: session}
 	active := c.active[key]
@@ -124,8 +169,8 @@ func (c *Controls) updateSteering(owner, session, id string, durable bool, chang
 		return err
 	}
 	c.mu.Lock()
-	if c.active[key] == active || durable {
-		c.notifyLocked(key, durable)
+	if c.active[key] == active {
+		active.revision++
 	}
 	c.mu.Unlock()
 	return nil
@@ -139,7 +184,6 @@ func (c *Controls) stop(ctx context.Context, repo queuedTurnStopper, owner, sess
 	err := repo.StopQueued(ctx, owner, session, id, time.Now().UTC())
 	switch {
 	case err == nil:
-		c.changed(owner, session)
 		c.wakeQueue()
 		return nil
 	case !errors.Is(err, ErrTurnClaimed):
@@ -196,17 +240,42 @@ func (c *Controls) stopAccount(owner string) {
 		}
 	}
 	c.mu.Unlock()
-	c.changedAccount(owner)
 }
 
-func (c *Controls) addProgress(turn *Run) int {
-	progress := c.progress(sessionKey{turn.OwnerID, turn.SessionID}, turn.ID)
-	if progress.TurnID == turn.ID {
-		turn.Steering = progress.Steering
-		turn.Parts = progress.Parts
-		turn.LiveContext = progress.Context
+func (c *Controls) runningTurn(key sessionKey) (string, string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	active := c.active[key]
+	if active == nil {
+		return "", ""
 	}
-	return progress.FinalizedParts
+	return active.item.ID, active.revisionToken(c.instance())
+}
+
+func (c *Controls) progress(key sessionKey, turnID string) LiveProgress {
+	c.mu.Lock()
+	active := c.active[key]
+	if turnID != "" && !active.matches(key.owner, key.id, turnID) {
+		c.mu.Unlock()
+		return LiveProgress{}
+	}
+	progress := active.progress(c.instance())
+	c.mu.Unlock()
+	if active != nil {
+		progress.Steering = active.steering.snapshot()
+	}
+	return progress
+}
+
+func (c *Controls) addProgress(turn *Run) string {
+	progress := c.progress(sessionKey{turn.OwnerID, turn.SessionID}, turn.ID)
+	if progress.TurnID != turn.ID {
+		return ""
+	}
+	turn.Steering = progress.Steering
+	turn.Parts = progress.Parts
+	turn.LiveContext = progress.Context
+	return progress.Revision
 }
 
 func (c *Controls) reportParts(active *activeTurn, offset int, parts []TurnPart) {
@@ -219,12 +288,7 @@ func (c *Controls) reportParts(active *activeTurn, offset int, parts []TurnPart)
 	}
 	clear(active.parts[offset:])
 	active.parts = append(active.parts[:offset], parts...)
-	for watch := range c.watchers[key] {
-		if watch.firstChangedPart < 0 || offset < watch.firstChangedPart {
-			watch.firstChangedPart = offset
-		}
-		watch.notify(false)
-	}
+	active.revision++
 }
 
 func (c *Controls) finalizeParts(active *activeTurn, count int) {
@@ -233,7 +297,6 @@ func (c *Controls) finalizeParts(active *activeTurn, count int) {
 	key := active.key()
 	if c.active[key] == active && count > active.finalized && count <= len(active.parts) {
 		active.finalized = count
-		c.notifyLocked(key, false)
 	}
 }
 
@@ -242,6 +305,6 @@ func (c *Controls) reportContext(active *activeTurn, usage ContextUsage) {
 	defer c.mu.Unlock()
 	if c.active[active.key()] == active && active.usage != usage {
 		active.usage = usage
-		c.notifyLocked(active.key(), false)
+		active.revision++
 	}
 }

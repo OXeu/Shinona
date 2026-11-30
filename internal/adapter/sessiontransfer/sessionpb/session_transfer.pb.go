@@ -21,6 +21,55 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type TranscriptStopCode int32
+
+const (
+	TranscriptStopCode_TRANSCRIPT_STOP_NONE      TranscriptStopCode = 0
+	TranscriptStopCode_TRANSCRIPT_STOP_IDLE      TranscriptStopCode = 1
+	TranscriptStopCode_TRANSCRIPT_STOP_NOT_FOUND TranscriptStopCode = 2
+)
+
+// Enum value maps for TranscriptStopCode.
+var (
+	TranscriptStopCode_name = map[int32]string{
+		0: "TRANSCRIPT_STOP_NONE",
+		1: "TRANSCRIPT_STOP_IDLE",
+		2: "TRANSCRIPT_STOP_NOT_FOUND",
+	}
+	TranscriptStopCode_value = map[string]int32{
+		"TRANSCRIPT_STOP_NONE":      0,
+		"TRANSCRIPT_STOP_IDLE":      1,
+		"TRANSCRIPT_STOP_NOT_FOUND": 2,
+	}
+)
+
+func (x TranscriptStopCode) Enum() *TranscriptStopCode {
+	p := new(TranscriptStopCode)
+	*p = x
+	return p
+}
+
+func (x TranscriptStopCode) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (TranscriptStopCode) Descriptor() protoreflect.EnumDescriptor {
+	return file_session_transfer_proto_enumTypes[0].Descriptor()
+}
+
+func (TranscriptStopCode) Type() protoreflect.EnumType {
+	return &file_session_transfer_proto_enumTypes[0]
+}
+
+func (x TranscriptStopCode) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use TranscriptStopCode.Descriptor instead.
+func (TranscriptStopCode) EnumDescriptor() ([]byte, []int) {
+	return file_session_transfer_proto_rawDescGZIP(), []int{0}
+}
+
 type TranscriptExportEnd_Failure int32
 
 const (
@@ -57,11 +106,11 @@ func (x TranscriptExportEnd_Failure) String() string {
 }
 
 func (TranscriptExportEnd_Failure) Descriptor() protoreflect.EnumDescriptor {
-	return file_session_transfer_proto_enumTypes[0].Descriptor()
+	return file_session_transfer_proto_enumTypes[1].Descriptor()
 }
 
 func (TranscriptExportEnd_Failure) Type() protoreflect.EnumType {
-	return &file_session_transfer_proto_enumTypes[0]
+	return &file_session_transfer_proto_enumTypes[1]
 }
 
 func (x TranscriptExportEnd_Failure) Number() protoreflect.EnumNumber {
@@ -764,9 +813,13 @@ type TranscriptPage struct {
 	// True for a complete page.
 	Complete bool `protobuf:"varint,6,opt,name=complete,proto3" json:"complete,omitempty"`
 	// The latest started turn when the latest page contains only queued or unstarted turns.
-	EarlierTurn   *Turn `protobuf:"bytes,7,opt,name=earlier_turn,json=earlierTurn,proto3" json:"earlier_turn,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	EarlierTurn *Turn `protobuf:"bytes,7,opt,name=earlier_turn,json=earlierTurn,proto3" json:"earlier_turn,omitempty"`
+	// Polling stop signal for the transcript.
+	StopCode TranscriptStopCode `protobuf:"varint,8,opt,name=stop_code,json=stopCode,proto3,enum=shinona.sessions.v1.TranscriptStopCode" json:"stop_code,omitempty"`
+	// Opaque in-memory progress revision of the active running turn, if any.
+	RunningRevision string `protobuf:"bytes,9,opt,name=running_revision,json=runningRevision,proto3" json:"running_revision,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *TranscriptPage) Reset() {
@@ -846,6 +899,20 @@ func (x *TranscriptPage) GetEarlierTurn() *Turn {
 		return x.EarlierTurn
 	}
 	return nil
+}
+
+func (x *TranscriptPage) GetStopCode() TranscriptStopCode {
+	if x != nil {
+		return x.StopCode
+	}
+	return TranscriptStopCode_TRANSCRIPT_STOP_NONE
+}
+
+func (x *TranscriptPage) GetRunningRevision() string {
+	if x != nil {
+		return x.RunningRevision
+	}
+	return ""
 }
 
 // Full exports send unsigned varint-length-prefixed frames. The header comes
@@ -1061,74 +1128,6 @@ func (x *TranscriptExportEnd) GetFailure() TranscriptExportEnd_Failure {
 	return TranscriptExportEnd_NONE
 }
 
-type LiveRequest struct {
-	state              protoimpl.MessageState `protogen:"open.v1"`
-	SessionId          string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
-	KnownTurns         []*TurnVersion         `protobuf:"bytes,2,rep,name=known_turns,json=knownTurns,proto3" json:"known_turns,omitempty"`
-	Paged              *bool                  `protobuf:"varint,3,opt,name=paged,proto3,oneof" json:"paged,omitempty"`
-	IncludeEarlierTurn bool                   `protobuf:"varint,4,opt,name=include_earlier_turn,json=includeEarlierTurn,proto3" json:"include_earlier_turn,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
-}
-
-func (x *LiveRequest) Reset() {
-	*x = LiveRequest{}
-	mi := &file_session_transfer_proto_msgTypes[12]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *LiveRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*LiveRequest) ProtoMessage() {}
-
-func (x *LiveRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_session_transfer_proto_msgTypes[12]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use LiveRequest.ProtoReflect.Descriptor instead.
-func (*LiveRequest) Descriptor() ([]byte, []int) {
-	return file_session_transfer_proto_rawDescGZIP(), []int{12}
-}
-
-func (x *LiveRequest) GetSessionId() string {
-	if x != nil {
-		return x.SessionId
-	}
-	return ""
-}
-
-func (x *LiveRequest) GetKnownTurns() []*TurnVersion {
-	if x != nil {
-		return x.KnownTurns
-	}
-	return nil
-}
-
-func (x *LiveRequest) GetPaged() bool {
-	if x != nil && x.Paged != nil {
-		return *x.Paged
-	}
-	return false
-}
-
-func (x *LiveRequest) GetIncludeEarlierTurn() bool {
-	if x != nil {
-		return x.IncludeEarlierTurn
-	}
-	return false
-}
-
 type TurnVersion struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -1140,7 +1139,7 @@ type TurnVersion struct {
 
 func (x *TurnVersion) Reset() {
 	*x = TurnVersion{}
-	mi := &file_session_transfer_proto_msgTypes[13]
+	mi := &file_session_transfer_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1152,7 +1151,7 @@ func (x *TurnVersion) String() string {
 func (*TurnVersion) ProtoMessage() {}
 
 func (x *TurnVersion) ProtoReflect() protoreflect.Message {
-	mi := &file_session_transfer_proto_msgTypes[13]
+	mi := &file_session_transfer_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1165,7 +1164,7 @@ func (x *TurnVersion) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TurnVersion.ProtoReflect.Descriptor instead.
 func (*TurnVersion) Descriptor() ([]byte, []int) {
-	return file_session_transfer_proto_rawDescGZIP(), []int{13}
+	return file_session_transfer_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *TurnVersion) GetId() string {
@@ -1189,34 +1188,30 @@ func (x *TurnVersion) GetStatus() string {
 	return ""
 }
 
-type LiveMessage struct {
-	state    protoimpl.MessageState `protogen:"open.v1"`
-	Sequence uint32                 `protobuf:"varint,1,opt,name=sequence,proto3" json:"sequence,omitempty"`
-	// Types that are valid to be assigned to Item:
-	//
-	//	*LiveMessage_Sync
-	//	*LiveMessage_Progress
-	//	*LiveMessage_Heartbeat
-	Item          isLiveMessage_Item `protobuf_oneof:"item"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+type TranscriptSyncRequest struct {
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	KnownTurns         []*TurnVersion         `protobuf:"bytes,1,rep,name=known_turns,json=knownTurns,proto3" json:"known_turns,omitempty"`
+	IncludeEarlierTurn bool                   `protobuf:"varint,2,opt,name=include_earlier_turn,json=includeEarlierTurn,proto3" json:"include_earlier_turn,omitempty"`
+	RunningRevision    string                 `protobuf:"bytes,3,opt,name=running_revision,json=runningRevision,proto3" json:"running_revision,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
-func (x *LiveMessage) Reset() {
-	*x = LiveMessage{}
-	mi := &file_session_transfer_proto_msgTypes[14]
+func (x *TranscriptSyncRequest) Reset() {
+	*x = TranscriptSyncRequest{}
+	mi := &file_session_transfer_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *LiveMessage) String() string {
+func (x *TranscriptSyncRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*LiveMessage) ProtoMessage() {}
+func (*TranscriptSyncRequest) ProtoMessage() {}
 
-func (x *LiveMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_session_transfer_proto_msgTypes[14]
+func (x *TranscriptSyncRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_session_transfer_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1227,77 +1222,35 @@ func (x *LiveMessage) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use LiveMessage.ProtoReflect.Descriptor instead.
-func (*LiveMessage) Descriptor() ([]byte, []int) {
-	return file_session_transfer_proto_rawDescGZIP(), []int{14}
+// Deprecated: Use TranscriptSyncRequest.ProtoReflect.Descriptor instead.
+func (*TranscriptSyncRequest) Descriptor() ([]byte, []int) {
+	return file_session_transfer_proto_rawDescGZIP(), []int{13}
 }
 
-func (x *LiveMessage) GetSequence() uint32 {
+func (x *TranscriptSyncRequest) GetKnownTurns() []*TurnVersion {
 	if x != nil {
-		return x.Sequence
-	}
-	return 0
-}
-
-func (x *LiveMessage) GetItem() isLiveMessage_Item {
-	if x != nil {
-		return x.Item
+		return x.KnownTurns
 	}
 	return nil
 }
 
-func (x *LiveMessage) GetSync() *LiveSync {
+func (x *TranscriptSyncRequest) GetIncludeEarlierTurn() bool {
 	if x != nil {
-		if x, ok := x.Item.(*LiveMessage_Sync); ok {
-			return x.Sync
-		}
-	}
-	return nil
-}
-
-func (x *LiveMessage) GetProgress() *LiveProgress {
-	if x != nil {
-		if x, ok := x.Item.(*LiveMessage_Progress); ok {
-			return x.Progress
-		}
-	}
-	return nil
-}
-
-func (x *LiveMessage) GetHeartbeat() bool {
-	if x != nil {
-		if x, ok := x.Item.(*LiveMessage_Heartbeat); ok {
-			return x.Heartbeat
-		}
+		return x.IncludeEarlierTurn
 	}
 	return false
 }
 
-type isLiveMessage_Item interface {
-	isLiveMessage_Item()
+func (x *TranscriptSyncRequest) GetRunningRevision() string {
+	if x != nil {
+		return x.RunningRevision
+	}
+	return ""
 }
 
-type LiveMessage_Sync struct {
-	Sync *LiveSync `protobuf:"bytes,2,opt,name=sync,proto3,oneof"`
-}
-
-type LiveMessage_Progress struct {
-	Progress *LiveProgress `protobuf:"bytes,3,opt,name=progress,proto3,oneof"`
-}
-
-type LiveMessage_Heartbeat struct {
-	Heartbeat bool `protobuf:"varint,4,opt,name=heartbeat,proto3,oneof"`
-}
-
-func (*LiveMessage_Sync) isLiveMessage_Item() {}
-
-func (*LiveMessage_Progress) isLiveMessage_Item() {}
-
-func (*LiveMessage_Heartbeat) isLiveMessage_Item() {}
-
-type LiveSync struct {
+type TranscriptSyncResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Absent when the session is archived while the viewer is connected.
+	// Absent when the session is unavailable to the caller.
 	Session            *SessionSummary  `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
 	SandboxSettings    *SandboxSettings `protobuf:"bytes,2,opt,name=sandbox_settings,json=sandboxSettings,proto3" json:"sandbox_settings,omitempty"`
 	TurnIds            []string         `protobuf:"bytes,3,rep,name=turn_ids,json=turnIds,proto3" json:"turn_ids,omitempty"`
@@ -1306,25 +1259,31 @@ type LiveSync struct {
 	NextBeforeSequence int32            `protobuf:"varint,6,opt,name=next_before_sequence,json=nextBeforeSequence,proto3" json:"next_before_sequence,omitempty"`
 	// Outside turn_ids and the cursor range. Its body follows the same version rules as the page.
 	EarlierTurnId string `protobuf:"bytes,7,opt,name=earlier_turn_id,json=earlierTurnId,proto3" json:"earlier_turn_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// True for a complete response.
+	Complete bool `protobuf:"varint,8,opt,name=complete,proto3" json:"complete,omitempty"`
+	// Polling stop signal for the transcript.
+	StopCode TranscriptStopCode `protobuf:"varint,9,opt,name=stop_code,json=stopCode,proto3,enum=shinona.sessions.v1.TranscriptStopCode" json:"stop_code,omitempty"`
+	// Opaque in-memory progress revision of the active running turn, if any.
+	RunningRevision string `protobuf:"bytes,10,opt,name=running_revision,json=runningRevision,proto3" json:"running_revision,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
-func (x *LiveSync) Reset() {
-	*x = LiveSync{}
-	mi := &file_session_transfer_proto_msgTypes[15]
+func (x *TranscriptSyncResponse) Reset() {
+	*x = TranscriptSyncResponse{}
+	mi := &file_session_transfer_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *LiveSync) String() string {
+func (x *TranscriptSyncResponse) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*LiveSync) ProtoMessage() {}
+func (*TranscriptSyncResponse) ProtoMessage() {}
 
-func (x *LiveSync) ProtoReflect() protoreflect.Message {
-	mi := &file_session_transfer_proto_msgTypes[15]
+func (x *TranscriptSyncResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_session_transfer_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1335,328 +1294,79 @@ func (x *LiveSync) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use LiveSync.ProtoReflect.Descriptor instead.
-func (*LiveSync) Descriptor() ([]byte, []int) {
-	return file_session_transfer_proto_rawDescGZIP(), []int{15}
+// Deprecated: Use TranscriptSyncResponse.ProtoReflect.Descriptor instead.
+func (*TranscriptSyncResponse) Descriptor() ([]byte, []int) {
+	return file_session_transfer_proto_rawDescGZIP(), []int{14}
 }
 
-func (x *LiveSync) GetSession() *SessionSummary {
+func (x *TranscriptSyncResponse) GetSession() *SessionSummary {
 	if x != nil {
 		return x.Session
 	}
 	return nil
 }
 
-func (x *LiveSync) GetSandboxSettings() *SandboxSettings {
+func (x *TranscriptSyncResponse) GetSandboxSettings() *SandboxSettings {
 	if x != nil {
 		return x.SandboxSettings
 	}
 	return nil
 }
 
-func (x *LiveSync) GetTurnIds() []string {
+func (x *TranscriptSyncResponse) GetTurnIds() []string {
 	if x != nil {
 		return x.TurnIds
 	}
 	return nil
 }
 
-func (x *LiveSync) GetChangedTurns() []*Turn {
+func (x *TranscriptSyncResponse) GetChangedTurns() []*Turn {
 	if x != nil {
 		return x.ChangedTurns
 	}
 	return nil
 }
 
-func (x *LiveSync) GetLastOptions() *RunOptions {
+func (x *TranscriptSyncResponse) GetLastOptions() *RunOptions {
 	if x != nil {
 		return x.LastOptions
 	}
 	return nil
 }
 
-func (x *LiveSync) GetNextBeforeSequence() int32 {
+func (x *TranscriptSyncResponse) GetNextBeforeSequence() int32 {
 	if x != nil {
 		return x.NextBeforeSequence
 	}
 	return 0
 }
 
-func (x *LiveSync) GetEarlierTurnId() string {
+func (x *TranscriptSyncResponse) GetEarlierTurnId() string {
 	if x != nil {
 		return x.EarlierTurnId
 	}
 	return ""
 }
 
-type LiveProgress struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	TurnId        string                 `protobuf:"bytes,1,opt,name=turn_id,json=turnId,proto3" json:"turn_id,omitempty"`
-	PartCount     uint32                 `protobuf:"varint,2,opt,name=part_count,json=partCount,proto3" json:"part_count,omitempty"`
-	Parts         []*LivePartChange      `protobuf:"bytes,3,rep,name=parts,proto3" json:"parts,omitempty"`
-	Steering      *LiveSteering          `protobuf:"bytes,4,opt,name=steering,proto3" json:"steering,omitempty"`
-	Context       *ContextUsage          `protobuf:"bytes,5,opt,name=context,proto3" json:"context,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *LiveProgress) Reset() {
-	*x = LiveProgress{}
-	mi := &file_session_transfer_proto_msgTypes[16]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *LiveProgress) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*LiveProgress) ProtoMessage() {}
-
-func (x *LiveProgress) ProtoReflect() protoreflect.Message {
-	mi := &file_session_transfer_proto_msgTypes[16]
+func (x *TranscriptSyncResponse) GetComplete() bool {
 	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
+		return x.Complete
 	}
-	return mi.MessageOf(x)
+	return false
 }
 
-// Deprecated: Use LiveProgress.ProtoReflect.Descriptor instead.
-func (*LiveProgress) Descriptor() ([]byte, []int) {
-	return file_session_transfer_proto_rawDescGZIP(), []int{16}
-}
-
-func (x *LiveProgress) GetTurnId() string {
+func (x *TranscriptSyncResponse) GetStopCode() TranscriptStopCode {
 	if x != nil {
-		return x.TurnId
+		return x.StopCode
+	}
+	return TranscriptStopCode_TRANSCRIPT_STOP_NONE
+}
+
+func (x *TranscriptSyncResponse) GetRunningRevision() string {
+	if x != nil {
+		return x.RunningRevision
 	}
 	return ""
-}
-
-func (x *LiveProgress) GetPartCount() uint32 {
-	if x != nil {
-		return x.PartCount
-	}
-	return 0
-}
-
-func (x *LiveProgress) GetParts() []*LivePartChange {
-	if x != nil {
-		return x.Parts
-	}
-	return nil
-}
-
-func (x *LiveProgress) GetSteering() *LiveSteering {
-	if x != nil {
-		return x.Steering
-	}
-	return nil
-}
-
-func (x *LiveProgress) GetContext() *ContextUsage {
-	if x != nil {
-		return x.Context
-	}
-	return nil
-}
-
-type LiveSteering struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Messages      []*SteeringMessage     `protobuf:"bytes,1,rep,name=messages,proto3" json:"messages,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *LiveSteering) Reset() {
-	*x = LiveSteering{}
-	mi := &file_session_transfer_proto_msgTypes[17]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *LiveSteering) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*LiveSteering) ProtoMessage() {}
-
-func (x *LiveSteering) ProtoReflect() protoreflect.Message {
-	mi := &file_session_transfer_proto_msgTypes[17]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use LiveSteering.ProtoReflect.Descriptor instead.
-func (*LiveSteering) Descriptor() ([]byte, []int) {
-	return file_session_transfer_proto_rawDescGZIP(), []int{17}
-}
-
-func (x *LiveSteering) GetMessages() []*SteeringMessage {
-	if x != nil {
-		return x.Messages
-	}
-	return nil
-}
-
-type LivePartChange struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	Index uint32                 `protobuf:"varint,1,opt,name=index,proto3" json:"index,omitempty"`
-	// Types that are valid to be assigned to Item:
-	//
-	//	*LivePartChange_Replace
-	//	*LivePartChange_Append
-	Item          isLivePartChange_Item `protobuf_oneof:"item"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *LivePartChange) Reset() {
-	*x = LivePartChange{}
-	mi := &file_session_transfer_proto_msgTypes[18]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *LivePartChange) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*LivePartChange) ProtoMessage() {}
-
-func (x *LivePartChange) ProtoReflect() protoreflect.Message {
-	mi := &file_session_transfer_proto_msgTypes[18]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use LivePartChange.ProtoReflect.Descriptor instead.
-func (*LivePartChange) Descriptor() ([]byte, []int) {
-	return file_session_transfer_proto_rawDescGZIP(), []int{18}
-}
-
-func (x *LivePartChange) GetIndex() uint32 {
-	if x != nil {
-		return x.Index
-	}
-	return 0
-}
-
-func (x *LivePartChange) GetItem() isLivePartChange_Item {
-	if x != nil {
-		return x.Item
-	}
-	return nil
-}
-
-func (x *LivePartChange) GetReplace() *TurnPart {
-	if x != nil {
-		if x, ok := x.Item.(*LivePartChange_Replace); ok {
-			return x.Replace
-		}
-	}
-	return nil
-}
-
-func (x *LivePartChange) GetAppend() *LivePartAppend {
-	if x != nil {
-		if x, ok := x.Item.(*LivePartChange_Append); ok {
-			return x.Append
-		}
-	}
-	return nil
-}
-
-type isLivePartChange_Item interface {
-	isLivePartChange_Item()
-}
-
-type LivePartChange_Replace struct {
-	Replace *TurnPart `protobuf:"bytes,2,opt,name=replace,proto3,oneof"`
-}
-
-type LivePartChange_Append struct {
-	Append *LivePartAppend `protobuf:"bytes,3,opt,name=append,proto3,oneof"`
-}
-
-func (*LivePartChange_Replace) isLivePartChange_Item() {}
-
-func (*LivePartChange_Append) isLivePartChange_Item() {}
-
-type LivePartAppend struct {
-	state           protoimpl.MessageState `protogen:"open.v1"`
-	Text            string                 `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
-	Output          string                 `protobuf:"bytes,2,opt,name=output,proto3" json:"output,omitempty"`
-	EstimatedTokens int32                  `protobuf:"varint,3,opt,name=estimated_tokens,json=estimatedTokens,proto3" json:"estimated_tokens,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
-}
-
-func (x *LivePartAppend) Reset() {
-	*x = LivePartAppend{}
-	mi := &file_session_transfer_proto_msgTypes[19]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *LivePartAppend) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*LivePartAppend) ProtoMessage() {}
-
-func (x *LivePartAppend) ProtoReflect() protoreflect.Message {
-	mi := &file_session_transfer_proto_msgTypes[19]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use LivePartAppend.ProtoReflect.Descriptor instead.
-func (*LivePartAppend) Descriptor() ([]byte, []int) {
-	return file_session_transfer_proto_rawDescGZIP(), []int{19}
-}
-
-func (x *LivePartAppend) GetText() string {
-	if x != nil {
-		return x.Text
-	}
-	return ""
-}
-
-func (x *LivePartAppend) GetOutput() string {
-	if x != nil {
-		return x.Output
-	}
-	return ""
-}
-
-func (x *LivePartAppend) GetEstimatedTokens() int32 {
-	if x != nil {
-		return x.EstimatedTokens
-	}
-	return 0
 }
 
 var File_session_transfer_proto protoreflect.FileDescriptor
@@ -1737,7 +1447,7 @@ const file_session_transfer_proto_rawDesc = "" +
 	"\x05input\x18\x04 \x01(\tR\x05input\x12\x16\n" +
 	"\x06output\x18\x05 \x01(\tR\x06output\x12\x16\n" +
 	"\x06status\x18\x06 \x01(\tR\x06status\x12)\n" +
-	"\x10estimated_tokens\x18\a \x01(\x05R\x0festimatedTokens\"\xa1\x03\n" +
+	"\x10estimated_tokens\x18\a \x01(\x05R\x0festimatedTokens\"\x92\x04\n" +
 	"\x0eTranscriptPage\x12=\n" +
 	"\asession\x18\x01 \x01(\v2#.shinona.sessions.v1.SessionSummaryR\asession\x12O\n" +
 	"\x10sandbox_settings\x18\x02 \x01(\v2$.shinona.sessions.v1.SandboxSettingsR\x0fsandboxSettings\x12B\n" +
@@ -1745,7 +1455,9 @@ const file_session_transfer_proto_rawDesc = "" +
 	"\x14next_before_sequence\x18\x04 \x01(\x05R\x12nextBeforeSequence\x12/\n" +
 	"\x05turns\x18\x05 \x03(\v2\x19.shinona.sessions.v1.TurnR\x05turns\x12\x1a\n" +
 	"\bcomplete\x18\x06 \x01(\bR\bcomplete\x12<\n" +
-	"\fearlier_turn\x18\a \x01(\v2\x19.shinona.sessions.v1.TurnR\vearlierTurn\"\xd5\x01\n" +
+	"\fearlier_turn\x18\a \x01(\v2\x19.shinona.sessions.v1.TurnR\vearlierTurn\x12D\n" +
+	"\tstop_code\x18\b \x01(\x0e2'.shinona.sessions.v1.TranscriptStopCodeR\bstopCode\x12)\n" +
+	"\x10running_revision\x18\t \x01(\tR\x0frunningRevision\"\xd5\x01\n" +
 	"\x15TranscriptExportFrame\x12E\n" +
 	"\x06header\x18\x01 \x01(\v2+.shinona.sessions.v1.TranscriptExportHeaderH\x00R\x06header\x12/\n" +
 	"\x04turn\x18\x02 \x01(\v2\x19.shinona.sessions.v1.TurnH\x00R\x04turn\x12<\n" +
@@ -1763,52 +1475,33 @@ const file_session_transfer_proto_rawDesc = "" +
 	"\x04NONE\x10\x00\x12\t\n" +
 	"\x05LIMIT\x10\x01\x12\v\n" +
 	"\aTIMEOUT\x10\x02\x12\f\n" +
-	"\bINTERNAL\x10\x03\"\xc6\x01\n" +
-	"\vLiveRequest\x12\x1d\n" +
-	"\n" +
-	"session_id\x18\x01 \x01(\tR\tsessionId\x12A\n" +
-	"\vknown_turns\x18\x02 \x03(\v2 .shinona.sessions.v1.TurnVersionR\n" +
-	"knownTurns\x12\x19\n" +
-	"\x05paged\x18\x03 \x01(\bH\x00R\x05paged\x88\x01\x01\x120\n" +
-	"\x14include_earlier_turn\x18\x04 \x01(\bR\x12includeEarlierTurnB\b\n" +
-	"\x06_paged\"T\n" +
+	"\bINTERNAL\x10\x03\"T\n" +
 	"\vTurnVersion\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
 	"updated_at\x18\x02 \x01(\tR\tupdatedAt\x12\x16\n" +
-	"\x06status\x18\x03 \x01(\tR\x06status\"\xc7\x01\n" +
-	"\vLiveMessage\x12\x1a\n" +
-	"\bsequence\x18\x01 \x01(\rR\bsequence\x123\n" +
-	"\x04sync\x18\x02 \x01(\v2\x1d.shinona.sessions.v1.LiveSyncH\x00R\x04sync\x12?\n" +
-	"\bprogress\x18\x03 \x01(\v2!.shinona.sessions.v1.LiveProgressH\x00R\bprogress\x12\x1e\n" +
-	"\theartbeat\x18\x04 \x01(\bH\x00R\theartbeatB\x06\n" +
-	"\x04item\"\x93\x03\n" +
-	"\bLiveSync\x12=\n" +
+	"\x06status\x18\x03 \x01(\tR\x06status\"\xb7\x01\n" +
+	"\x15TranscriptSyncRequest\x12A\n" +
+	"\vknown_turns\x18\x01 \x03(\v2 .shinona.sessions.v1.TurnVersionR\n" +
+	"knownTurns\x120\n" +
+	"\x14include_earlier_turn\x18\x02 \x01(\bR\x12includeEarlierTurn\x12)\n" +
+	"\x10running_revision\x18\x03 \x01(\tR\x0frunningRevision\"\xae\x04\n" +
+	"\x16TranscriptSyncResponse\x12=\n" +
 	"\asession\x18\x01 \x01(\v2#.shinona.sessions.v1.SessionSummaryR\asession\x12O\n" +
 	"\x10sandbox_settings\x18\x02 \x01(\v2$.shinona.sessions.v1.SandboxSettingsR\x0fsandboxSettings\x12\x19\n" +
 	"\bturn_ids\x18\x03 \x03(\tR\aturnIds\x12>\n" +
 	"\rchanged_turns\x18\x04 \x03(\v2\x19.shinona.sessions.v1.TurnR\fchangedTurns\x12B\n" +
 	"\flast_options\x18\x05 \x01(\v2\x1f.shinona.sessions.v1.RunOptionsR\vlastOptions\x120\n" +
 	"\x14next_before_sequence\x18\x06 \x01(\x05R\x12nextBeforeSequence\x12&\n" +
-	"\x0fearlier_turn_id\x18\a \x01(\tR\rearlierTurnId\"\xfd\x01\n" +
-	"\fLiveProgress\x12\x17\n" +
-	"\aturn_id\x18\x01 \x01(\tR\x06turnId\x12\x1d\n" +
-	"\n" +
-	"part_count\x18\x02 \x01(\rR\tpartCount\x129\n" +
-	"\x05parts\x18\x03 \x03(\v2#.shinona.sessions.v1.LivePartChangeR\x05parts\x12=\n" +
-	"\bsteering\x18\x04 \x01(\v2!.shinona.sessions.v1.LiveSteeringR\bsteering\x12;\n" +
-	"\acontext\x18\x05 \x01(\v2!.shinona.sessions.v1.ContextUsageR\acontext\"P\n" +
-	"\fLiveSteering\x12@\n" +
-	"\bmessages\x18\x01 \x03(\v2$.shinona.sessions.v1.SteeringMessageR\bmessages\"\xa8\x01\n" +
-	"\x0eLivePartChange\x12\x14\n" +
-	"\x05index\x18\x01 \x01(\rR\x05index\x129\n" +
-	"\areplace\x18\x02 \x01(\v2\x1d.shinona.sessions.v1.TurnPartH\x00R\areplace\x12=\n" +
-	"\x06append\x18\x03 \x01(\v2#.shinona.sessions.v1.LivePartAppendH\x00R\x06appendB\x06\n" +
-	"\x04item\"g\n" +
-	"\x0eLivePartAppend\x12\x12\n" +
-	"\x04text\x18\x01 \x01(\tR\x04text\x12\x16\n" +
-	"\x06output\x18\x02 \x01(\tR\x06output\x12)\n" +
-	"\x10estimated_tokens\x18\x03 \x01(\x05R\x0festimatedTokensBDZBgithub.com/OXeu/shinona/internal/adapter/sessiontransfer/sessionpbb\x06proto3"
+	"\x0fearlier_turn_id\x18\a \x01(\tR\rearlierTurnId\x12\x1a\n" +
+	"\bcomplete\x18\b \x01(\bR\bcomplete\x12D\n" +
+	"\tstop_code\x18\t \x01(\x0e2'.shinona.sessions.v1.TranscriptStopCodeR\bstopCode\x12)\n" +
+	"\x10running_revision\x18\n" +
+	" \x01(\tR\x0frunningRevision*g\n" +
+	"\x12TranscriptStopCode\x12\x18\n" +
+	"\x14TRANSCRIPT_STOP_NONE\x10\x00\x12\x18\n" +
+	"\x14TRANSCRIPT_STOP_IDLE\x10\x01\x12\x1d\n" +
+	"\x19TRANSCRIPT_STOP_NOT_FOUND\x10\x02BDZBgithub.com/OXeu/shinona/internal/adapter/sessiontransfer/sessionpbb\x06proto3"
 
 var (
 	file_session_transfer_proto_rawDescOnce sync.Once
@@ -1822,66 +1515,56 @@ func file_session_transfer_proto_rawDescGZIP() []byte {
 	return file_session_transfer_proto_rawDescData
 }
 
-var file_session_transfer_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_session_transfer_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
+var file_session_transfer_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_session_transfer_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_session_transfer_proto_goTypes = []any{
-	(TranscriptExportEnd_Failure)(0), // 0: shinona.sessions.v1.TranscriptExportEnd.Failure
-	(*SessionSummary)(nil),           // 1: shinona.sessions.v1.SessionSummary
-	(*RunOptions)(nil),               // 2: shinona.sessions.v1.RunOptions
-	(*SandboxSettings)(nil),          // 3: shinona.sessions.v1.SandboxSettings
-	(*Turn)(nil),                     // 4: shinona.sessions.v1.Turn
-	(*TokenUsage)(nil),               // 5: shinona.sessions.v1.TokenUsage
-	(*ContextUsage)(nil),             // 6: shinona.sessions.v1.ContextUsage
-	(*SteeringMessage)(nil),          // 7: shinona.sessions.v1.SteeringMessage
-	(*TurnPart)(nil),                 // 8: shinona.sessions.v1.TurnPart
-	(*TranscriptPage)(nil),           // 9: shinona.sessions.v1.TranscriptPage
-	(*TranscriptExportFrame)(nil),    // 10: shinona.sessions.v1.TranscriptExportFrame
-	(*TranscriptExportHeader)(nil),   // 11: shinona.sessions.v1.TranscriptExportHeader
-	(*TranscriptExportEnd)(nil),      // 12: shinona.sessions.v1.TranscriptExportEnd
-	(*LiveRequest)(nil),              // 13: shinona.sessions.v1.LiveRequest
+	(TranscriptStopCode)(0),          // 0: shinona.sessions.v1.TranscriptStopCode
+	(TranscriptExportEnd_Failure)(0), // 1: shinona.sessions.v1.TranscriptExportEnd.Failure
+	(*SessionSummary)(nil),           // 2: shinona.sessions.v1.SessionSummary
+	(*RunOptions)(nil),               // 3: shinona.sessions.v1.RunOptions
+	(*SandboxSettings)(nil),          // 4: shinona.sessions.v1.SandboxSettings
+	(*Turn)(nil),                     // 5: shinona.sessions.v1.Turn
+	(*TokenUsage)(nil),               // 6: shinona.sessions.v1.TokenUsage
+	(*ContextUsage)(nil),             // 7: shinona.sessions.v1.ContextUsage
+	(*SteeringMessage)(nil),          // 8: shinona.sessions.v1.SteeringMessage
+	(*TurnPart)(nil),                 // 9: shinona.sessions.v1.TurnPart
+	(*TranscriptPage)(nil),           // 10: shinona.sessions.v1.TranscriptPage
+	(*TranscriptExportFrame)(nil),    // 11: shinona.sessions.v1.TranscriptExportFrame
+	(*TranscriptExportHeader)(nil),   // 12: shinona.sessions.v1.TranscriptExportHeader
+	(*TranscriptExportEnd)(nil),      // 13: shinona.sessions.v1.TranscriptExportEnd
 	(*TurnVersion)(nil),              // 14: shinona.sessions.v1.TurnVersion
-	(*LiveMessage)(nil),              // 15: shinona.sessions.v1.LiveMessage
-	(*LiveSync)(nil),                 // 16: shinona.sessions.v1.LiveSync
-	(*LiveProgress)(nil),             // 17: shinona.sessions.v1.LiveProgress
-	(*LiveSteering)(nil),             // 18: shinona.sessions.v1.LiveSteering
-	(*LivePartChange)(nil),           // 19: shinona.sessions.v1.LivePartChange
-	(*LivePartAppend)(nil),           // 20: shinona.sessions.v1.LivePartAppend
+	(*TranscriptSyncRequest)(nil),    // 15: shinona.sessions.v1.TranscriptSyncRequest
+	(*TranscriptSyncResponse)(nil),   // 16: shinona.sessions.v1.TranscriptSyncResponse
 }
 var file_session_transfer_proto_depIdxs = []int32{
-	7,  // 0: shinona.sessions.v1.Turn.steering:type_name -> shinona.sessions.v1.SteeringMessage
-	8,  // 1: shinona.sessions.v1.Turn.parts:type_name -> shinona.sessions.v1.TurnPart
-	6,  // 2: shinona.sessions.v1.Turn.live_context:type_name -> shinona.sessions.v1.ContextUsage
-	5,  // 3: shinona.sessions.v1.Turn.token_usage:type_name -> shinona.sessions.v1.TokenUsage
-	1,  // 4: shinona.sessions.v1.TranscriptPage.session:type_name -> shinona.sessions.v1.SessionSummary
-	3,  // 5: shinona.sessions.v1.TranscriptPage.sandbox_settings:type_name -> shinona.sessions.v1.SandboxSettings
-	2,  // 6: shinona.sessions.v1.TranscriptPage.last_options:type_name -> shinona.sessions.v1.RunOptions
-	4,  // 7: shinona.sessions.v1.TranscriptPage.turns:type_name -> shinona.sessions.v1.Turn
-	4,  // 8: shinona.sessions.v1.TranscriptPage.earlier_turn:type_name -> shinona.sessions.v1.Turn
-	11, // 9: shinona.sessions.v1.TranscriptExportFrame.header:type_name -> shinona.sessions.v1.TranscriptExportHeader
-	4,  // 10: shinona.sessions.v1.TranscriptExportFrame.turn:type_name -> shinona.sessions.v1.Turn
-	12, // 11: shinona.sessions.v1.TranscriptExportFrame.end:type_name -> shinona.sessions.v1.TranscriptExportEnd
-	1,  // 12: shinona.sessions.v1.TranscriptExportHeader.session:type_name -> shinona.sessions.v1.SessionSummary
-	3,  // 13: shinona.sessions.v1.TranscriptExportHeader.sandbox_settings:type_name -> shinona.sessions.v1.SandboxSettings
-	2,  // 14: shinona.sessions.v1.TranscriptExportHeader.last_options:type_name -> shinona.sessions.v1.RunOptions
-	0,  // 15: shinona.sessions.v1.TranscriptExportEnd.failure:type_name -> shinona.sessions.v1.TranscriptExportEnd.Failure
-	14, // 16: shinona.sessions.v1.LiveRequest.known_turns:type_name -> shinona.sessions.v1.TurnVersion
-	16, // 17: shinona.sessions.v1.LiveMessage.sync:type_name -> shinona.sessions.v1.LiveSync
-	17, // 18: shinona.sessions.v1.LiveMessage.progress:type_name -> shinona.sessions.v1.LiveProgress
-	1,  // 19: shinona.sessions.v1.LiveSync.session:type_name -> shinona.sessions.v1.SessionSummary
-	3,  // 20: shinona.sessions.v1.LiveSync.sandbox_settings:type_name -> shinona.sessions.v1.SandboxSettings
-	4,  // 21: shinona.sessions.v1.LiveSync.changed_turns:type_name -> shinona.sessions.v1.Turn
-	2,  // 22: shinona.sessions.v1.LiveSync.last_options:type_name -> shinona.sessions.v1.RunOptions
-	19, // 23: shinona.sessions.v1.LiveProgress.parts:type_name -> shinona.sessions.v1.LivePartChange
-	18, // 24: shinona.sessions.v1.LiveProgress.steering:type_name -> shinona.sessions.v1.LiveSteering
-	6,  // 25: shinona.sessions.v1.LiveProgress.context:type_name -> shinona.sessions.v1.ContextUsage
-	7,  // 26: shinona.sessions.v1.LiveSteering.messages:type_name -> shinona.sessions.v1.SteeringMessage
-	8,  // 27: shinona.sessions.v1.LivePartChange.replace:type_name -> shinona.sessions.v1.TurnPart
-	20, // 28: shinona.sessions.v1.LivePartChange.append:type_name -> shinona.sessions.v1.LivePartAppend
-	29, // [29:29] is the sub-list for method output_type
-	29, // [29:29] is the sub-list for method input_type
-	29, // [29:29] is the sub-list for extension type_name
-	29, // [29:29] is the sub-list for extension extendee
-	0,  // [0:29] is the sub-list for field type_name
+	8,  // 0: shinona.sessions.v1.Turn.steering:type_name -> shinona.sessions.v1.SteeringMessage
+	9,  // 1: shinona.sessions.v1.Turn.parts:type_name -> shinona.sessions.v1.TurnPart
+	7,  // 2: shinona.sessions.v1.Turn.live_context:type_name -> shinona.sessions.v1.ContextUsage
+	6,  // 3: shinona.sessions.v1.Turn.token_usage:type_name -> shinona.sessions.v1.TokenUsage
+	2,  // 4: shinona.sessions.v1.TranscriptPage.session:type_name -> shinona.sessions.v1.SessionSummary
+	4,  // 5: shinona.sessions.v1.TranscriptPage.sandbox_settings:type_name -> shinona.sessions.v1.SandboxSettings
+	3,  // 6: shinona.sessions.v1.TranscriptPage.last_options:type_name -> shinona.sessions.v1.RunOptions
+	5,  // 7: shinona.sessions.v1.TranscriptPage.turns:type_name -> shinona.sessions.v1.Turn
+	5,  // 8: shinona.sessions.v1.TranscriptPage.earlier_turn:type_name -> shinona.sessions.v1.Turn
+	0,  // 9: shinona.sessions.v1.TranscriptPage.stop_code:type_name -> shinona.sessions.v1.TranscriptStopCode
+	12, // 10: shinona.sessions.v1.TranscriptExportFrame.header:type_name -> shinona.sessions.v1.TranscriptExportHeader
+	5,  // 11: shinona.sessions.v1.TranscriptExportFrame.turn:type_name -> shinona.sessions.v1.Turn
+	13, // 12: shinona.sessions.v1.TranscriptExportFrame.end:type_name -> shinona.sessions.v1.TranscriptExportEnd
+	2,  // 13: shinona.sessions.v1.TranscriptExportHeader.session:type_name -> shinona.sessions.v1.SessionSummary
+	4,  // 14: shinona.sessions.v1.TranscriptExportHeader.sandbox_settings:type_name -> shinona.sessions.v1.SandboxSettings
+	3,  // 15: shinona.sessions.v1.TranscriptExportHeader.last_options:type_name -> shinona.sessions.v1.RunOptions
+	1,  // 16: shinona.sessions.v1.TranscriptExportEnd.failure:type_name -> shinona.sessions.v1.TranscriptExportEnd.Failure
+	14, // 17: shinona.sessions.v1.TranscriptSyncRequest.known_turns:type_name -> shinona.sessions.v1.TurnVersion
+	2,  // 18: shinona.sessions.v1.TranscriptSyncResponse.session:type_name -> shinona.sessions.v1.SessionSummary
+	4,  // 19: shinona.sessions.v1.TranscriptSyncResponse.sandbox_settings:type_name -> shinona.sessions.v1.SandboxSettings
+	5,  // 20: shinona.sessions.v1.TranscriptSyncResponse.changed_turns:type_name -> shinona.sessions.v1.Turn
+	3,  // 21: shinona.sessions.v1.TranscriptSyncResponse.last_options:type_name -> shinona.sessions.v1.RunOptions
+	0,  // 22: shinona.sessions.v1.TranscriptSyncResponse.stop_code:type_name -> shinona.sessions.v1.TranscriptStopCode
+	23, // [23:23] is the sub-list for method output_type
+	23, // [23:23] is the sub-list for method input_type
+	23, // [23:23] is the sub-list for extension type_name
+	23, // [23:23] is the sub-list for extension extendee
+	0,  // [0:23] is the sub-list for field type_name
 }
 
 func init() { file_session_transfer_proto_init() }
@@ -1897,23 +1580,13 @@ func file_session_transfer_proto_init() {
 		(*TranscriptExportFrame_Turn)(nil),
 		(*TranscriptExportFrame_End)(nil),
 	}
-	file_session_transfer_proto_msgTypes[12].OneofWrappers = []any{}
-	file_session_transfer_proto_msgTypes[14].OneofWrappers = []any{
-		(*LiveMessage_Sync)(nil),
-		(*LiveMessage_Progress)(nil),
-		(*LiveMessage_Heartbeat)(nil),
-	}
-	file_session_transfer_proto_msgTypes[18].OneofWrappers = []any{
-		(*LivePartChange_Replace)(nil),
-		(*LivePartChange_Append)(nil),
-	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_session_transfer_proto_rawDesc), len(file_session_transfer_proto_rawDesc)),
-			NumEnums:      1,
-			NumMessages:   20,
+			NumEnums:      2,
+			NumMessages:   15,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

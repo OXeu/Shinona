@@ -29,7 +29,7 @@ type SessionRepository interface {
 type TranscriptRepository interface {
 	TranscriptState(ctx context.Context, ownerID, sessionID string) (*TranscriptState, error)
 	TranscriptPage(ctx context.Context, ownerID, sessionID string, beforeSequence int) (*Transcript, error)
-	TranscriptUpdate(ctx context.Context, ownerID, sessionID string, window LiveTranscriptWindow, known map[string]TurnVersion) (*TranscriptUpdate, error)
+	TranscriptUpdate(ctx context.Context, ownerID, sessionID string, query TranscriptUpdateQuery) (*TranscriptUpdate, error)
 	StreamTranscript(ctx context.Context, ownerID, sessionID string, write func(TranscriptStream) error) error
 	Attachment(ctx context.Context, ownerID, sessionID, turnID string, index int) (*Attachment, error)
 	AttachmentTurnVisible(ctx context.Context, ownerID, sessionID, turnID string) (bool, error)

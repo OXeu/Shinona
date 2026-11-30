@@ -193,7 +193,6 @@ func (w *Worker) complete(ctx, completions context.Context, active *activeTurn, 
 			if w.controls.active[key] == active {
 				delete(w.controls.active, key)
 			}
-			w.controls.notifyLocked(key, true)
 			w.controls.mu.Unlock()
 			return
 		}

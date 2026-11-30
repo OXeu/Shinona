@@ -55,7 +55,6 @@ func (s *Service) RemoveProject(ctx context.Context, owner, id string) error {
 		if err := s.stores.Projects.RemoveProject(save, owner, id); err != nil {
 			return err
 		}
-		s.controls.changedAccount(owner)
 		return nil
 	})
 }

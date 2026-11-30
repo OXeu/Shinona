@@ -78,6 +78,12 @@ message TurnPart {
   int32 estimated_tokens = 7;
 }
 
+enum TranscriptStopCode {
+  TRANSCRIPT_STOP_NONE = 0;
+  TRANSCRIPT_STOP_IDLE = 1;
+  TRANSCRIPT_STOP_NOT_FOUND = 2;
+}
+
 message TranscriptPage {
   // Absent when the session is unavailable to the caller.
   SessionSummary session = 1;
@@ -89,6 +95,10 @@ message TranscriptPage {
   bool complete = 6;
   // The latest started turn when the latest page contains only queued or unstarted turns.
   Turn earlier_turn = 7;
+  // Polling stop signal for the transcript.
+  TranscriptStopCode stop_code = 8;
+  // Opaque in-memory progress revision of the active running turn, if any.
+  string running_revision = 9;
 }
 
 // Full exports send unsigned varint-length-prefixed frames. The header comes
@@ -119,30 +129,20 @@ message TranscriptExportEnd {
   Failure failure = 1;
 }
 
-message LiveRequest {
-  string session_id = 1;
-  repeated TurnVersion known_turns = 2;
-  optional bool paged = 3;
-  bool include_earlier_turn = 4;
-}
-
 message TurnVersion {
   string id = 1;
   string updated_at = 2;
   string status = 3;
 }
 
-message LiveMessage {
-  uint32 sequence = 1;
-  oneof item {
-    LiveSync sync = 2;
-    LiveProgress progress = 3;
-    bool heartbeat = 4;
-  }
+message TranscriptSyncRequest {
+  repeated TurnVersion known_turns = 1;
+  bool include_earlier_turn = 2;
+  string running_revision = 3;
 }
 
-message LiveSync {
-  // Absent when the session is archived while the viewer is connected.
+message TranscriptSyncResponse {
+  // Absent when the session is unavailable to the caller.
   SessionSummary session = 1;
   SandboxSettings sandbox_settings = 2;
   repeated string turn_ids = 3;
@@ -151,30 +151,10 @@ message LiveSync {
   int32 next_before_sequence = 6;
   // Outside turn_ids and the cursor range. Its body follows the same version rules as the page.
   string earlier_turn_id = 7;
-}
-
-message LiveProgress {
-  string turn_id = 1;
-  uint32 part_count = 2;
-  repeated LivePartChange parts = 3;
-  LiveSteering steering = 4;
-  ContextUsage context = 5;
-}
-
-message LiveSteering {
-  repeated SteeringMessage messages = 1;
-}
-
-message LivePartChange {
-  uint32 index = 1;
-  oneof item {
-    TurnPart replace = 2;
-    LivePartAppend append = 3;
-  }
-}
-
-message LivePartAppend {
-  string text = 1;
-  string output = 2;
-  int32 estimated_tokens = 3;
+  // True for a complete response.
+  bool complete = 8;
+  // Polling stop signal for the transcript.
+  TranscriptStopCode stop_code = 9;
+  // Opaque in-memory progress revision of the active running turn, if any.
+  string running_revision = 10;
 }

@@ -10,42 +10,75 @@ import (
 	"time"
 )
 
-func TestSessionWatchCoalescesChangedPartSuffixes(t *testing.T) {
+func TestActiveTurnProgressAndRevisionTracking(t *testing.T) {
 	controls := &Controls{}
 	active, err := controls.claim(t.Context(), claimRepository{})
 	if err != nil || active == nil {
 		t.Fatalf("claim: %v", err)
 	}
 	t.Cleanup(active.cancel)
+	key := active.key()
+	turnID, rev0 := controls.runningTurn(key)
+	if turnID != active.item.ID || rev0 == "" {
+		t.Fatalf("initial runningTurn = (%q, %q), want non-empty", turnID, rev0)
+	}
+
 	finished := TurnPart{Kind: "thinking", Text: "finished"}
 	first := TurnPart{Kind: "tool", Tool: "read", Status: string(Running)}
 	second := TurnPart{Kind: "text", Text: "draft"}
 	controls.reportParts(active, 0, []TurnPart{finished, first, second})
-	watch := controls.watch(active.key())
-	t.Cleanup(watch.Close)
+	_, rev1 := controls.runningTurn(key)
+	if rev1 == rev0 {
+		t.Fatal("reportParts did not advance revision")
+	}
+	// Duplicate parts must not advance revision.
+	controls.reportParts(active, 0, []TurnPart{finished, first, second})
+	if _, rev := controls.runningTurn(key); rev != rev1 {
+		t.Fatalf("duplicate reportParts changed revision from %q to %q", rev1, rev)
+	}
 
-	second.Text = "revised draft"
-	controls.reportParts(active, 2, []TurnPart{second})
-	first.Status = string(Succeeded)
-	controls.reportParts(active, 1, []TurnPart{first, second})
-	changes := watch.Read()
-	if changes.PartOffset != 1 || !slices.Equal(changes.Progress.Parts, []TurnPart{first, second}) {
-		t.Fatalf("unexpected coalesced progress: %+v", changes)
-	}
-	controls.reportParts(active, 2, nil)
-	if change := watch.Read(); change.PartOffset != 2 || len(change.Progress.Parts) != 0 {
-		t.Fatalf("truncation must replace the tail with no parts: %+v", change)
-	}
 	controls.reportContext(active, ContextUsage{Tokens: 100})
-	if change := watch.Read(); change.PartOffset != 2 || len(change.Progress.Parts) != 0 || change.Progress.Context.Tokens != 100 {
-		t.Fatalf("context-only update recopied completed parts: %+v", change)
+	_, rev2 := controls.runningTurn(key)
+	if rev2 == rev1 {
+		t.Fatal("reportContext did not advance revision")
 	}
+	// Duplicate context must not advance revision.
+	controls.reportContext(active, ContextUsage{Tokens: 100})
+	if _, rev := controls.runningTurn(key); rev != rev2 {
+		t.Fatalf("duplicate reportContext changed revision from %q to %q", rev2, rev)
+	}
+
+	if err := controls.updateSteering(key.owner, key.id, active.item.ID, func(mailbox *Steering) error {
+		return mailbox.enqueue(func() (SteeringMessage, error) {
+			return SteeringMessage{ID: "steer-1", Text: "steer"}, nil
+		})
+	}); err != nil {
+		t.Fatalf("updateSteering: %v", err)
+	}
+	_, rev3 := controls.runningTurn(key)
+	if rev3 == rev2 {
+		t.Fatal("updateSteering did not advance revision")
+	}
+
+	if delivered := active.steering.Drain(); !slices.Equal(delivered, []string{"steer"}) {
+		t.Fatalf("steering Drain = %v", delivered)
+	}
+	_, rev4 := controls.runningTurn(key)
+	if rev4 == rev3 {
+		t.Fatal("steering delivery did not advance revision")
+	}
+
 	controls.finalizeParts(active, 1)
-	if change := watch.Read(); change.PartOffset != 2 || len(change.Progress.Parts) != 0 || change.Progress.FinalizedParts != 1 {
-		t.Fatalf("finalizing a prefix must not resend it: %+v", change)
+	// Finalized prefix cannot be overwritten.
+	controls.reportParts(active, 0, []TurnPart{{Kind: "text", Text: "overwrite"}})
+	if _, rev := controls.runningTurn(key); rev != rev4 {
+		t.Fatalf("reportParts before finalized offset changed revision: %q vs %q", rev, rev4)
 	}
-	if got := controls.progress(active.key(), active.item.ID); got.FinalizedParts != 1 || !slices.Equal(got.Parts, []TurnPart{finished, first}) {
-		t.Fatalf("reconnect must include the full active transcript: %+v", got)
+
+	got := controls.progress(key, active.item.ID)
+	if got.Revision != rev4 || !slices.Equal(got.Parts, []TurnPart{finished, first, second}) ||
+		got.Context.Tokens != 100 || len(got.Steering) != 1 || !got.Steering[0].Delivered {
+		t.Fatalf("unexpected progress snapshot: %+v", got)
 	}
 }
 

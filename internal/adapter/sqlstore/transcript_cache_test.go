@@ -89,7 +89,7 @@ func TestLatestTranscriptCacheTracksPersistedHeadAndSummary(t *testing.T) {
 		t.Fatalf("cache exposed its parts slice: %q", got)
 	}
 	known := map[string]run.TurnVersion{"first": {ID: "first", UpdatedAt: now, Status: run.Succeeded}}
-	update, err := reader.Conversations.TranscriptUpdate(ctx, owner, id, run.LiveLatestPage, known)
+	update, err := reader.Conversations.TranscriptUpdate(ctx, owner, id, run.TranscriptUpdateQuery{Known: known})
 	if err != nil || update == nil || len(update.ChangedTurns) != 0 || len(update.Versions) != 1 ||
 		update.LastOptions == nil || !slices.Equal(update.LastOptions.MCPServers, []string{"fixture"}) {
 		t.Fatalf("cached live update included unchanged data or lost the last options: %+v, %v", update, err)

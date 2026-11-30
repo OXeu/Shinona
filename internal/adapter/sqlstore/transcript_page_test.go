@@ -1,7 +1,6 @@
 package sqlstore
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -12,40 +11,7 @@ import (
 	"github.com/OXeu/shinona/internal/run"
 )
 
-func TestLegacyLiveSyncRejectsOversizedUnknownTurns(t *testing.T) {
-	dbtest.SkipUnlessSQLite(t, "the fixture uses the SQLite zeroblob function")
-	ctx := t.Context()
-	repo, err := Open(ctx, dbtest.DSNNamed(t, "legacy-live"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = repo.Close() })
-	const owner, session = "owner", "session"
-	seedAccounts(t, repo, owner)
-	newSession(t, repo, owner, session)
-	now := time.Now().UTC()
-	rows := []row{
-		{ID: "older", OwnerID: owner, SessionID: session, Sequence: 1, Status: run.Succeeded, CreatedAt: now, UpdatedAt: now},
-		{ID: "newer", OwnerID: owner, SessionID: session, Sequence: 2, Status: run.Succeeded, Output: "New reply.", CreatedAt: now, UpdatedAt: now},
-	}
-	if err := repo.db.Create(&rows).Error; err != nil {
-		t.Fatal(err)
-	}
-	// If the old row reaches the decoder, its invalid JSON returns a different error.
-	if err := repo.db.Exec("UPDATE runs SET parts = zeroblob(?) WHERE id = 'older'", run.MaxLiveMessageBytes).Error; err != nil {
-		t.Fatal(err)
-	}
-	if update, err := repo.Conversations.TranscriptUpdate(ctx, owner, session, run.LiveFullHistory, nil); update != nil || !errors.Is(err, run.ErrTranscriptExportLimit) {
-		t.Fatalf("legacy sync accepted the oversized batch or decoded its data: %v", err)
-	}
-	known := map[string]run.TurnVersion{"older": {ID: "older", UpdatedAt: now, Status: run.Succeeded}}
-	update, err := repo.Conversations.TranscriptUpdate(ctx, owner, session, run.LiveFullHistory, known)
-	if err != nil || update == nil || len(update.Versions) != 2 || len(update.ChangedTurns) != 1 || update.ChangedTurns[0].ID != "newer" {
-		t.Fatalf("legacy delta did not reuse the known large turn: %+v, %v", update, err)
-	}
-}
-
-func TestTranscriptPageAndLiveSyncShareTheByteBudget(t *testing.T) {
+func TestTranscriptPageAndSyncShareTheByteBudget(t *testing.T) {
 	ctx := t.Context()
 	repo, err := Open(ctx, dbtest.DSN(t))
 	if err != nil {
@@ -99,14 +65,14 @@ func TestTranscriptPageAndLiveSyncShareTheByteBudget(t *testing.T) {
 		before = page.NextBeforeSequence
 	}
 	known := map[string]run.TurnVersion{"long-tool": {ID: "long-tool", Status: run.Succeeded, UpdatedAt: now}}
-	update, err := repo.Conversations.TranscriptUpdate(ctx, owner, session, run.LiveLatestPage, known)
+	update, err := repo.Conversations.TranscriptUpdate(ctx, owner, session, run.TranscriptUpdateQuery{Known: known})
 	if err != nil || update == nil {
-		t.Fatalf("load live update: %v", err)
+		t.Fatalf("load transcript update: %v", err)
 	}
 	if len(update.Versions) != 2 || update.Versions[0].ID != "long-tool" || update.Versions[1].ID != "running" ||
 		len(update.ChangedTurns) != 1 || update.ChangedTurns[0].ID != "running" || update.NextBeforeSequence != 4 ||
 		update.LastOptions == nil || update.LastOptions.Model != "latest-model" {
-		t.Fatalf("live update has mismatched metadata: %v, %d changes, cursor %d, options %v",
+		t.Fatalf("transcript update has mismatched metadata: %v, %d changes, cursor %d, options %v",
 			update.Versions, len(update.ChangedTurns), update.NextBeforeSequence, update.LastOptions)
 	}
 }
@@ -141,45 +107,50 @@ func TestTranscriptUpdateReadsChangedTurnsAndKeepsPageMetadata(t *testing.T) {
 	if err := repo.db.Exec(`UPDATE runs SET parts = 'invalid json' WHERE id = 'turn-03'`).Error; err != nil {
 		t.Fatal(err)
 	}
-	for _, window := range []run.LiveTranscriptWindow{run.LiveLatestPage, run.LiveFullHistory} {
-		update, err := repo.Conversations.TranscriptUpdate(ctx, owner, session, window, known)
-		last := fmt.Sprintf("turn-%02d", count)
-		if err != nil || update == nil || len(update.ChangedTurns) != 1 || update.ChangedTurns[0].ID != last ||
-			update.LastOptions == nil || update.LastOptions.Model != last {
-			t.Fatalf("expected only the live turn and the head options: %+v, %v", update, err)
-		}
-		wantCount, before, first := count, 0, "turn-01"
-		if window == run.LiveLatestPage {
-			wantCount, before, first = run.TranscriptPageSize, 3, "turn-03"
-		}
-		if len(update.Versions) != wantCount || update.Versions[0].ID != first || update.NextBeforeSequence != before {
-			t.Fatalf("wrong page metadata: %+v", update)
-		}
+	last := fmt.Sprintf("turn-%02d", count)
+	update, err := repo.Conversations.TranscriptUpdate(ctx, owner, session, run.TranscriptUpdateQuery{Known: known})
+	if err != nil || update == nil || len(update.ChangedTurns) != 1 || update.ChangedTurns[0].ID != last ||
+		update.LastOptions == nil || update.LastOptions.Model != last {
+		t.Fatalf("expected only the live turn and the head options: %+v, %v", update, err)
 	}
+	if len(update.Versions) != run.TranscriptPageSize || update.Versions[0].ID != "turn-03" || update.NextBeforeSequence != 3 {
+		t.Fatalf("wrong page metadata: %+v", update)
+	}
+	// Matching SkipRunningID omits the unchanged running turn.
+	skipped, err := repo.Conversations.TranscriptUpdate(ctx, owner, session, run.TranscriptUpdateQuery{
+		Known: known, SkipRunningID: last,
+	})
+	if err != nil || skipped == nil || len(skipped.ChangedTurns) != 0 ||
+		skipped.LastOptions == nil || skipped.LastOptions.Model != last {
+		t.Fatalf("expected SkipRunningID to omit unchanged running turn: %+v, %v", skipped, err)
+	}
+	// A mismatched SkipRunningID still loads the running turn.
+	unmatched, err := repo.Conversations.TranscriptUpdate(ctx, owner, session, run.TranscriptUpdateQuery{
+		Known: known, SkipRunningID: "other",
+	})
+	if err != nil || unmatched == nil || len(unmatched.ChangedTurns) != 1 || unmatched.ChangedTurns[0].ID != last {
+		t.Fatalf("expected mismatched SkipRunningID to include running turn: %+v, %v", unmatched, err)
+	}
+	// Completing the turn invalidates SkipRunningID because the durable status changed.
 	if err := repo.db.Exec(`UPDATE runs SET status = 'SUCCEEDED' WHERE session_id = ? AND status = 'RUNNING'`, session).Error; err != nil {
 		t.Fatal(err)
 	}
-	last := fmt.Sprintf("turn-%02d", count)
+	completed, err := repo.Conversations.TranscriptUpdate(ctx, owner, session, run.TranscriptUpdateQuery{
+		Known: known, SkipRunningID: last,
+	})
+	if err != nil || completed == nil || len(completed.ChangedTurns) != 1 || completed.ChangedTurns[0].Status != run.Succeeded {
+		t.Fatalf("completed turn must be returned even with SkipRunningID: %+v, %v", completed, err)
+	}
 	known[last] = run.TurnVersion{ID: last, Status: run.Succeeded, UpdatedAt: now}
-	update, err := repo.Conversations.TranscriptUpdate(ctx, owner, session, run.LiveLatestPage, known)
+	update, err = repo.Conversations.TranscriptUpdate(ctx, owner, session, run.TranscriptUpdateQuery{Known: known})
 	if err != nil || update == nil || len(update.ChangedTurns) != 0 || update.LastOptions == nil || update.LastOptions.Model != last {
 		t.Fatalf("unchanged head still needs its model options: %+v, %v", update, err)
 	}
-	if update, err := repo.Conversations.TranscriptUpdate(ctx, "another", session, run.LiveLatestPage, known); update != nil || err != nil {
+	if update, err := repo.Conversations.TranscriptUpdate(ctx, "another", session, run.TranscriptUpdateQuery{Known: known}); update != nil || err != nil {
 		t.Fatalf("another account observed an update: %+v, %v", update, err)
 	}
 	if err := repo.db.Model(&row{}).Where("id = ?", "turn-03").UpdateColumn("parts", "[]").Error; err != nil {
 		t.Fatal(err)
-	}
-	for i := count; i <= run.MaxLiveTranscriptTurns; i++ {
-		id := fmt.Sprintf("turn-%02d", i+1)
-		if err := repo.db.Create(&row{ID: id, OwnerID: owner, SessionID: session, Sequence: i + 1,
-			CreatedAt: now, UpdatedAt: now, Status: run.Succeeded}).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
-	if update, err := repo.Conversations.TranscriptUpdate(ctx, owner, session, run.LiveFullHistory, known); !errors.Is(err, run.ErrTranscriptExportLimit) {
-		t.Fatalf("full live history exceeded its limit: %+v, %v", update, err)
 	}
 }
 

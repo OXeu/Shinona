@@ -1,3 +1,4 @@
+// Package sessiontransfer encodes session transcripts and serves turn attachments.
 package sessiontransfer
 
 import (

@@ -212,8 +212,6 @@ func newAPIRouter(ctx context.Context, origin string, service *run.Service, app 
 
 	authHandler.Routes(routes, sameOriginJSON)
 	terminal.Routes(routes, ctx, origin, service, authHandler.RequireUser, sameOriginJSON, authHandler.SessionUser, logger)
-	transfer := sessiontransfer.New(service, logger)
-	routes.Handle("GET "+sessiontransfer.LivePath, authHandler.RequireUser(transfer.Live(ctx, origin, authHandler.SessionUser, service)))
 	routes.Handle("GET "+sessiontransfer.AttachmentPath, authHandler.RequireUser(sessiontransfer.Attachment(service, logger)))
 
 	api := router.Group(rest.Prefix, authHandler.RequireGinUser)

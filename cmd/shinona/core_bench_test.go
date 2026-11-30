@@ -62,8 +62,7 @@ func BenchmarkCoreAPI(b *testing.B) {
 	b.Run("TranscriptFullStream", benchmarkTranscriptFullStream)
 	b.Run("Attachment", benchmarkAttachment)
 	b.Run("AuthSession", benchmarkAuthSession)
-	b.Run("LiveSync", benchmarkLiveSync)
-	b.Run("LiveStream", benchmarkLiveStream)
+	b.Run("TranscriptSync", benchmarkTranscriptSync)
 	b.Run("Send", func(b *testing.B) { benchmarkSubmitRun(b, false) })
 	b.Run("Queue", func(b *testing.B) { benchmarkSubmitRun(b, true) })
 	b.Run("Steering", benchmarkSteering)
@@ -258,7 +257,7 @@ func (a *benchmarkAPI) measuredRequest(ctx context.Context, client *http.Client,
 	if err != nil {
 		return benchmarkResponse{}, err
 	}
-	if len(body) != 0 {
+	if len(body) != 0 && headers.Get("Content-Type") == "" {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	for key, values := range headers {

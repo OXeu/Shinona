@@ -108,6 +108,31 @@ func (r *handler) saveTranscriptResponse(c *gin.Context, key transcriptPageKey, 
 		capture.Cap()+len(key.owner)+len(key.session)+len(key.policies)+len(key.head)+len(key.project)+len(key.title)+len(key.selected))
 }
 
+func transcriptStopCode(session *run.Session) sessionpb.TranscriptStopCode {
+	if session == nil {
+		return sessionpb.TranscriptStopCode_TRANSCRIPT_STOP_NOT_FOUND
+	}
+	if !session.Active {
+		return sessionpb.TranscriptStopCode_TRANSCRIPT_STOP_IDLE
+	}
+	return sessionpb.TranscriptStopCode_TRANSCRIPT_STOP_NONE
+}
+
+func (r *handler) encodeTranscriptTurns(ctx context.Context, items []run.Run) ([][]byte, error) {
+	turns := make([][]byte, len(items))
+	for i, turn := range items {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		body, err := r.transcriptTurns.encode(ctx, turn)
+		if err != nil {
+			return nil, err
+		}
+		turns[i] = body
+	}
+	return turns, nil
+}
+
 func (r *handler) pagedTranscriptResponse(c *gin.Context, key transcriptPageKey, settings run.Settings) error {
 	ctx := c.Request.Context()
 	load := timing.Start(ctx, "transcript_load")
@@ -116,40 +141,52 @@ func (r *handler) pagedTranscriptResponse(c *gin.Context, key transcriptPageKey,
 	if err != nil {
 		return err
 	}
-	meta := &sessionpb.TranscriptPage{SandboxSettings: sessiontransfer.SandboxSettings(settings)}
-	var capture *boundedCapture
+	meta := &sessionpb.TranscriptPage{
+		SandboxSettings: sessiontransfer.SandboxSettings(settings),
+		StopCode:        transcriptStopCode(nil),
+	}
 	var turns [][]byte
 	if page != nil {
 		meta.Session = sessiontransfer.Summary(page.Session)
 		meta.LastOptions = sessiontransfer.RunOptions(page.LastOptions())
 		meta.NextBeforeSequence = int32(page.NextBeforeSequence)
+		meta.StopCode = transcriptStopCode(&page.Session)
+		meta.RunningRevision = page.RunningRevision
 		if page.EarlierTurn != nil {
 			meta.EarlierTurn = sessiontransfer.Turn(*page.EarlierTurn)
 		}
-		turns = make([][]byte, len(page.Turns))
-		for i, turn := range page.Turns {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			body, err := r.transcriptTurns.encode(ctx, turn)
-			if err != nil {
-				return err
-			}
-			turns[i] = body
+		turns, err = r.encodeTranscriptTurns(ctx, page.Turns)
+		if err != nil {
+			return err
 		}
 	}
+	capture, err := writeEncodedTranscriptProtobuf(c, meta, turns, pageTurnField, pageCompleteField, key.zstd,
+		func(size int, compress bool) bool {
+			return r.transcriptPages != nil && page != nil && !page.Session.Active &&
+				(compress || size <= maxCachedTranscriptResponse)
+		})
+	if err == nil && capture != nil {
+		r.saveTranscriptResponse(c, key, page.TranscriptState, capture)
+	}
+	return err
+}
+
+func writeEncodedTranscriptProtobuf(c *gin.Context, meta proto.Message, turns [][]byte,
+	turnField, completeField protowire.Number, zstd bool, shouldCapture func(size int, compress bool) bool,
+) (*boundedCapture, error) {
 	header, err := proto.Marshal(meta)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var completion [16]byte
-	end := protowire.AppendVarint(protowire.AppendTag(completion[:0], pageCompleteField, protowire.VarintType), 1)
+	end := protowire.AppendVarint(protowire.AppendTag(completion[:0], completeField, protowire.VarintType), 1)
 	size := len(header) + len(end)
 	for _, turn := range turns {
-		size += protowire.SizeTag(pageTurnField) + protowire.SizeBytes(len(turn))
+		size += protowire.SizeTag(turnField) + protowire.SizeBytes(len(turn))
 	}
-	compress := key.zstd && size >= httpserver.MinimumCompressSize
-	if r.transcriptPages != nil && page != nil && !page.Session.Active && (compress || size <= maxCachedTranscriptResponse) {
+	compress := zstd && size >= httpserver.MinimumCompressSize
+	var capture *boundedCapture
+	if shouldCapture != nil && shouldCapture(size, compress) {
 		capture = &boundedCapture{}
 	}
 	if !compress {
@@ -161,7 +198,7 @@ func (r *handler) pagedTranscriptResponse(c *gin.Context, key transcriptPageKey,
 		}
 		var prefix [16]byte
 		for _, turn := range turns {
-			tag := protowire.AppendTag(prefix[:0], pageTurnField, protowire.BytesType)
+			tag := protowire.AppendTag(prefix[:0], turnField, protowire.BytesType)
 			if _, err := w.Write(protowire.AppendVarint(tag, uint64(len(turn)))); err != nil {
 				return err
 			}
@@ -174,10 +211,7 @@ func (r *handler) pagedTranscriptResponse(c *gin.Context, key transcriptPageKey,
 		_, err := w.Write(end)
 		return err
 	})
-	if err == nil && capture != nil {
-		r.saveTranscriptResponse(c, key, page.TranscriptState, capture)
-	}
-	return err
+	return capture, err
 }
 
 type boundedCapture struct {

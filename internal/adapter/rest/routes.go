@@ -59,6 +59,7 @@ func Register(api *gin.RouterGroup, service *run.Service, app Application, logge
 	api.Use(protectWrites())
 	api.GET("/sessions", h.sessionList(config.SessionListCacheBytes))
 	api.GET("/sessions/:id/transcript", h.transcript)
+	api.POST("/sessions/:id/transcript", h.syncTranscript)
 
 	// Session lists and transcripts negotiate their own representations so they
 	// can reuse compressed data and stream without another response wrapper.
