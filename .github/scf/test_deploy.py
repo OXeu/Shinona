@@ -310,7 +310,7 @@ class DeployTests(unittest.TestCase):
         self.assertEqual(payload["FunctionName"], "shinona")
         self.assertEqual(payload["Namespace"], "default")
         self.assertEqual(payload["Type"], "HTTP")
-        self.assertEqual(payload["Runtime"], "CustomRuntime")
+        self.assertEqual(payload["Runtime"], "Go1")
         self.assertEqual(payload["MemorySize"], 512)
         self.assertEqual(payload["Timeout"], 300)
         self.assertEqual(
@@ -362,15 +362,28 @@ class DeployTests(unittest.TestCase):
     def test_optional_creation_config_validation(self):
         default_cfg = deploy.load_config(self.base_env())
         self.assertEqual(default_cfg.namespace, "default")
+        self.assertEqual(default_cfg.runtime, "Go1")
         self.assertEqual(default_cfg.memory_size, 512)
         self.assertEqual(default_cfg.timeout, 300)
 
         custom_cfg = deploy.load_config(
-            self.base_env(SCF_NAMESPACE="prod", SCF_MEMORY_SIZE="1024", SCF_TIMEOUT="60")
+            self.base_env(
+                SCF_NAMESPACE="prod",
+                SCF_RUNTIME="Nodejs18.15",
+                SCF_MEMORY_SIZE="1024",
+                SCF_TIMEOUT="60",
+            )
         )
         self.assertEqual(custom_cfg.namespace, "prod")
+        self.assertEqual(custom_cfg.runtime, "Nodejs18.15")
         self.assertEqual(custom_cfg.memory_size, 1024)
         self.assertEqual(custom_cfg.timeout, 60)
+
+        scf = FakeScfClient([make_get_function_response(status="Active")])
+        with redirect_stdout(io.StringIO()):
+            deploy.create_function(scf, custom_cfg, {"SHINONA_DATABASE": "mysql://x", "SHINONA_WEB_ORIGIN": "https://x"}, "shinona/abc.zip")
+        self.assertEqual(scf.create_requests[0]._serialize()["Runtime"], "Nodejs18.15")
+        self.assertEqual(scf.create_requests[0]._serialize()["Namespace"], "prod")
 
         min_mem_cfg = deploy.load_config(self.base_env(SCF_MEMORY_SIZE="64"))
         self.assertEqual(min_mem_cfg.memory_size, 64)

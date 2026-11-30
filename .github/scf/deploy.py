@@ -23,6 +23,7 @@ POLL_SECONDS = 5
 SETTLE_GRACE_SECONDS = 2
 
 DEFAULT_NAMESPACE = "default"
+DEFAULT_RUNTIME = "Go1"
 DEFAULT_MEMORY_SIZE = 512
 DEFAULT_TIMEOUT = 300
 
@@ -73,6 +74,7 @@ class Config:
     subnet_id: str
     environment_file: str
     namespace: str = DEFAULT_NAMESPACE
+    runtime: str = DEFAULT_RUNTIME
     memory_size: int = DEFAULT_MEMORY_SIZE
     timeout: int = DEFAULT_TIMEOUT
 
@@ -128,6 +130,7 @@ def load_config(environ=None) -> Config:
     bucket_region = (env.get("SCF_COS_REGION") or "").strip() or region
     accelerate = (env.get("SCF_COS_ACCELERATE") or "").strip().lower() in {"1", "true", "yes"}
     namespace = (env.get("SCF_NAMESPACE") or "").strip() or DEFAULT_NAMESPACE
+    runtime = (env.get("SCF_RUNTIME") or "").strip() or DEFAULT_RUNTIME
     memory_size = parse_memory_size((env.get("SCF_MEMORY_SIZE") or "").strip())
     timeout = parse_timeout((env.get("SCF_TIMEOUT") or "").strip())
     tmpdir = env.get("TMPDIR") or ".tmp"
@@ -144,6 +147,7 @@ def load_config(environ=None) -> Config:
         subnet_id=env["SCF_SUBNET_ID"],
         environment_file=os.path.join(tmpdir, "runtime.env"),
         namespace=namespace,
+        runtime=runtime,
         memory_size=memory_size,
         timeout=timeout,
     )
@@ -476,7 +480,7 @@ def build_vpc_config(config: Config) -> models.VpcConfig:
 
 
 def create_function(scf, config: Config, settings: dict[str, str], key: str) -> None:
-    """Create a missing HTTP CustomRuntime SCF function from the COS archive."""
+    """Create a missing HTTP Web SCF function from the COS archive."""
     bucket_prefix = scf_bucket_name(config.bucket)
     public_net = models.PublicNetConfigIn()
     public_net.PublicNetStatus = "ENABLE"
@@ -488,7 +492,7 @@ def create_function(scf, config: Config, settings: dict[str, str], key: str) -> 
     request.FunctionName = config.function
     request.Namespace = config.namespace
     request.Type = "HTTP"
-    request.Runtime = "CustomRuntime"
+    request.Runtime = config.runtime
     request.Code = build_code(config, key)
     request.Environment = build_environment(settings)
     request.VpcConfig = build_vpc_config(config)
@@ -498,7 +502,7 @@ def create_function(scf, config: Config, settings: dict[str, str], key: str) -> 
 
     response = scf.CreateFunction(request)
     print(
-        f"created HTTP CustomRuntime function {config.function} in namespace "
+        f"created HTTP {config.runtime} function {config.function} in namespace "
         f"{config.namespace} from {bucket_prefix}/{key} "
         f"({config.bucket_region}): {response.RequestId}"
     )
