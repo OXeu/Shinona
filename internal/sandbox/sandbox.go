@@ -122,6 +122,21 @@ type Workspace interface {
 	Close(ctx context.Context) error
 }
 
+var ErrDurableDetached = errors.New("durable command detached before completion")
+
+type DurableExecOptions struct {
+	// OnUpdate receives capped snapshots of output while the command runs.
+	OnUpdate func(stdout, stderr string)
+	// KillOnCancel can return false to leave the command running for reattachment.
+	// A nil function stops the command on cancellation.
+	KillOnCancel func(ctx context.Context) bool
+}
+
+// DurableExecWorkspace can reattach to a command by key within the same sandbox.
+type DurableExecWorkspace interface {
+	ExecDurable(ctx context.Context, key string, command Command, opts DurableExecOptions) (Result, error)
+}
+
 // Command invokes a program inside the workspace. Shell use is explicit.
 type Command struct {
 	Program string

@@ -108,6 +108,12 @@ func (w *workspace) Exec(ctx context.Context, command sandbox.Command) (sandbox.
 	return w.runDocker(ctx, nil, command.OutputLimit(), true, append(args, command.Args...)...)
 }
 
+func (w *workspace) ExecDurable(
+	ctx context.Context, key string, command sandbox.Command, opts sandbox.DurableExecOptions,
+) (sandbox.Result, error) {
+	return sandbox.RunDurableCommand(ctx, w, key, command, opts)
+}
+
 func (w *workspace) ReadFile(ctx context.Context, name string) ([]byte, error) {
 	clean, err := sandbox.WorkspacePath(name)
 	if err != nil {
@@ -290,4 +296,7 @@ func (w *workspace) closeSession(ctx context.Context, session *ssh.Session) erro
 	return err
 }
 
-var _ sandbox.Workspace = (*workspace)(nil)
+var (
+	_ sandbox.Workspace            = (*workspace)(nil)
+	_ sandbox.DurableExecWorkspace = (*workspace)(nil)
+)

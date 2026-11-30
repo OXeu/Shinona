@@ -18,6 +18,22 @@ import (
 	"github.com/OXeu/shinona/internal/sandbox"
 )
 
+func TestWorkspacesSupportDurableExecution(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	inner := &workspace{}
+	for _, ws := range []sandbox.Workspace{inner, &projectWorkspace{Workspace: inner}} {
+		durable, ok := ws.(sandbox.DurableExecWorkspace)
+		if !ok {
+			t.Fatalf("%T does not implement durable execution", ws)
+		}
+		_, err := durable.ExecDurable(ctx, "call", sandbox.Command{Program: "bash"}, sandbox.DurableExecOptions{})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("%T returned %v for a pre-canceled call", ws, err)
+		}
+	}
+}
+
 // The generated stubs are private to the SDK. The fixture speaks Connect JSON.
 type startRequest struct {
 	Process struct {

@@ -25,6 +25,15 @@ func (w *projectWorkspace) OpenTerminal(ctx context.Context, size sandbox.Termin
 	return w.terminal.OpenTerminal(ctx, size)
 }
 
+func (w *projectWorkspace) ExecDurable(
+	ctx context.Context, key string, command sandbox.Command, opts sandbox.DurableExecOptions,
+) (sandbox.Result, error) {
+	// ProjectLeases renews the sandbox for the lifetime of an active workspace.
+	return w.Workspace.(sandbox.DurableExecWorkspace).ExecDurable(ctx, key, command, opts)
+}
+
+var _ sandbox.DurableExecWorkspace = (*projectWorkspace)(nil)
+
 // ProjectLeases shares provisioning and active renewals across provider
 // versions. Its zero value is ready to use.
 type ProjectLeases struct {

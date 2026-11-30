@@ -104,6 +104,12 @@ func (w *workspace) Exec(ctx context.Context, command sandbox.Command) (sandbox.
 	return result, nil
 }
 
+func (w *workspace) ExecDurable(
+	ctx context.Context, key string, command sandbox.Command, opts sandbox.DurableExecOptions,
+) (sandbox.Result, error) {
+	return sandbox.RunDurableCommand(ctx, w, key, command, opts)
+}
+
 func processMayHaveStarted(handle *sdk.CommandHandle, err error) bool {
 	if handle == nil {
 		return false
@@ -126,4 +132,7 @@ func (w *workspace) stopProcess(ctx context.Context, tag string) error {
 	return err
 }
 
-var _ sandbox.Workspace = (*workspace)(nil)
+var (
+	_ sandbox.Workspace            = (*workspace)(nil)
+	_ sandbox.DurableExecWorkspace = (*workspace)(nil)
+)
