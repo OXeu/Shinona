@@ -122,6 +122,30 @@ func cacheBudget(e environment, key string, fallbackBytes int) (int, error) {
 	return value * mib, err
 }
 
+type stepSettings struct {
+	leaseTTL time.Duration
+	budget   time.Duration
+}
+
+func configuredSteps(e environment) (stepSettings, error) {
+	settings := stepSettings{leaseTTL: 45 * time.Second}
+	if value, ok := e.lookup("SHINONA_STEP_LEASE_TTL"); ok {
+		ttl, err := time.ParseDuration(strings.TrimSpace(value))
+		if err != nil || ttl <= 0 {
+			return stepSettings{}, errors.New("SHINONA_STEP_LEASE_TTL must be a positive duration")
+		}
+		settings.leaseTTL = ttl
+	}
+	if value, ok := e.lookup("SHINONA_STEP_BUDGET"); ok {
+		budget, err := time.ParseDuration(strings.TrimSpace(value))
+		if err != nil || budget < 0 {
+			return stepSettings{}, errors.New("SHINONA_STEP_BUDGET must be a nonnegative duration")
+		}
+		settings.budget = budget
+	}
+	return settings, nil
+}
+
 func workspaceTimeouts(e environment) (run.WorkspaceTimeouts, error) {
 	limits := run.DefaultWorkspaceTimeouts()
 	for _, option := range []struct {

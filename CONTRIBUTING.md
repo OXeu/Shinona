@@ -97,8 +97,8 @@ The [Benchmarks workflow](.github/workflows/benchmarks.yml) runs on a `self-host
 | `GitChanges` / `FileList` / `GitHistory` | REST workspace reads on an already-running project sandbox with a 40-file Git fixture, 12 commits, and two pending changes. |
 | `WorkspacePreview` / `WorkspaceCommit` | Verify a file truncated to 16 KiB and a commit of a selected change. Each commit iteration restores the benchmark repository's original HEAD outside the timer. |
 | `Initialize` / `Recreate` / `Destroy` | REST project lifecycle operations. Initialize starts from an absent sandbox, and recreate and destroy start from a running sandbox. The SSH base image is already available on the host. |
-| `PTYRoundTrip` | A base64-encoded JSON input request to `/api/terminal/v1/input` until the shell's response arrives on the connected `/api/terminal/v1/stream` SSE stream. Sandbox, shell, and SSE stream startup are outside the timer. |
-| `TerminalCreate` | Time from the `/api/terminal/v1/create` request to the first `/api/terminal/v1/stream` SSE `state` event with `"running"`, reported as `ttfb-us/op`. |
+| `PTYRoundTrip` | Time from base64-encoded input sent to `/api/terminal/v1/input` until the shell's response arrives in the input reply or a follow-up `/api/terminal/v1/poll` reply. Sandbox and shell startup are outside the timer. |
+| `TerminalCreate` | Time from the `/api/terminal/v1/create` request until `/api/terminal/v1/poll` reports `"running"` and the startup output is drained, reported as `ttfb-us/op`. Closing the terminal is outside the timer. |
 
 Before running locally, follow the repository's [temporary file instructions](AGENTS.md).
 

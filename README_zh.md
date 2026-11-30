@@ -54,7 +54,8 @@ OIDC 账号预建、旧版升级、局域网预览、MCP 和工作区配置见[�
 
 ## 部署
 
-`SHINONA_DATABASE` 支持 SQLite 文件路径、MySQL URL 和 PostgreSQL URL。默认模式 `SHINONA_ROLE=all` 在同一进程中提供 HTTP 服务并执行智能体步骤。部署到腾讯云 SCF 时，可分别运行 HTTP 函数（`SHINONA_ROLE=api`）和事件函数（`SHINONA_ROLE=step`），共用一个 MySQL 数据库。详见[部署指南（英文）](docs/guide.md#deploy)。
+`SHINONA_DATABASE` 支持 SQLite 文件路径、MySQL URL 和 PostgreSQL URL。Shinona 在同一进程中提供 HTTP 服务并运行内嵌的步骤工作程序。
+部署到腾讯云 SCF 时，Shinona 作为单个 HTTP 函数运行，并使用 MySQL 存储数据。详见[部署指南（英文）](docs/guide.md#deploy)。
 
 ## 星标历史
 

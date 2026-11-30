@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/klauspost/compress/zstd"
 
 	"github.com/OXeu/shinona/internal/adapter/demo"
 	"github.com/OXeu/shinona/internal/adapter/e2b"
@@ -115,16 +117,14 @@ func newBenchmarkSandbox(b *testing.B, repo *sqlstore.Database, name string, pro
 	if err != nil {
 		b.Fatal(err)
 	}
-	if err := repo.Projects.SaveProjectSandboxConfig(b.Context(), api.owner, project.ID, run.ProjectSandboxConfig{Provider: name}); err != nil {
+	sandboxConfig := run.ProjectSandboxConfig{Provider: name}
+	if err := repo.Projects.SaveProjectSandboxConfig(b.Context(), api.owner, project.ID, sandboxConfig); err != nil {
 		b.Fatal(err)
 	}
 	spec := sandbox.Spec{OwnerID: api.owner, ProjectID: project.ID, Policy: sandbox.Shared}
 	b.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(b.Context()), 30*time.Second)
 		defer cancel()
-		if err := api.service.CloseTerminals(ctx); err != nil {
-			b.Error(err)
-		}
 		if err := provider.DestroyProject(ctx, spec, nil); err != nil {
 			b.Errorf("clean up benchmark sandbox for project %s: %v", spec.ProjectID, err)
 		}
@@ -132,12 +132,64 @@ func newBenchmarkSandbox(b *testing.B, repo *sqlstore.Database, name string, pro
 	return &benchmarkSandbox{api, provider, spec}
 }
 
+func (s *benchmarkSandbox) sandboxREST(b *testing.B, method, path string, body []byte, want int, result any) benchmarkResponse {
+	b.Helper()
+	ctx, cancel := context.WithTimeout(b.Context(), run.DefaultWorkspaceTimeouts().Lifecycle+5*time.Second)
+	defer cancel()
+	response, err := s.measuredRequest(ctx, s.Client(), method, path, body, http.StatusAccepted, nil)
+	if err != nil {
+		b.Fatal(err)
+	}
+	pollPath := rest.Prefix + sandboxPeekTestPath(b, response.body)
+	for {
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, s.URL+pollPath, nil)
+		if err != nil {
+			b.Fatal(err)
+		}
+		request.Header.Set("Accept-Encoding", "zstd")
+		poll, err := s.Client().Do(request)
+		if err != nil {
+			b.Fatal(err)
+		}
+		data, err := io.ReadAll(poll.Body)
+		_ = poll.Body.Close()
+		if err != nil {
+			b.Fatal(err)
+		}
+		wireBytes := len(data)
+		if poll.Header.Get("Content-Encoding") == "zstd" {
+			decoder := benchmarkZstdDecoders.Get().(*zstd.Decoder)
+			data, err = decoder.DecodeAll(data, nil)
+			benchmarkZstdDecoders.Put(decoder)
+			if err != nil {
+				b.Fatal(err)
+			}
+		}
+		if poll.StatusCode == http.StatusAccepted {
+			if rest.Prefix+sandboxPeekTestPath(b, data) != pollPath {
+				b.Fatalf("peek ID changed: %s", data)
+			}
+			time.Sleep(time.Millisecond)
+			continue
+		}
+		if poll.StatusCode != want {
+			b.Fatalf("%s peek returned %d, want %d: %s", path, poll.StatusCode, want, data)
+		}
+		if result != nil {
+			if err := json.Unmarshal(data, result); err != nil {
+				b.Fatalf("decode %s: %v", path, err)
+			}
+		}
+		return benchmarkResponse{body: data, header: poll.Header, trailer: poll.Trailer, wireBytes: wireBytes}
+	}
+}
+
 func (s *benchmarkSandbox) lifecycle(b *testing.B, method, suffix string) func() {
 	b.Helper()
 	path := rest.Prefix + "/projects/" + url.PathEscape(s.spec.ProjectID) + "/sandbox" + suffix
 	return func() {
 		b.Helper()
-		s.rest(b, method, path, nil, http.StatusNoContent, nil)
+		s.sandboxREST(b, method, path, nil, http.StatusNoContent, nil)
 	}
 }
 
@@ -267,7 +319,7 @@ func benchmarkGitChanges(b *testing.B, s *benchmarkSandbox) {
 	}
 	var size benchmarkPayloadSize
 	for b.Loop() {
-		size.add(s.rest(b, http.MethodGet, path, nil, http.StatusOK, &result))
+		size.add(s.sandboxREST(b, http.MethodGet, path, nil, http.StatusOK, &result))
 		if result.Branch != "main" || result.Truncated || len(result.Entries) != 2 ||
 			result.Entries[0].Path != "src/file-1.txt" || result.Entries[1].Path != "src/local.txt" || !result.Entries[1].Untracked {
 			b.Fatalf("unexpected git changes: %+v", result)
@@ -288,7 +340,7 @@ func benchmarkFileList(b *testing.B, s *benchmarkSandbox) {
 	}
 	var size benchmarkPayloadSize
 	for b.Loop() {
-		size.add(s.rest(b, http.MethodGet, path, nil, http.StatusOK, &result))
+		size.add(s.sandboxREST(b, http.MethodGet, path, nil, http.StatusOK, &result))
 		if result.Truncated || len(result.Entries) != 41 {
 			b.Fatalf("unexpected directory listing: %+v", result)
 		}
@@ -307,7 +359,7 @@ func benchmarkGitHistory(b *testing.B, s *benchmarkSandbox) {
 	}
 	var size benchmarkPayloadSize
 	for b.Loop() {
-		size.add(s.rest(b, http.MethodGet, path, nil, http.StatusOK, &result))
+		size.add(s.sandboxREST(b, http.MethodGet, path, nil, http.StatusOK, &result))
 		if result.Truncated || len(result.Entries) != 12 || result.Entries[0].Subject != "Fixture version 11" {
 			b.Fatalf("unexpected git history: %+v", result)
 		}
@@ -324,7 +376,7 @@ func benchmarkWorkspacePreview(b *testing.B, s *benchmarkSandbox) {
 	}
 	var size benchmarkPayloadSize
 	for b.Loop() {
-		size.add(s.rest(b, http.MethodGet, path, nil, http.StatusOK, &result))
+		size.add(s.sandboxREST(b, http.MethodGet, path, nil, http.StatusOK, &result))
 		if !result.Truncated || len(result.Text) != 16<<10 || !strings.HasPrefix(result.Text, "preview fixture 0001\n") {
 			b.Fatalf("unexpected preview: %d bytes, truncated=%t", len(result.Text), result.Truncated)
 		}
@@ -337,12 +389,12 @@ func benchmarkWorkspaceCommit(b *testing.B, s *benchmarkSandbox) {
 	path := benchmarkSessionPath(session) + "/workspace/commits"
 	const message = "Benchmark workspace changes"
 	var changes struct{ Selection map[string]string }
-	s.rest(b, http.MethodGet, benchmarkSessionPath(session)+"/workspace/changes", nil, http.StatusOK, &changes)
+	s.sandboxREST(b, http.MethodGet, benchmarkSessionPath(session)+"/workspace/changes", nil, http.StatusOK, &changes)
 	request := s.requestBody(b, map[string]any{"message": message, "paths": []string{"src/file-1.txt"}, "selection": changes.Selection})
 	var size benchmarkPayloadSize
 	for b.Loop() {
 		var hash string
-		size.add(s.rest(b, http.MethodPost, path, request, http.StatusCreated, &hash))
+		size.add(s.sandboxREST(b, http.MethodPost, path, request, http.StatusCreated, &hash))
 		b.StopTimer()
 		if _, err := strconv.ParseUint(hash, 16, 64); len(hash) < 7 || err != nil {
 			b.Fatalf("invalid short commit hash %q", hash)
@@ -356,41 +408,61 @@ func benchmarkWorkspaceCommit(b *testing.B, s *benchmarkSandbox) {
 	size.report(b)
 }
 
-func (s *benchmarkSandbox) openBenchmarkTerminal(b *testing.B, session string) (*benchmarkEventStream, context.CancelFunc, string) {
+type benchmarkTerminalPoll struct {
+	State     run.TerminalState `json:"state"`
+	Offset    uint64            `json:"offset"`
+	Data      string            `json:"data"`
+	More      bool              `json:"more"`
+	Truncated bool              `json:"truncated"`
+}
+
+const benchmarkTerminalPollInterval = 20 * time.Millisecond
+
+func (s *benchmarkSandbox) readTerminalPoll(
+	ctx context.Context, b *testing.B, method, path string, body []byte,
+) benchmarkTerminalPoll {
 	b.Helper()
-	response := s.post(b, terminal.Path+"/create", s.requestBody(b, map[string]string{"session": session}), http.StatusCreated)
-	var tab run.TerminalTab
-	if err := json.Unmarshal(response.body, &tab); err != nil || tab.ID == "" {
-		b.Fatalf("create terminal: %s, %v", response.body, err)
+	response, err := s.measuredRequest(ctx, s.Client(), method, path, body, http.StatusOK, nil)
+	if err != nil {
+		b.Fatal(err)
 	}
-	query := url.Values{"session": {session}, "terminal": {tab.ID}}
-	ctx, cancel := context.WithCancel(b.Context())
-	stream := s.openBenchmarkStream(ctx, b, terminal.Path+"/stream?"+query.Encode())
-	timer := time.AfterFunc(30*time.Second, cancel)
-	defer timer.Stop()
+	var result benchmarkTerminalPoll
+	if err := json.Unmarshal(response.body, &result); err != nil {
+		b.Fatalf("decode %s: %v", path, err)
+	}
+	return result
+}
+
+func (s *benchmarkSandbox) pollBenchmarkTerminal(
+	ctx context.Context, b *testing.B, session, id string, offset uint64,
+) benchmarkTerminalPoll {
+	b.Helper()
+	query := url.Values{"session": {session}, "terminal": {id}, "offset": {strconv.FormatUint(offset, 10)}}
+	return s.readTerminalPoll(ctx, b, http.MethodGet, terminal.Path+"/poll?"+query.Encode(), nil)
+}
+
+func (s *benchmarkSandbox) openBenchmarkTerminal(b *testing.B, session string) (string, uint64) {
+	b.Helper()
+	request := s.requestBody(b, map[string]string{"session": session})
+	response := s.post(b, terminal.Path+"/create", request, http.StatusCreated)
+	var tab run.TerminalTab
+	if err := json.Unmarshal(response.body, &tab); err != nil || tab.ID == "" || tab.Number < 1 {
+		b.Fatalf("invalid terminal tab: %s, %v", response.body, err)
+	}
+	ctx, cancel := context.WithTimeout(b.Context(), 30*time.Second)
+	defer cancel()
+	var offset uint64
 	for {
-		event, data, err := stream.next()
-		if err != nil {
-			_ = stream.Close()
-			cancel()
-			b.Fatal(err)
+		result := s.pollBenchmarkTerminal(ctx, b, session, tab.ID, offset)
+		offset = result.Offset
+		if result.State != run.TerminalStarting && result.State != run.TerminalRunning {
+			b.Fatalf("terminal failed before opening: %s", result.State)
 		}
-		if event != "state" {
-			continue
-		}
-		var status struct{ State run.TerminalState }
-		if err := json.Unmarshal([]byte(data), &status); err != nil {
-			_ = stream.Close()
-			cancel()
-			b.Fatal(err)
-		}
-		if status.State == run.TerminalRunning {
-			return stream, cancel, tab.ID
-		}
-		if status.State != run.TerminalStarting {
-			_ = stream.Close()
-			cancel()
-			b.Fatalf("terminal failed before opening: %s", status.State)
+		if !result.More {
+			if result.State == run.TerminalRunning {
+				return tab.ID, offset
+			}
+			time.Sleep(benchmarkTerminalPollInterval)
 		}
 	}
 }
@@ -401,11 +473,9 @@ func benchmarkTerminalCreate(b *testing.B, s *benchmarkSandbox) {
 	var total time.Duration
 	for b.Loop() {
 		start := time.Now()
-		stream, cancel, id := s.openBenchmarkTerminal(b, session)
+		id, _ := s.openBenchmarkTerminal(b, session)
 		total += time.Since(start)
 		b.StopTimer()
-		cancel()
-		_ = stream.Close()
 		request := s.requestBody(b, map[string]string{"session": session, "terminal": id})
 		s.rest(b, http.MethodPost, terminal.Path+"/close", request, http.StatusNoContent, nil)
 		b.StartTimer()
@@ -416,39 +486,30 @@ func benchmarkTerminalCreate(b *testing.B, s *benchmarkSandbox) {
 func benchmarkPTY(b *testing.B, s *benchmarkSandbox) {
 	s.lifecycle(b, http.MethodPost, "")()
 	session := s.session(b, s.spec.ProjectID)
-	stream, cancel, id := s.openBenchmarkTerminal(b, session)
-	defer func() {
-		cancel()
-		_ = stream.Close()
-	}()
+	id, offset := s.openBenchmarkTerminal(b, session)
 	// The two arguments become adjacent only when the shell prints them, so
 	// input echo cannot be mistaken for the actual PTY response.
 	const marker = "shinona-benchmark-ready"
 	roundTrip := func(command string) {
-		timer := time.AfterFunc(15*time.Second, func() {
-			cancel()
-			_ = stream.Close()
-		})
-		defer timer.Stop()
-		body := s.requestBody(b, map[string]string{
+		ctx, cancel := context.WithTimeout(b.Context(), 15*time.Second)
+		defer cancel()
+		body := s.requestBody(b, map[string]any{
 			"session":  session,
 			"terminal": id,
 			"data":     base64.StdEncoding.EncodeToString([]byte(command)),
+			"offset":   offset,
 		})
-		s.rest(b, http.MethodPost, terminal.Path+"/input", body, http.StatusNoContent, nil)
+		result := s.readTerminalPoll(ctx, b, http.MethodPost, terminal.Path+"/input", body)
 		var tail []byte
 		for {
-			event, data, err := stream.next()
-			if err != nil {
-				b.Fatal(err)
+			offset = result.Offset
+			if result.State == run.TerminalExited || result.State == run.TerminalFailed {
+				b.Fatalf("terminal changed state during round trip: %s", result.State)
 			}
-			if event == "state" || event == "unauthorized" || event == "error" {
-				b.Fatalf("terminal changed state during round trip: %s %s", event, data)
+			if result.Truncated {
+				tail = tail[:0]
 			}
-			if event != "output" {
-				continue
-			}
-			payload, err := base64.StdEncoding.DecodeString(data)
+			payload, err := base64.StdEncoding.DecodeString(result.Data)
 			if err != nil {
 				b.Fatal(err)
 			}
@@ -456,8 +517,12 @@ func benchmarkPTY(b *testing.B, s *benchmarkSandbox) {
 			if bytes.Contains(tail, []byte(marker)) {
 				return
 			}
-			// The output marker may cross two SSE output events.
+			// The output marker may cross HTTP response boundaries.
 			tail = tail[max(0, len(tail)-len(marker)+1):]
+			if !result.More {
+				time.Sleep(benchmarkTerminalPollInterval)
+			}
+			result = s.pollBenchmarkTerminal(ctx, b, session, id, offset)
 		}
 	}
 	command := "printf '%s%s\\n' 'shinona-benchmark-' 'ready'\r"

@@ -65,6 +65,45 @@ func TestOpenDatabaseRejectsInvalidReadConnections(t *testing.T) {
 	}
 }
 
+func TestConfiguredSteps(t *testing.T) {
+	const leaseTTL = "SHINONA_STEP_LEASE_TTL"
+	const budget = "SHINONA_STEP_BUDGET"
+	unsetTestEnv(t, leaseTTL)
+	unsetTestEnv(t, budget)
+
+	defaults := stepSettings{leaseTTL: 45 * time.Second}
+	if got, err := configuredSteps(nil); err != nil || got != defaults {
+		t.Fatalf("default step settings = %+v, %v", got, err)
+	}
+	config := environment{leaseTTL: " 30s ", budget: "2m"}
+	overrides := stepSettings{leaseTTL: 30 * time.Second, budget: 2 * time.Minute}
+	if got, err := configuredSteps(config); err != nil || got != overrides {
+		t.Fatalf("overridden step settings = %+v, %v", got, err)
+	}
+	t.Setenv(budget, "0")
+	if got, err := configuredSteps(config); err != nil || got.leaseTTL != 30*time.Second || got.budget != 0 {
+		t.Fatalf("step settings with disabled budget = %+v, %v", got, err)
+	}
+
+	for _, invalid := range []struct {
+		key   string
+		value string
+	}{
+		{leaseTTL, "0"},
+		{leaseTTL, "-1s"},
+		{leaseTTL, "bad"},
+		{budget, "-1s"},
+		{budget, "bad"},
+	} {
+		t.Run(invalid.key+"/"+invalid.value, func(t *testing.T) {
+			t.Setenv(invalid.key, invalid.value)
+			if _, err := configuredSteps(config); err == nil || !strings.Contains(err.Error(), invalid.key) {
+				t.Fatalf("configuredSteps with %s=%q returned %v", invalid.key, invalid.value, err)
+			}
+		})
+	}
+}
+
 func TestWorkspaceTimeoutsReadStartupOverrides(t *testing.T) {
 	const operation = "SHINONA_WORKSPACE_OPERATION_TIMEOUT_SECONDS"
 	const lifecycle = "SHINONA_PROJECT_SANDBOX_TIMEOUT_SECONDS"

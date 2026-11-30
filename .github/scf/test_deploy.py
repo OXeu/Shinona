@@ -7,7 +7,6 @@ import subprocess
 import sys
 import unittest
 from contextlib import nullcontext, redirect_stdout
-from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -78,9 +77,9 @@ def sdk_stubs():
 
         model_names = (
             "Code", "CreateFunctionRequest", "CreateFunctionResponse",
-            "CreateTriggerRequest", "DeleteTriggerRequest", "EipConfigIn",
+            "EipConfigIn",
             "Environment", "GetFunctionRequest", "GetFunctionResponse",
-            "ListTriggersRequest", "ListTriggersResponse", "PublicNetConfigIn",
+            "PublicNetConfigIn",
             "UpdateFunctionCodeRequest", "UpdateFunctionCodeResponse",
             "UpdateFunctionConfigurationRequest", "UpdateFunctionConfigurationResponse",
             "Variable", "VpcConfig",
@@ -116,9 +115,6 @@ def make_cos_error(method, status, code, message, resource="/", request_id="req-
 def make_get_function_response(
     *,
     status="Active",
-    func_type="HTTP",
-    runtime="CustomRuntime",
-    handler="",
     namespace="default",
     status_desc="",
     status_reasons=None,
@@ -126,9 +122,8 @@ def make_get_function_response(
     payload = {
         "FunctionName": "shinona",
         "Namespace": namespace,
-        "Type": func_type,
-        "Runtime": runtime,
-        "Handler": handler,
+        "Type": "HTTP",
+        "Runtime": "Go1",
         "Status": status,
         "StatusDesc": status_desc,
         "StatusReasons": status_reasons or [],
@@ -193,9 +188,8 @@ class FakeCosClient:
 
 
 class FakeScfClient:
-    def __init__(self, get_responses, *, trigger_pages=()):
+    def __init__(self, get_responses):
         self.get_responses = list(get_responses)
-        self.trigger_pages = list(trigger_pages)
         self.calls = []
         self.create_requests = []
         self.code_requests = []
@@ -228,19 +222,6 @@ class FakeScfClient:
         resp = models.UpdateFunctionConfigurationResponse()
         resp.from_json_string(json.dumps({"RequestId": "req-cfg-1"}))
         return resp
-
-    def ListTriggers(self, request):
-        self.calls.append(("ListTriggers", request._serialize()))
-        triggers, total = self.trigger_pages.pop(0) if self.trigger_pages else ([], 0)
-        response = models.ListTriggersResponse()
-        response.from_json_string(json.dumps({"Triggers": triggers, "TotalCount": total}))
-        return response
-
-    def CreateTrigger(self, request):
-        self.calls.append(("CreateTrigger", request._serialize()))
-
-    def DeleteTrigger(self, request):
-        self.calls.append(("DeleteTrigger", request._serialize()))
 
 
 class DeployTests(unittest.TestCase):
@@ -319,10 +300,10 @@ class DeployTests(unittest.TestCase):
         )
         scf = FakeScfClient(
             [
-                make_get_function_response(status="Active", func_type="HTTP", handler="", namespace="default"),
-                make_get_function_response(status="Updating", func_type="HTTP", handler="", namespace="default"),
-                make_get_function_response(status="Active", func_type="HTTP", handler="", namespace="default"),
-                make_get_function_response(status="Active", func_type="HTTP", handler="", namespace="default"),
+                make_get_function_response(),
+                make_get_function_response(status="Updating"),
+                make_get_function_response(),
+                make_get_function_response(),
             ]
         )
         out = io.StringIO()
@@ -382,8 +363,15 @@ class DeployTests(unittest.TestCase):
         self.assertEqual(summary["scf_bucket"], "build-artifacts")
         self.assertEqual(summary["object"], f"build-artifacts-1305064538/shinona/{digest}.zip")
 
-    def test_deploy_creates_missing_http_function(self):
-        cfg = deploy.load_config(self.base_env())
+    def test_deploy_creates_missing_http_function_with_explicit_runtime_settings(self):
+        runtime_vars = (
+            self.env_path.read_text(encoding="utf-8")
+            + "SHINONA_AGENT_WORKERS=16\n"
+            + "TENCENT_SECRET_KEY=ci-secret\n"
+            + "TENCENTCLOUD_SECRETKEY=sdk-secret\n"
+        )
+        self.env_path.unlink()
+        cfg = deploy.load_config(self.base_env(SCF_DEPLOY_VARS=runtime_vars))
         archive_size = self.archive_path.stat().st_size
         digest = deploy.archive_digest(str(self.archive_path))
         cos = FakeCosClient(
@@ -393,8 +381,8 @@ class DeployTests(unittest.TestCase):
         scf = FakeScfClient(
             [
                 TencentCloudSDKException("ResourceNotFound.Function", "not found", "req-nf"),
-                make_get_function_response(status="Creating", func_type="HTTP", handler="", namespace="default"),
-                make_get_function_response(status="Active", func_type="HTTP", handler="", namespace="default"),
+                make_get_function_response(status="Creating"),
+                make_get_function_response(),
             ]
         )
         with redirect_stdout(io.StringIO()):
@@ -436,6 +424,7 @@ class DeployTests(unittest.TestCase):
                 "Variables": [
                     {"Key": "SHINONA_DATABASE", "Value": "mysql://user:pass@10.0.0.5:3306/shinona"},
                     {"Key": "SHINONA_WEB_ORIGIN", "Value": "https://shinona.example.com"},
+                    {"Key": "SHINONA_AGENT_WORKERS", "Value": "16"},
                     {"Key": "TZ", "Value": "Asia/Shanghai"},
                 ]
             },
@@ -444,204 +433,6 @@ class DeployTests(unittest.TestCase):
             self.assertNotIn(forbidden, payload)
         self.assertEqual(summary["action"], "created")
         self.assertEqual(summary["namespace"], "default")
-
-    def test_dual_deploy_creates_both_functions_from_one_upload(self):
-        credentials = {
-            "TENCENTCLOUD_SECRET_ID": "ci-id",
-            "TENCENTCLOUD_SECRET_KEY": "ci-secret",
-            "TENCENTCLOUD_SESSIONTOKEN": "ci-token",
-            "TENCENTCLOUD_SECRETID": "sdk-id",
-            "TENCENTCLOUD_SECRETKEY": "sdk-secret",
-        }
-        runtime_vars = (
-            self.env_path.read_text(encoding="utf-8")
-            + "SHINONA_ROLE=all\n"
-            + "SHINONA_SCF_STEP_FUNCTION=old-step\n"
-            + "SHINONA_SCF_NAMESPACE=\n"
-            + "SHINONA_SCF_REGION=ap-shanghai\n"
-            + "SHINONA_SCF_SECRET_ID=runtime-id\n"
-            + "TENCENT_SECRET_KEY=ci-secret\n"
-            + "TENCENTCLOUD_SECRETKEY=sdk-secret\n"
-        )
-        self.env_path.unlink()
-        env = self.base_env(
-            **credentials,
-            SCF_DEPLOY_VARS=runtime_vars,
-            SCF_FUNCTION_NAME="api-fn",
-            SCF_STEP_FUNCTION_NAME=" step-fn ",
-            SCF_NAMESPACE="prod",
-            SCF_MEMORY_SIZE="512",
-            SCF_TIMEOUT="120",
-            SCF_STEP_MEMORY_SIZE="768",
-            SCF_STEP_TIMEOUT="600",
-            SCF_SWEEP_CRON=" 0 */5 * * * * * ",
-        )
-        cos = FakeCosClient(head_results=[
-            CosServiceError("HEAD", "", 404),
-            {"Content-Length": str(self.archive_path.stat().st_size)},
-        ])
-        missing = TencentCloudSDKException("ResourceNotFound.Function", "not found", "req-nf")
-        scf = FakeScfClient([
-            missing,
-            make_get_function_response(func_type="Event", handler="bootstrap", namespace="prod"),
-            missing,
-            make_get_function_response(namespace="prod"),
-        ])
-        with patch.dict(os.environ, env, clear=True), redirect_stdout(io.StringIO()):
-            summary = deploy.deploy(deploy.load_config(), cos=cos, scf=scf, sleep=lambda _: None, grace_seconds=0)
-
-        self.assertEqual(len(cos.upload_calls), 1)
-        self.assertEqual(cos.location_calls, 1)
-        self.assertEqual(len(scf.create_requests), 2)
-        step_request, api_request = scf.create_requests
-        self.assertIs(step_request.Code, api_request.Code)
-        step = step_request._serialize()
-        api = api_request._serialize()
-        self.assertEqual((api["FunctionName"], api["Type"], api["Runtime"]), ("api-fn", "HTTP", "Go1"))
-        self.assertNotIn("Handler", api)
-        self.assertEqual((api["MemorySize"], api["Timeout"]), (512, 120))
-        self.assertEqual((step["FunctionName"], step["Type"]), ("step-fn", "Event"))
-        self.assertEqual((step["Runtime"], step["Handler"]), ("CustomRuntime", "bootstrap"))
-        self.assertEqual((step["MemorySize"], step["Timeout"]), (768, 600))
-
-        for function, role in ((api, "api"), (step, "step")):
-            self.assertEqual(function["Namespace"], "prod")
-            self.assertEqual(function["VpcConfig"], {"VpcId": env["SCF_VPC_ID"], "SubnetId": env["SCF_SUBNET_ID"]})
-            self.assertEqual(function["PublicNetConfig"]["PublicNetStatus"], "ENABLE")
-            self.assertEqual(function["Code"]["CosObjectName"], "/" + cos.upload_calls[0]["Key"])
-            settings = {item["Key"]: item["Value"] for item in function["Environment"]["Variables"]}
-            self.assertEqual(settings["SHINONA_ROLE"], role)
-            self.assertEqual(settings["SHINONA_SCF_STEP_FUNCTION"], "step-fn")
-            self.assertEqual(settings["SHINONA_SCF_NAMESPACE"], "prod")
-            self.assertEqual(settings["SHINONA_SCF_REGION"], "ap-shanghai")
-            self.assertEqual(settings["SHINONA_SCF_SECRET_ID"], "runtime-id")
-            for key in (*credentials, "TENCENT_SECRET_ID", "TENCENT_SECRET_KEY"):
-                self.assertNotIn(key, settings)
-
-        self.assertEqual(scf.calls[3], ("ListTriggers", {"FunctionName": "step-fn", "Namespace": "prod"}))
-        self.assertEqual(scf.calls[4][0], "CreateTrigger")
-        self.assertEqual(scf.calls[4][1]["TriggerDesc"], "0 */5 * * * * *")
-        self.assertEqual(summary["action"], "created")
-        self.assertEqual(summary["step_function"], "step-fn")
-        self.assertEqual(summary["step_action"], "created")
-
-    def test_dual_deploy_updates_existing_step_function(self):
-        cfg = deploy.load_config(self.base_env(
-            SCF_FUNCTION_NAME="api-fn",
-            SCF_STEP_FUNCTION_NAME="step-fn",
-            SCF_NAMESPACE="prod",
-            SCF_STEP_MEMORY_SIZE="384",
-            SCF_STEP_TIMEOUT="200",
-            SCF_DEPLOY_VARS=self.env_path.read_text(encoding="utf-8") + "SHINONA_SCF_NAMESPACE=override\n",
-        ))
-        cos = FakeCosClient(head_results=[{"Content-Length": str(self.archive_path.stat().st_size)}])
-        step = make_get_function_response(func_type="Event", handler="old.handler", namespace="prod")
-        api = make_get_function_response(namespace="prod")
-        scf = FakeScfClient([step, step, step, api, api, api])
-        with redirect_stdout(io.StringIO()):
-            summary = deploy.deploy(cfg, cos=cos, scf=scf, sleep=lambda _: None, grace_seconds=0)
-
-        self.assertEqual(scf.create_requests, [])
-        self.assertEqual([name for name, _ in scf.calls], [
-            "GetFunction", "UpdateFunctionCode", "GetFunction", "UpdateFunctionConfiguration", "GetFunction",
-        ] * 2)
-        step_code, api_code = scf.code_requests
-        self.assertIs(step_code.Code, api_code.Code)
-        self.assertEqual(step_code._serialize()["Handler"], "bootstrap")
-        self.assertNotIn("Handler", api_code._serialize())
-
-        step_config = scf.config_requests[0]._serialize()
-        self.assertEqual(step_config["FunctionName"], "step-fn")
-        self.assertEqual(step_config["Namespace"], "prod")
-        self.assertEqual((step_config["MemorySize"], step_config["Timeout"]), (384, 200))
-        self.assertEqual(step_config["PublicNetConfig"]["PublicNetStatus"], "ENABLE")
-        self.assertNotIn("Runtime", step_config)
-        self.assertNotIn("Type", step_config)
-        for request, role in zip(scf.config_requests, ("step", "api")):
-            settings = {item.Key: item.Value for item in request.Environment.Variables}
-            self.assertEqual(settings["SHINONA_ROLE"], role)
-            self.assertEqual(settings["SHINONA_SCF_NAMESPACE"], "override")
-            self.assertEqual(settings["SHINONA_SCF_REGION"], "ap-guangzhou")
-        self.assertEqual(summary["step_action"], "updated")
-
-    def test_step_settings_defaults_and_validation(self):
-        cfg = deploy.load_config(self.base_env(SCF_STEP_FUNCTION_NAME="step-fn"))
-        self.assertEqual((cfg.step_memory_size, cfg.step_timeout, cfg.sweep_cron), (256, 300, ""))
-        cfg = deploy.load_config(self.base_env(SCF_STEP_FUNCTION_NAME=" ", SCF_STEP_TIMEOUT="invalid"))
-        self.assertEqual(cfg.step_function, "")
-        for name, value in (
-            ("SCF_STEP_MEMORY_SIZE", "0"),
-            ("SCF_STEP_MEMORY_SIZE", "abc"),
-            ("SCF_STEP_TIMEOUT", "0"),
-            ("SCF_STEP_TIMEOUT", "901"),
-            ("SCF_STEP_TIMEOUT", "abc"),
-            ("SCF_STEP_FUNCTION_NAME", " shinona "),
-        ):
-            with self.subTest(name=name, value=value), self.assertRaisesRegex(SystemExit, name):
-                env = self.base_env(SCF_STEP_FUNCTION_NAME="step-fn")
-                env[name] = value
-                deploy.load_config(env)
-
-    def test_dual_deploy_rejects_incompatible_step_function(self):
-        cfg = deploy.load_config(self.base_env(SCF_STEP_FUNCTION_NAME="step-fn"))
-        size = str(self.archive_path.stat().st_size)
-        for function_type, runtime, expected in (
-            ("HTTP", "CustomRuntime", "must be an Event function"),
-            ("Event", "Go1", "must use CustomRuntime"),
-        ):
-            with self.subTest(function_type=function_type, runtime=runtime):
-                cos = FakeCosClient(head_results=[{"Content-Length": size}])
-                scf = FakeScfClient([make_get_function_response(func_type=function_type, runtime=runtime)])
-                with redirect_stdout(io.StringIO()), self.assertRaisesRegex(SystemExit, expected):
-                    deploy.deploy(cfg, cos=cos, scf=scf, sleep=lambda _: None, grace_seconds=0)
-                self.assertEqual([name for name, _ in scf.calls], ["GetFunction"])
-
-    def test_sweep_trigger_reconciliation(self):
-        cron = "0 */5 * * * * *"
-        cfg = deploy.load_config(self.base_env(SCF_FUNCTION_NAME="step-fn", SCF_NAMESPACE="prod"))
-        cfg = replace(cfg, sweep_cron=cron)
-        target = {"FunctionName": "step-fn", "Namespace": "prod"}
-        matching = {
-            "TriggerName": "shinona-step-sweep",
-            "Type": "timer",
-            "Qualifier": "$LATEST",
-            "TriggerDesc": cron,
-            "CustomArgument": '{"action":"sweep"}',
-            "Enable": 1,
-        }
-        create = ("CreateTrigger", {**target, **matching, "Enable": "OPEN"})
-        list_triggers = ("ListTriggers", target)
-        unrelated = dict(matching, Type="cos")
-        for pages, expected in (
-            ([([unrelated], 1)], [list_triggers, create]),
-            ([([matching], 1)], [list_triggers]),
-            ([([unrelated], 2), ([matching], 2)], [list_triggers, ("ListTriggers", {**target, "Offset": 1})]),
-        ):
-            with self.subTest(pages=pages):
-                scf = FakeScfClient([], trigger_pages=pages)
-                deploy.reconcile_sweep_trigger(scf, cfg)
-                self.assertEqual(scf.calls, expected)
-
-        for change in (
-            {"TriggerDesc": "0 */10 * * * * *"},
-            {"CustomArgument": ""},
-            {"Qualifier": "$DEFAULT"},
-            {"Enable": 0},
-        ):
-            with self.subTest(change=change):
-                trigger = {**matching, **change}
-                scf = FakeScfClient([], trigger_pages=[([trigger], 1)])
-                deploy.reconcile_sweep_trigger(scf, cfg)
-                self.assertEqual(scf.calls, [
-                    list_triggers,
-                    ("DeleteTrigger", {
-                        **target,
-                        "TriggerName": trigger["TriggerName"],
-                        "Type": "timer",
-                        "Qualifier": trigger["Qualifier"],
-                    }),
-                    create,
-                ])
 
     def test_deploy_propagates_non_notfound_scf_error(self):
         cfg = deploy.load_config(self.base_env())
@@ -703,17 +494,6 @@ class DeployTests(unittest.TestCase):
         for bad_timeout in ("0", "901", "xyz"):
             with self.assertRaises(SystemExit):
                 deploy.load_config(self.base_env(SCF_TIMEOUT=bad_timeout))
-
-    def test_event_function_preserves_handler(self):
-        cfg = deploy.load_config(self.base_env())
-        scf = FakeScfClient([make_get_function_response(status="Active", func_type="Event", handler="index.main")])
-        current = make_get_function_response(status="Active", func_type="Event", handler="index.main", namespace="prod")
-        out = io.StringIO()
-        with redirect_stdout(out):
-            deploy.update_code(scf, cfg, deploy.build_code(cfg, "shinona/abc.zip"), current)
-        payload = scf.code_requests[0]._serialize()
-        self.assertEqual(payload["Handler"], "index.main")
-        self.assertEqual(payload["Namespace"], "prod")
 
     def test_settle_failure_and_wait_for_idle_recovery(self):
         cfg = deploy.load_config(self.base_env())
@@ -872,18 +652,6 @@ class DeployTests(unittest.TestCase):
         res_override = subprocess.run([str(bootstrap)], capture_output=True, text=True, check=True, env=override_env)
         addr2, _ = res_override.stdout.strip().split("|", 1)
         self.assertEqual(addr2, "127.0.0.1:9999")
-
-    def test_event_bootstrap_starts_step_runtime(self):
-        bootstrap = self.workdir / "bootstrap"
-        shutil.copy2(SCF_DIR / "bootstrap", bootstrap)
-        fake_bin = self.workdir / "shinona"
-        fake_bin.write_text("#!/bin/sh\nprintf '%s|%s\\n' \"$1\" \"$PWD\"\n", encoding="utf-8")
-        fake_bin.chmod(0o755)
-
-        result = subprocess.run([str(bootstrap)], capture_output=True, text=True, check=True)
-        command, cwd = result.stdout.strip().split("|", 1)
-        self.assertEqual(command, "scf-step")
-        self.assertEqual(Path(cwd).resolve(), self.workdir.resolve())
 
 
 if __name__ == "__main__":

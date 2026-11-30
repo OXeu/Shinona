@@ -115,13 +115,6 @@ func newBenchmarkAPI(b testing.TB, repo *sqlstore.Database, target run.Target, n
 		return target, nil
 	}
 	service := run.NewService(repo.RunStores(), resolve, newID, controls, nil, run.DefaultWorkspaceTimeouts())
-	b.Cleanup(func() {
-		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-		defer cancel()
-		if err := service.CloseTerminals(cleanup); err != nil {
-			b.Error(err)
-		}
-	})
 	accounts := auth.New(repo.Accounts, newID)
 	identity := auth.Identity{Issuer: "https://benchmark.example.invalid", Subject: "owner", Email: "benchmark@example.invalid"}
 	owner, err := accounts.OAuthUser(ctx, identity)
@@ -307,59 +300,6 @@ func (a *benchmarkAPI) rest(b *testing.B, method, path string, body []byte, stat
 
 func benchmarkSessionPath(session string) string {
 	return rest.Prefix + "/sessions/" + url.PathEscape(session)
-}
-
-type benchmarkEventStream struct {
-	body   io.ReadCloser
-	reader *bufio.Reader
-}
-
-func (s *benchmarkEventStream) next() (event, data string, err error) {
-	var dataLines []string
-	for {
-		line, readErr := s.reader.ReadString('\n')
-		if readErr != nil {
-			return "", "", readErr
-		}
-		line = strings.TrimRight(line, "\r\n")
-		if line == "" {
-			if event != "" || len(dataLines) != 0 {
-				return event, strings.Join(dataLines, "\n"), nil
-			}
-			continue
-		}
-		if strings.HasPrefix(line, ":") {
-			continue
-		}
-		if value, ok := strings.CutPrefix(line, "event:"); ok {
-			event = strings.TrimSpace(value)
-		} else if value, ok := strings.CutPrefix(line, "data:"); ok {
-			dataLines = append(dataLines, strings.TrimSpace(value))
-		}
-	}
-}
-
-func (s *benchmarkEventStream) Close() error {
-	return s.body.Close()
-}
-
-func (a *benchmarkAPI) openBenchmarkStream(ctx context.Context, b testing.TB, path string) *benchmarkEventStream {
-	b.Helper()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.URL+path, nil)
-	if err != nil {
-		b.Fatal(err)
-	}
-	req.Header.Set("Accept", "text/event-stream")
-	response, err := a.Client().Do(req)
-	if err != nil {
-		b.Fatal(err)
-	}
-	if response.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(response.Body)
-		_ = response.Body.Close()
-		b.Fatalf("stream %s returned %d: %s", path, response.StatusCode, body)
-	}
-	return &benchmarkEventStream{body: response.Body, reader: bufio.NewReader(response.Body)}
 }
 
 func (a *benchmarkAPI) session(b testing.TB, project string) string {

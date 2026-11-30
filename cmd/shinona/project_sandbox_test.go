@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -42,8 +43,10 @@ func TestProjectSandboxChangesRejectStaleSelections(t *testing.T) {
 	remote := httptest.NewServer(mux)
 	t.Cleanup(remote.Close)
 	_, db, query := settingsTestApp(t, settings.Values{settings.E2BAPIKey: "fixture", settings.E2BBaseURL: remote.URL})
+	query = peekSettingsQuery(t, query)
 	const owner, path = "alice", "/projects/default/sandbox"
-	if err := db.Projects.SaveProjectSandboxConfig(t.Context(), owner, "", run.ProjectSandboxConfig{Provider: sandbox.ProviderE2B}); err != nil {
+	if err := db.Projects.SaveProjectSandboxConfig(t.Context(), owner, "",
+		run.ProjectSandboxConfig{Provider: sandbox.ProviderE2B}); err != nil {
 		t.Fatal(err)
 	}
 	save := func(prior, id string) {
@@ -57,7 +60,8 @@ func TestProjectSandboxChangesRejectStaleSelections(t *testing.T) {
 		SandboxID string
 		Effective struct{ Provider string }
 	}
-	if body := query(owner, http.MethodGet, path, nil); json.Unmarshal([]byte(body), &selection) != nil || selection.SandboxID != "old-sandbox" {
+	body := query(owner, http.MethodGet, path, nil)
+	if json.Unmarshal([]byte(body), &selection) != nil || selection.SandboxID != "old-sandbox" {
 		t.Fatalf("load the original sandbox: %s", body)
 	}
 	save("old-sandbox", "replacement")
@@ -130,12 +134,15 @@ func TestRemovingProjectPreservesSandboxOnPreviousE2BControlPlane(t *testing.T) 
 	if err := db.Projects.CreateProject(ctx, project); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Projects.SaveProjectSandboxConfig(ctx, project.OwnerID, project.ID, run.ProjectSandboxConfig{Provider: sandbox.ProviderE2B}); err != nil {
+	if err := db.Projects.SaveProjectSandboxConfig(ctx, project.OwnerID, project.ID,
+		run.ProjectSandboxConfig{Provider: sandbox.ProviderE2B}); err != nil {
 		t.Fatal(err)
 	}
-	if saved, err := db.E2B.SaveE2BSandbox(ctx, project.OwnerID, project.ID, previous.URL, "", "original-box", []byte("{}")); err != nil || !saved {
+	saved, err := db.E2B.SaveE2BSandbox(ctx, project.OwnerID, project.ID, previous.URL, "", "original-box", []byte("{}"))
+	if err != nil || !saved {
 		t.Fatalf("save original E2B binding: %t, %v", saved, err)
 	}
+	query = peekSettingsQuery(t, query)
 	path := "/projects/" + project.ID
 	if response := query(project.OwnerID, http.MethodDelete, path, nil); !strings.Contains(response, "PROJECT_SANDBOX_CLEANUP_REQUIRED") {
 		t.Fatalf("delete project with an unreachable original control plane: %s", response)
@@ -143,7 +150,8 @@ func TestRemovingProjectPreservesSandboxOnPreviousE2BControlPlane(t *testing.T) 
 	if _, err := db.Projects.Project(ctx, project.OwnerID, project.ID); err != nil {
 		t.Fatalf("project was lost when cleanup could not finish: %v", err)
 	}
-	if id, _, err := db.E2B.E2BSandbox(ctx, project.OwnerID, project.ID, previous.URL); err != nil || id != "original-box" || destroyed.Load() {
+	id, _, err := db.E2B.E2BSandbox(ctx, project.OwnerID, project.ID, previous.URL)
+	if err != nil || id != "original-box" || destroyed.Load() {
 		t.Fatalf("original E2B workspace was not retained for retry: %q, %v", id, err)
 	}
 	if _, err := app.Update(ctx, []settings.Change{{Key: settings.E2BBaseURL, Value: new(previous.URL)}}); err != nil {
@@ -192,7 +200,9 @@ func TestProjectSandboxTimeoutOverridesReachProvisioning(t *testing.T) {
 		settings.E2BTemplate: "instance-template", settings.E2BTimeout: "480", settings.E2BOnTimeout: sandbox.TimeoutPause,
 	})
 	controls := &run.Controls{}
-	service := run.NewService(db.RunStores(), app.ResolveForAccount, uuid.NewString, controls, app.ProjectTargets, run.DefaultWorkspaceTimeouts())
+	service := run.NewService(
+		db.RunStores(), app.ResolveForAccount, uuid.NewString, controls, app.ProjectTargets, run.DefaultWorkspaceTimeouts(),
+	)
 	api := gin.New()
 	rest.Register(api.Group(rest.Prefix), service, app, slog.New(slog.DiscardHandler), rest.DefaultConfig())
 	const owner = "alice"
@@ -216,14 +226,14 @@ func TestProjectSandboxTimeoutOverridesReachProvisioning(t *testing.T) {
 			path := "/projects/" + project.ID + "/sandbox"
 			if tt.input != nil {
 				tt.input["provider"] = sandbox.ProviderE2B
-				response := performREST(t, api, ctx, http.MethodPut, path+"/config", map[string]any{"input": tt.input})
+				response := performSandboxREST(t, api, ctx, http.MethodPut, path+"/config", map[string]any{"input": tt.input})
 				if response.Code != http.StatusNoContent {
 					t.Fatalf("save project sandbox config: %d %s", response.Code, response.Body)
 				}
 			}
 			checkCreate := func(path string) {
 				t.Helper()
-				response := performREST(t, api, ctx, http.MethodPost, path, nil)
+				response := performSandboxREST(t, api, ctx, http.MethodPost, path, nil)
 				if response.Code != http.StatusNoContent {
 					t.Fatalf("provision project sandbox: %d %s", response.Code, response.Body)
 				}
@@ -293,7 +303,9 @@ func TestChangingE2BDurationKeepsTheProjectSandbox(t *testing.T) {
 		settings.E2BAPIKey: "fixture", settings.E2BBaseURL: remote.URL, settings.E2BProxyURL: remote.URL,
 		settings.E2BAPIVersion: "v1", settings.E2BWorkDirectory: "/workspace", settings.E2BTimeout: "480",
 	})
-	service := run.NewService(db.RunStores(), app.ResolveForAccount, uuid.NewString, &run.Controls{}, app.ProjectTargets, run.DefaultWorkspaceTimeouts())
+	service := run.NewService(
+		db.RunStores(), app.ResolveForAccount, uuid.NewString, &run.Controls{}, app.ProjectTargets, run.DefaultWorkspaceTimeouts(),
+	)
 	const owner = "alice"
 	ctx := t.Context()
 	if err := service.CreateProjectSandbox(ctx, owner, ""); err != nil {
@@ -309,7 +321,8 @@ func TestChangingE2BDurationKeepsTheProjectSandbox(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := service.SaveProjectSandbox(ctx, owner, "", run.ProjectSandboxConfig{Provider: sandbox.ProviderE2B, TimeoutSeconds: 90}, "", nil); err != nil {
+	sandboxConfig := run.ProjectSandboxConfig{Provider: sandbox.ProviderE2B, TimeoutSeconds: 90}
+	if err := service.SaveProjectSandbox(ctx, owner, "", sandboxConfig, "", nil); err != nil {
 		t.Fatal(err)
 	}
 	open()
@@ -341,7 +354,7 @@ func TestChangingE2BDurationKeepsTheProjectSandbox(t *testing.T) {
 	}
 	api := gin.New()
 	rest.Register(api.Group(rest.Prefix), service, app, slog.New(slog.DiscardHandler), rest.DefaultConfig())
-	response := performREST(t, api, auth.WithUser(ctx, auth.User{ID: owner}), http.MethodGet, "/projects/default/sandbox", nil)
+	response := performSandboxREST(t, api, auth.WithUser(ctx, auth.User{ID: owner}), http.MethodGet, "/projects/default/sandbox", nil)
 	var status struct {
 		ActiveOnTimeout string
 		Effective       struct{ OnTimeout string }
@@ -350,4 +363,34 @@ func TestChangingE2BDurationKeepsTheProjectSandbox(t *testing.T) {
 		status.ActiveOnTimeout != sandbox.TimeoutPause || status.Effective.OnTimeout != sandbox.TimeoutKill {
 		t.Fatalf("incorrect configured or active E2B action: %d %s", response.Code, response.Body)
 	}
+}
+
+func performSandboxREST(t *testing.T, api http.Handler, ctx context.Context, method, path string, body any) *httptest.ResponseRecorder {
+	t.Helper()
+	response := performREST(t, api, ctx, method, path, body)
+	if response.Code != http.StatusAccepted {
+		t.Fatalf("%s %s did not start a peek: %d %s", method, path, response.Code, response.Body)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	for response.Code == http.StatusAccepted {
+		path := sandboxPeekTestPath(t, response.Body.Bytes())
+		response = performREST(t, api, ctx, http.MethodGet, path, nil)
+		if ctx.Err() != nil {
+			t.Fatalf("poll sandbox operation: %v", ctx.Err())
+		}
+	}
+	return response
+}
+
+func sandboxPeekTestPath(t testing.TB, body []byte) string {
+	t.Helper()
+	var pending struct {
+		PeekID string `json:"peekId"`
+		Status string `json:"status"`
+	}
+	if err := json.Unmarshal(body, &pending); err != nil || pending.PeekID == "" || pending.Status != "pending" {
+		t.Fatalf("invalid pending sandbox response: %s", body)
+	}
+	return "/sandbox/peek/" + url.PathEscape(pending.PeekID)
 }

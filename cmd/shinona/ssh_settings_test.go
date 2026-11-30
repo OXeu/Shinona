@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -107,8 +108,10 @@ func TestSSHMetadataEditDoesNotOverwriteConcurrentKeyRotation(t *testing.T) {
 
 func TestAccountsCanBindAndSelectMultipleSSHServers(t *testing.T) {
 	app, repo, query := settingsTestApp(t, nil)
+	query = peekSettingsQuery(t, query)
 	hostKey, key := sshTestKey(t)
 	const serversPath = "/settings/ssh/servers"
+	const saveSandbox = "/projects/default/sandbox/config"
 	input := map[string]any{"id": "", "name": "East", "address": "east.example.test:22", "user": "worker",
 		"template": "alpine:3", "hostFingerprint": ssh.FingerprintSHA256(hostKey.PublicKey()), "privateKey": key}
 	add := func() string {
@@ -147,10 +150,11 @@ func TestAccountsCanBindAndSelectMultipleSSHServers(t *testing.T) {
 		t.Fatal("SSH server could expose its credential when serialized")
 	}
 	provider := settings.SSHProviderName(second)
-	if response := query("bob", http.MethodPut, "/projects/default/sandbox/config", sandboxInput(provider, "")); !strings.Contains(response, "SANDBOX_PROVIDER_UNAVAILABLE") {
+	update := sandboxInput(provider, "")
+	if response := query("bob", http.MethodPut, saveSandbox, update); !strings.Contains(response, "SANDBOX_PROVIDER_UNAVAILABLE") {
 		t.Fatalf("selected another account's SSH server: %s", response)
 	}
-	if response := query("alice", http.MethodPut, "/projects/default/sandbox/config", sandboxInput(provider, "")); response != "" {
+	if response := query("alice", http.MethodPut, saveSandbox, update); response != "" {
 		t.Fatalf("select SSH server: %s", response)
 	}
 	config, err := repo.Projects.ProjectSandboxConfig(t.Context(), "alice", "")
@@ -161,7 +165,8 @@ func TestAccountsCanBindAndSelectMultipleSSHServers(t *testing.T) {
 	if err != nil || target.Provider == nil || target.Label != "West" {
 		t.Fatalf("resolve selected account provider: %+v, %v", target, err)
 	}
-	if response := query("alice", http.MethodDelete, serversPath+"/"+url.PathEscape(second), nil); !strings.Contains(response, "SSH_SERVER_IN_USE") {
+	secondPath := serversPath + "/" + url.PathEscape(second)
+	if response := query("alice", http.MethodDelete, secondPath, nil); !strings.Contains(response, "SSH_SERVER_IN_USE") {
 		t.Fatalf("removed a configured project's SSH server: %s", response)
 	}
 	input["id"], input["name"], input["privateKey"] = second, "West renamed", ""
@@ -193,6 +198,7 @@ func TestSSHConnectionAndSwitchAfterCleanupFailure(t *testing.T) {
 	t.Setenv("SHINONA_TRUSTED_SSH_ADDRESSES", listener.Addr().String())
 	t.Setenv("E2B_API_KEY", "test-e2b-key")
 	_, repo, query := settingsTestApp(t, nil)
+	query = peekSettingsQuery(t, query)
 
 	const testConnection = "/settings/ssh/connection-test"
 	input := map[string]any{"id": "", "name": "", "address": listener.Addr().String(), "user": "worker",
@@ -267,13 +273,16 @@ func TestSSHConnectionAndSwitchAfterCleanupFailure(t *testing.T) {
 	if response := query("alice", http.MethodPost, testConnection, input); !strings.Contains(response, "SSH_CONNECTION_REFUSED") {
 		t.Fatalf("test a closed SSH port: %s", response)
 	}
-	if response := query("alice", http.MethodPut, saveSandbox, sandboxInput("e2b", "")); !strings.Contains(response, "PROJECT_SANDBOX_CLEANUP_FAILED") {
+	response = query("alice", http.MethodPut, saveSandbox, sandboxInput("e2b", ""))
+	if !strings.Contains(response, "PROJECT_SANDBOX_CLEANUP_FAILED") {
 		t.Fatalf("switch requires confirmation when previous sandbox cannot be reached: %s", response)
 	}
-	if response := query("alice", http.MethodPut, saveSandbox, sandboxInput("e2b", "ssh")); !strings.Contains(response, "INVALID_PROJECT_SANDBOX") {
+	response = query("alice", http.MethodPut, saveSandbox, sandboxInput("e2b", "ssh"))
+	if !strings.Contains(response, "INVALID_PROJECT_SANDBOX") {
 		t.Fatalf("skip cleanup for a different provider: %s", response)
 	}
-	if config, err := repo.Projects.ProjectSandboxConfig(t.Context(), "alice", ""); err != nil || config == nil || config.Provider != provider {
+	config, err := repo.Projects.ProjectSandboxConfig(t.Context(), "alice", "")
+	if err != nil || config == nil || config.Provider != provider {
 		t.Fatalf("project should still use the previous provider: %+v, %v", config, err)
 	}
 	if response := query("alice", http.MethodPut, saveSandbox, sandboxInput("e2b", provider)); response != "" {
@@ -281,6 +290,24 @@ func TestSSHConnectionAndSwitchAfterCleanupFailure(t *testing.T) {
 	}
 	if config, err := repo.Projects.ProjectSandboxConfig(t.Context(), "alice", ""); err != nil || config == nil || config.Provider != "e2b" {
 		t.Fatalf("project should now use E2B: %+v, %v", config, err)
+	}
+}
+
+func peekSettingsQuery(t *testing.T, query func(string, string, string, any) string) func(string, string, string, any) string {
+	t.Helper()
+	return func(owner, method, path string, body any) string {
+		t.Helper()
+		response := query(owner, method, path, body)
+		for deadline := time.Now().Add(5 * time.Second); ; {
+			var pending struct{ Status string }
+			if json.Unmarshal([]byte(response), &pending) != nil || pending.Status != "pending" {
+				return response
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s %s still pending: %s", method, path, response)
+			}
+			response = query(owner, http.MethodGet, sandboxPeekTestPath(t, []byte(response)), nil)
+		}
 	}
 }
 
@@ -299,6 +326,7 @@ func TestRetainedSSHWorkspaceReusesConnection(t *testing.T) {
 	t.Cleanup(func() { _ = listener.Close() })
 	t.Setenv("SHINONA_TRUSTED_SSH_ADDRESSES", listener.Addr().String())
 	app, repo, query := settingsTestApp(t, nil)
+	query = peekSettingsQuery(t, query)
 	server := settings.SSHServer{
 		SSHServerInfo: settings.SSHServerInfo{
 			ID: "test-host", Name: "Test host", Address: listener.Addr().String(), User: "worker",
@@ -320,6 +348,7 @@ func TestRetainedSSHWorkspaceReusesConnection(t *testing.T) {
 	config.AddHostKey(hostKey)
 	var state atomic.Value
 	state.Store("running")
+	const listing = "d\x00src\x00f\x00README.md\x00"
 	var statusCalls, listCalls atomic.Int32
 	accepted := make(chan net.Conn, 8)
 	dockerPath := sshTestDocker(t)
@@ -339,12 +368,17 @@ func TestRetainedSSHWorkspaceReusesConnection(t *testing.T) {
 						return "", 0, true
 					}
 					return "container-id " + current + " hardened\n", 0, true
-				case args[0] == "exec" && slices.Contains(args, "shinona-list"):
+				case args[0] == "exec" && slices.Contains(args, "durable-start") && slices.Contains(args, "shinona-list"):
 					listCalls.Add(1)
-					if current != "running" || args[len(args)-1] == "missing" {
+					if current != "running" {
 						return "", 2, true
 					}
-					return "d\x00src\x00f\x00README.md\x00", 0, true
+					if args[len(args)-1] == "missing" {
+						return "DONE 2 0 0", 0, true
+					}
+					return "DONE 0 " + strconv.Itoa(len(listing)) + " 0", 0, true
+				case args[0] == "exec" && slices.Contains(args, "durable-read"):
+					return listing, 0, true
 				default:
 					return "", 0, false
 				}
@@ -455,7 +489,8 @@ func TestRetainedSSHWorkspaceReusesConnection(t *testing.T) {
 	readStatus("running", sandbox.ProjectRunning, true)
 	conn = nextConnection()
 
-	if err := repo.Projects.SaveProjectSandboxConfig(t.Context(), "alice", "", run.ProjectSandboxConfig{Provider: settings.SSHProviderName(server.ID)}); err != nil {
+	projectConfig := run.ProjectSandboxConfig{Provider: settings.SSHProviderName(server.ID)}
+	if err := repo.Projects.SaveProjectSandboxConfig(t.Context(), "alice", "", projectConfig); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
@@ -464,7 +499,8 @@ func TestRetainedSSHWorkspaceReusesConnection(t *testing.T) {
 			SandboxID string
 		}
 		body := query("alice", http.MethodGet, "/projects/default/sandbox", nil)
-		if err := json.Unmarshal([]byte(body), &project); err != nil || project.State != sandbox.ProjectRunning || project.SandboxID != "container-id" {
+		err := json.Unmarshal([]byte(body), &project)
+		if err != nil || project.State != sandbox.ProjectRunning || project.SandboxID != "container-id" {
 			t.Fatalf("unexpected SSH sandbox response: %s", body)
 		}
 	}
@@ -514,7 +550,8 @@ func TestRetainedSSHWorkspaceReusesConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := instance.(sandbox.ManagedProjectProvider).ProjectStatus(t.Context(), spec); err != nil || got.State != sandbox.ProjectRunning {
+	got, err := instance.(sandbox.ManagedProjectProvider).ProjectStatus(t.Context(), spec)
+	if err != nil || got.State != sandbox.ProjectRunning {
 		t.Fatalf("instance sandbox status: %+v, %v", got, err)
 	}
 	nextConnection()

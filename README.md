@@ -54,7 +54,8 @@ See the [guide](docs/guide.md) for OIDC account pre-creation, upgrades, LAN prev
 
 ## Deployment
 
-`SHINONA_DATABASE` accepts a SQLite path, a MySQL URL, or a PostgreSQL URL. The default `SHINONA_ROLE=all` serves HTTP and executes agent steps in one process. On Tencent Cloud SCF, an HTTP function (`SHINONA_ROLE=api`) and an Event function (`SHINONA_ROLE=step`) can share a MySQL database. See the [deployment guide](docs/guide.md#deploy).
+`SHINONA_DATABASE` accepts a SQLite path, a MySQL URL, or a PostgreSQL URL. Shinona serves HTTP and runs its embedded step workers in one
+process. On Tencent Cloud SCF, Shinona deploys as a single HTTP function backed by MySQL. See the [deployment guide](docs/guide.md#deploy).
 
 ## Star History
 

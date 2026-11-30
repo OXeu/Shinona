@@ -46,42 +46,21 @@ func main() {
 }
 
 func serve(ctx context.Context, logger *slog.Logger, environment environment) error {
-	role, err := configuredRole(environment)
+	steps, err := configuredSteps(environment)
 	if err != nil {
 		return err
 	}
-	if role == roleStep && strings.TrimSpace(environment.value("SCF_RUNTIME_API", "")) != "" {
-		return runSCFStep(ctx, logger, environment)
-	}
-	steps, err := configuredSteps(environment, role)
-	if err != nil {
-		return err
-	}
-	switch role {
-	case roleStep:
-		return runHeadlessSteps(ctx, logger, environment, steps)
-	case roleAPI:
-		dispatcher, err := configuredSCFDispatcher(environment)
-		if err != nil {
-			return err
-		}
-		return serveHTTP(ctx, logger, environment, steps, dispatcher)
-	default:
-		return serveHTTP(ctx, logger, environment, steps, nil)
-	}
+	return serveHTTP(ctx, logger, environment, steps)
 }
 
-func serveHTTP(ctx context.Context, logger *slog.Logger, environment environment, steps stepSettings, dispatcher run.StepDispatcher) error {
+func serveHTTP(ctx context.Context, logger *slog.Logger, environment environment, steps stepSettings) error {
 	authenticationLimits, err := authLimits(environment)
 	if err != nil {
 		return err
 	}
-	var parallelism int
-	if dispatcher == nil {
-		parallelism, err = environment.boundedInt("SHINONA_AGENT_WORKERS", run.DefaultWorkerConcurrency, 1, 64)
-		if err != nil {
-			return err
-		}
+	parallelism, err := environment.boundedInt("SHINONA_AGENT_WORKERS", run.DefaultWorkerConcurrency, 1, 64)
+	if err != nil {
+		return err
 	}
 	routesConfig, err := apiConfig(environment)
 	if err != nil {
@@ -115,23 +94,18 @@ func serveHTTP(ctx context.Context, logger *slog.Logger, environment environment
 	defer stop()
 	controls := &run.Controls{}
 	stores := app.database.RunStores()
+	workers := run.NewLocalStepDispatcher(lifetime, run.StepRunner{
+		Stores: stores, Resolve: config.ResolveForAccount, Controls: controls, Workspace: workspace,
+		LeaseTTL: steps.leaseTTL, StepBudget: steps.budget, Logger: logger,
+	}, parallelism)
+	defer workers.Close()
 	workerDone := make(chan struct{})
-	if dispatcher == nil {
-		workers := run.NewLocalStepDispatcher(lifetime, run.StepRunner{
-			Stores: stores, Resolve: config.ResolveForAccount, Controls: controls, Workspace: workspace,
-			LeaseTTL: steps.leaseTTL, StepBudget: steps.budget, Logger: logger,
-		}, parallelism)
-		defer workers.Close()
-		go func() {
-			defer close(workerDone)
-			<-lifetime.Done()
-			workers.Close()
-		}()
-		dispatcher = workers
-	} else {
-		close(workerDone)
-	}
-	stores.Dispatcher = dispatcher
+	go func() {
+		defer close(workerDone)
+		<-lifetime.Done()
+		workers.Close()
+	}()
+	stores.Dispatcher = workers
 	service := run.NewService(stores, config.ResolveForAccount, uuid.NewString, controls, config.ProjectTargets, workspace)
 	service.SetSandboxPolicyResolver(config.ResolveSandboxPolicies)
 	service.SetAdmissionTargetResolver(config.ResolveForAdmission)
@@ -173,7 +147,7 @@ func serveHTTP(ctx context.Context, logger *slog.Logger, environment environment
 	stop()
 	return shutdownAll(ctx, logger, shutdownTargets{
 		server: server, serverDone: serverDone, serving: serving, serveErr: serveErr,
-		service: service, workerDone: workerDone, workspace: workspace,
+		workerDone: workerDone, workspace: workspace,
 	})
 }
 
@@ -182,17 +156,15 @@ type shutdownTargets struct {
 	serverDone chan error
 	serving    bool
 	serveErr   error
-	service    *run.Service
 	workerDone chan struct{}
 	workspace  run.WorkspaceTimeouts
 }
 
-// shutdownAll stops the listener, the terminals, and the workers in that order.
-// A terminal closes its PTY and workspace sequentially. Workers clean up
-// concurrently with HTTP shutdown and have a separate completion grace.
+// shutdownAll drains HTTP requests and waits for worker cleanup before resources close.
+// Workers clean up concurrently with HTTP shutdown and have a separate completion grace.
 func shutdownAll(ctx context.Context, logger *slog.Logger, targets shutdownTargets) error {
 	const httpGrace = 5 * time.Second
-	budget := httpGrace + max(2*targets.workspace.Cleanup, targets.workspace.WorkerShutdownTimeout())
+	budget := httpGrace + targets.workspace.WorkerShutdownTimeout()
 	shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), budget)
 	defer cancel()
 
@@ -205,9 +177,8 @@ func shutdownAll(ctx context.Context, logger *slog.Logger, targets shutdownTarge
 			serveErr = fmt.Errorf("stop HTTP listener: %w", shutdown.Err())
 		}
 	}
-	terminalErr := closeTerminals(shutdown, targets.service, logger)
 	workerErr := closeWorkers(shutdown, targets.workerDone, logger)
-	return errors.Join(ignoreServerClosed(serveErr), httpErr, terminalErr, workerErr)
+	return errors.Join(ignoreServerClosed(serveErr), httpErr, workerErr)
 }
 
 func waitForWorker(ctx context.Context, done <-chan struct{}) error {
@@ -225,7 +196,7 @@ func waitForWorker(ctx context.Context, done <-chan struct{}) error {
 }
 
 func newAPIRouter(ctx context.Context, service *run.Service, app rest.Application,
-	authHandler *httpauth.Handler, logger *slog.Logger, config rest.Config,
+	authHandler *httpauth.Handler, logger *slog.Logger, routesConfig rest.Config,
 ) *gin.Engine {
 	router := gin.New()
 	router.RedirectTrailingSlash = false
@@ -237,11 +208,12 @@ func newAPIRouter(ctx context.Context, service *run.Service, app rest.Applicatio
 	routes := httpserver.GinRoutes{IRoutes: router}
 
 	authHandler.Routes(routes, sameOriginJSON)
-	terminal.Routes(routes, ctx, service, authHandler.RequireUser, sameOriginJSON, authHandler.SessionUser, logger)
+	terminal.Routes(routes, service, authHandler.RequireUser, sameOriginJSON, logger)
 	routes.Handle("GET "+sessiontransfer.AttachmentPath, authHandler.RequireUser(sessiontransfer.Attachment(service, logger)))
 
 	api := router.Group(rest.Prefix, authHandler.RequireGinUser)
-	rest.Register(api, service, app, logger, config)
+	routesConfig.Lifetime = ctx
+	rest.Register(api, service, app, logger, routesConfig)
 	return router
 }
 
@@ -286,16 +258,6 @@ func closeHTTP(shutdown context.Context, server *http.Server, grace time.Duratio
 		err = errors.Join(err, server.Close())
 	}
 	return err
-}
-
-func closeTerminals(shutdown context.Context, service *run.Service, logger *slog.Logger) error {
-	err := service.CloseTerminals(shutdown)
-	if err != nil {
-		logger.Warn("waiting for workspace terminals before closing resources", "error", err)
-		_ = service.CloseTerminals(context.WithoutCancel(shutdown))
-		return fmt.Errorf("close workspace terminals: %w", err)
-	}
-	return nil
 }
 
 func closeWorkers(shutdown context.Context, workerDone chan struct{}, logger *slog.Logger) error {

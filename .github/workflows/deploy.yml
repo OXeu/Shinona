@@ -124,10 +124,10 @@ jobs:
       - name: Package the archive
         id: archive
         run: |
-          cp .github/scf/scf_bootstrap .github/scf/bootstrap .tmp/scf/
-          chmod 755 .tmp/scf/scf_bootstrap .tmp/scf/bootstrap
+          cp .github/scf/scf_bootstrap .tmp/scf/
+          chmod 755 .tmp/scf/scf_bootstrap
           cd .tmp/scf
-          zip -q ../scf-package.zip scf_bootstrap bootstrap shinona
+          zip -q ../scf-package.zip scf_bootstrap shinona
           cd ../..
           size=$(stat --format=%s .tmp/scf-package.zip)
           echo "SCF archive bytes: $size (must be below 50000000)"
@@ -186,14 +186,10 @@ jobs:
           python3 -m venv .tmp/scf-venv
           .tmp/scf-venv/bin/pip install --disable-pip-version-check \
             "tencentcloud-sdk-python-scf==3.1.100" "cos-python-sdk-v5==1.9.38"
-      - name: Deploy the functions
+      - name: Deploy the HTTP function
         env:
           SCF_RUNTIME_ENV: ${{ secrets.SCF_RUNTIME_ENV }}
           SCF_DEPLOY_VARS: ${{ secrets.SCF_DEPLOY_VARS }}
-          SCF_STEP_FUNCTION_NAME: ${{ vars.SCF_STEP_FUNCTION_NAME }}
-          SCF_STEP_MEMORY_SIZE: ${{ vars.SCF_STEP_MEMORY_SIZE }}
-          SCF_STEP_TIMEOUT: ${{ vars.SCF_STEP_TIMEOUT }}
-          SCF_SWEEP_CRON: ${{ vars.SCF_SWEEP_CRON }}
         run: |
           test -n "${SCF_DEPLOY_VARS:-$SCF_RUNTIME_ENV}"
           export SCF_ARCHIVE="$GITHUB_WORKSPACE/${{ needs.build.outputs.archive }}"

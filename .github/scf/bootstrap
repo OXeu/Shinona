@@ -1,5 +1,0 @@
-#!/usr/bin/env sh
-set -eu
-# Tencent SCF unpacks the archive in /var/user and runs this file.
-CDPATH="" cd -- "$(dirname -- "$0")"
-exec ./shinona scf-step
