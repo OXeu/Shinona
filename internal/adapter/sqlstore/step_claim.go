@@ -9,7 +9,6 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/OXeu/shinona/internal/run"
-	"github.com/OXeu/shinona/internal/timing"
 )
 
 func (r *ConversationStore) ClaimNext(ctx context.Context, now time.Time) (*run.Run, error) {
@@ -63,10 +62,8 @@ func (r *ConversationStore) ClaimStep(ctx context.Context, targetRunID, leaseOwn
 			query = query.Where("candidate.id = ?", targetRunID)
 		}
 		// An idle queue or a queue with only blocked sessions can skip the writer.
-		probe := timing.Start(ctx, engineOf(r.db))
 		err := query.Select("candidate.id, candidate.owner_id, s.project_id").
 			Order("candidate.created_at, candidate.id").Limit(1).Find(&candidates).Error
-		probe()
 		if err != nil || len(candidates) == 0 {
 			return nil, err
 		}

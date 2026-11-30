@@ -9,6 +9,7 @@ import (
 
 	"github.com/OXeu/shinona/internal/dbtest"
 	"github.com/OXeu/shinona/internal/run"
+	"github.com/OXeu/shinona/internal/timing"
 )
 
 func TestTranscriptPageAndSyncShareTheByteBudget(t *testing.T) {
@@ -223,5 +224,22 @@ func TestTranscriptPageSequence(t *testing.T) {
 	check(0, 1, 5, 0)
 	if page, err := repo.Conversations.TranscriptPage(ctx, "other-owner", session, 36); err != nil || page != nil {
 		t.Fatalf("cursor must not expose another owner's session: %v, %v", page, err)
+	}
+}
+
+func TestTranscriptStateRecordsOneQuery(t *testing.T) {
+	db := runtimeSessions(t, "idle")
+	ctx, recorder := timing.WithRecorder(t.Context())
+	state, err := db.Conversations.TranscriptState(ctx, runtimeOwner, "idle")
+	if state == nil || err != nil {
+		t.Fatalf("transcript state = %+v, %v", state, err)
+	}
+	assertOneTranscriptDBCall(t, db, recorder)
+}
+
+func assertOneTranscriptDBCall(t *testing.T, db *Database, recorder *timing.Recorder) {
+	t.Helper()
+	if metrics := recorder.Metrics(); len(metrics) != 1 || metrics[0].Name != engineOf(db.db) || metrics[0].Calls != 1 {
+		t.Fatalf("expected one query, got %+v", metrics)
 	}
 }

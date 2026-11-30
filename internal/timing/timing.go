@@ -28,6 +28,11 @@ func WithRecorder(ctx context.Context) (context.Context, *Recorder) {
 	return context.WithValue(ctx, recorderKey{}, recorder), recorder
 }
 
+// WithoutRecorder hides the timing scope from work that outlives the operation.
+func WithoutRecorder(ctx context.Context) context.Context {
+	return context.WithValue(ctx, recorderKey{}, nil)
+}
+
 // Start measures a phase when the returned function is called. Names must be
 // fixed by server code, for example a schema field, rather than request values.
 func Start(ctx context.Context, name string) func() {

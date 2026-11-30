@@ -12,7 +12,6 @@ import (
 
 	"github.com/OXeu/shinona/internal/responsecache"
 	"github.com/OXeu/shinona/internal/run"
-	"github.com/OXeu/shinona/internal/timing"
 )
 
 const latestTranscriptEntries = 128
@@ -109,8 +108,7 @@ const transcriptHeadQuery = `SELECT project_id, title, turn_count,
 		ORDER BY sequence DESC LIMIT 1), '')
 	FROM agent_sessions WHERE owner_id = ? AND id = ? AND archived_at IS NULL`
 
-func readTranscriptHead(ctx context.Context, db *gorm.DB, owner, id string) (transcriptHeadRow, error) {
-	defer timing.Start(ctx, engineOf(db))()
+func readTranscriptHead(_ context.Context, db *gorm.DB, owner, id string) (transcriptHeadRow, error) {
 	current := transcriptHeadRow{Session: sessionRow{ID: id, OwnerID: owner}}
 	session := &current.Session
 	err := db.Raw(transcriptHeadQuery, owner, id).Row().Scan(

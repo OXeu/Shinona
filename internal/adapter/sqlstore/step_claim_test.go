@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/OXeu/shinona/internal/run"
+	"github.com/OXeu/shinona/internal/timing"
 )
 
 func TestClaimStepCoordinatesInstancesAndPreservesSessionOrder(t *testing.T) {
@@ -192,4 +193,14 @@ func TestProjectChangeAndRunClaimAreMutuallyExclusive(t *testing.T) {
 	if err != nil || locked {
 		t.Fatalf("former holder released the replacement lock: %v, %v", locked, err)
 	}
+}
+
+func TestIdleClaimStepRecordsOneQuery(t *testing.T) {
+	db := runtimeSessions(t, "idle")
+	ctx, recorder := timing.WithRecorder(t.Context())
+	item, err := db.Conversations.ClaimStep(ctx, "", "", time.Now().UTC(), 0)
+	if item != nil || err != nil {
+		t.Fatalf("idle claim = %+v, %v", item, err)
+	}
+	assertOneTranscriptDBCall(t, db, recorder)
 }

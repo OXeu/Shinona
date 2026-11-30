@@ -3,6 +3,8 @@ package run
 import (
 	"context"
 	"time"
+
+	"github.com/OXeu/shinona/internal/timing"
 )
 
 const (
@@ -48,7 +50,7 @@ func (s *Service) sweepSteps(ctx context.Context) {
 		return
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), lazyStepSweepTimeout)
+		ctx, cancel := context.WithTimeout(timing.WithoutRecorder(context.WithoutCancel(ctx)), lazyStepSweepTimeout)
 		defer cancel()
 		runner := StepRunner{Stores: s.stores, Dispatcher: s.stores.Dispatcher, Logger: s.log()}
 		if err := runner.SweepAndDispatch(ctx, DefaultWorkerConcurrency); err != nil {
