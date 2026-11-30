@@ -173,6 +173,24 @@ func (r *runtime) ResolveForAccount(ctx context.Context, owner, name string) (ru
 	return target, nil
 }
 
+func (r *runtime) ResolveSandboxPolicies(ctx context.Context, owner string, hasPersonalSSH *bool) ([]sandbox.Policy, error) {
+	target := r.Resolve("")
+	if target.Provider != nil {
+		return target.Policies(owner), nil
+	}
+	if hasPersonalSSH == nil {
+		exists, err := r.sshRuntime.repo.HasSSHServer(ctx, owner)
+		if err != nil {
+			return nil, err
+		}
+		hasPersonalSSH = &exists
+	}
+	if *hasPersonalSSH {
+		return []sandbox.Policy{sandbox.Shared}, nil
+	}
+	return nil, nil
+}
+
 func (r *runtime) ProjectTargets(ctx context.Context, owner string) ([]run.Target, error) {
 	targets := make([]run.Target, 0, 2)
 	config := r.ensureFresh()

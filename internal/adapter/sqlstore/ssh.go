@@ -35,6 +35,13 @@ func (r *SettingsStore) SSHServers(ctx context.Context, owner string) ([]setting
 	return servers, nil
 }
 
+func (r *SettingsStore) HasSSHServer(ctx context.Context, owner string) (bool, error) {
+	var exists bool
+	err := r.read.WithContext(ctx).Raw("SELECT EXISTS (SELECT 1 FROM ssh_servers WHERE owner_id = ?)", owner).
+		Row().Scan(&exists)
+	return exists, err
+}
+
 func (r *SettingsStore) DefaultSSHServer(ctx context.Context, owner string) (settings.SSHServer, error) {
 	record, err := readSSHServer(r.read.WithContext(ctx).Where("owner_id = ?", owner).Order(sshServerOrder))
 	return record.server(), err

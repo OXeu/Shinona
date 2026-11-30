@@ -36,6 +36,7 @@ type SSHServer struct {
 
 type SSHRepository interface {
 	SSHServers(context.Context, string) ([]SSHServerInfo, error)
+	HasSSHServer(ctx context.Context, owner string) (bool, error)
 	DefaultSSHServer(ctx context.Context, owner string) (SSHServer, error)
 	SSHServer(ctx context.Context, owner, id string) (SSHServer, error)
 	// A blank private key keeps the stored key on updates.
