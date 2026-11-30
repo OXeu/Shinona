@@ -17,7 +17,7 @@ import (
 	"gorm.io/gorm/logger"
 )
 
-// OpenWithConfig opens the SQLite store, which owns a write pool, a read pool,
+// openSQLite opens the SQLite store, which owns a write pool, a read pool,
 // and a checkpoint loop. In-memory databases serialize queries through one
 // connection.
 func openSQLite(ctx context.Context, dsn string, config Config) (*Database, error) {

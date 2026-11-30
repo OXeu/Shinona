@@ -107,7 +107,7 @@ const MaxTranscriptExportTurns = 5000
 
 var ErrTranscriptExportLimit = errors.New("the transcript is too large for an unpaged response")
 
-// TranscriptState identifies an inactive transcript and its session summary.
+// TranscriptState contains the session summary and the visible transcript head.
 // Completed turns are immutable, and a revert removes a suffix of them.
 type TranscriptState struct {
 	Session Session

@@ -44,6 +44,9 @@ type RunControlRepository interface {
 }
 
 type StepStore interface {
+	// ClaimStep claims a queued session head. With a lease owner and a positive
+	// TTL, it can also resume a running head with no active lease or pending
+	// stop request. An unexpired exclusive project sandbox lock blocks either claim.
 	ClaimStep(ctx context.Context, targetRunID, leaseOwner string, now time.Time, leaseTTL time.Duration) (*Run, error)
 	RenewLease(ctx context.Context, runID, leaseOwner string, expiresAt time.Time) (bool, error)
 	SaveLiveProgress(ctx context.Context, runID, leaseOwner string, parts []TurnPart, usage ContextUsage) error
@@ -52,7 +55,8 @@ type StepStore interface {
 	CompleteStep(ctx context.Context, runID, leaseOwner string, completion Completion) error
 	SweepExpiredLeases(ctx context.Context, now time.Time, limit int) ([]Run, error)
 	NextEligibleRun(ctx context.Context, ownerID, sessionID string) (*Run, error)
-	// ListEligibleRuns includes queued and unleased running heads whose events may have been lost.
+	// ListEligibleRuns finds queued and resumable running heads under the same
+	// eligibility rules as a leased claim, including runs whose events were lost.
 	ListEligibleRuns(ctx context.Context, now time.Time, limit int) ([]Run, error)
 }
 

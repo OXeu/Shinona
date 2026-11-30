@@ -33,8 +33,8 @@ func claimableTurns(db *gorm.DB, now time.Time, allowResume bool) *gorm.DB {
 	return db.Where("status = ?", run.Queued)
 }
 
-// A candidate waits only for an earlier turn of its own session. Turns of
-// different sessions, in one project or in different projects, do not wait.
+// An earlier queued or running turn blocks later turns in its own session.
+// An unexpired exclusive sandbox lock blocks claims across that project.
 func eligibleTurns(db *gorm.DB, now time.Time, allowResume bool) *gorm.DB {
 	query := db.Table("runs AS candidate").
 		Joins("JOIN agent_sessions AS s ON s.id = candidate.session_id AND s.owner_id = candidate.owner_id")

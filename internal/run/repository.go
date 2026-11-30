@@ -93,8 +93,12 @@ type sessionProjectReader interface {
 }
 
 type turnClaimer interface {
-	// ClaimNext preserves session order and excludes projects with a sandbox change in progress.
-	// The claimed turn includes the project's ID from the same write.
+	// ClaimNext claims a queued session head without a step lease. It skips
+	// archived sessions, reverted turns, and projects with an unexpired
+	// exclusive sandbox lock. Other sessions in the same project can run
+	// concurrently. StepStore.ClaimStep with a lease and ListEligibleRuns
+	// also consider resumable running heads under the same ordering and lock rules.
+	// The claimed turn includes the project's ID from the claim transaction.
 	// Stored image contents are loaded separately once execution starts.
 	ClaimNext(ctx context.Context, now time.Time) (*Run, error)
 }

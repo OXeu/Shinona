@@ -4,7 +4,9 @@ See the [English README](../README.md) or [简体中文 README](../README_zh.md)
 
 ## Run locally
 
-Use Go 1.26.2 or later, a C compiler for SQLite, and Node.js 24. Node.js 22 is supported from 22.13 onward.
+Use Go 1.26.2 or later, a C compiler for the default SQLite-enabled build, and Node.js 24 or later. Node.js 22 is supported from 22.13 onward.
+
+`SHINONA_DATABASE` defaults to the local SQLite file `shinona.db`. It also accepts MySQL URLs (`mysql://user:password@host:3306/shinona`) and PostgreSQL URLs (`postgres://user:password@host:5432/shinona` or `postgresql://`). For MySQL or PostgreSQL, you can build with `-tags nosqlite` and `CGO_ENABLED=0` to omit the SQLite driver.
 
 Register an OpenID Connect (OIDC) client with callback URL `http://127.0.0.1:5173/auth/oauth/callback`. Set `SHINONA_OAUTH_ISSUER`, `SHINONA_OAUTH_CLIENT_ID`, and `SHINONA_OAUTH_CLIENT_SECRET` in the project-root `.env` and start the API.
 
@@ -19,7 +21,7 @@ npm --prefix web ci
 npm --prefix web run dev
 ```
 
-Open `http://127.0.0.1:5173`. Vite proxies `/auth`, `/api/v1/`, and `/api/terminal/v1` over HTTP and SSE to the Go API on `127.0.0.1:8780`. Shinona loads the project-root `.env` with godotenv. Exported variables take precedence over the file. Vite also reads `SHINONA_ADDR` and can use `SHINONA_API_ORIGIN` as an explicit development proxy target. [.env.example](../.env.example) lists the startup values.
+Open `http://127.0.0.1:5173`. Vite proxies `/auth`, `/api/v1/`, and `/api/terminal/v1` over HTTP and SSE to the Go API on `127.0.0.1:8780`. Shinona reads `.env` from its working directory with godotenv. Exported variables take precedence over the file. Vite also reads `SHINONA_ADDR` and can use `SHINONA_API_ORIGIN` as an explicit development proxy target. See [.env.example](../.env.example) for startup values.
 
 ### Preview on a trusted LAN
 
@@ -54,7 +56,9 @@ Set the listen address with `SHINONA_ADDR`, the database with `SHINONA_DATABASE`
 
 OIDC sign-in limits are per IPv4 address or IPv6 /64 network. If you run Shinona behind a reverse proxy, set `SHINONA_TRUSTED_PROXIES` to the proxy's CIDR range and have the proxy append the client address to `X-Forwarded-For`.
 
-**Sandbox** and **Shinona SSO** configure the instance. These settings use saved instance overrides first, then the startup environment, then built-in defaults. **Use startup value** removes an individual override. Each account configures its own **Model** and **MCP servers**. Those endpoints use public network addresses by default. An operator can allow specific private model endpoints by listing their HTTPS origins in `SHINONA_TRUSTED_MODEL_ORIGINS`. After upgrading from shared settings, enter the model and MCP settings for each account. Save applies a validated change without restarting Shinona.
+**Sandbox** and **Shinona SSO** configure the instance. These settings use saved instance overrides first, then the startup environment, then built-in defaults. **Use startup value** removes an individual override. A validated instance change takes effect in the saving process immediately. Other API and step instances sharing the database check the saved revision on their next settings access after a five-second cache TTL. Concurrent requests can keep using the current configuration while a refresh is in progress. An idle SCF step worker checks settings when it next needs them.
+
+Each account configures its own **Model** and **MCP servers**. Those endpoints use public network addresses by default. An operator can allow specific private model endpoints by listing their HTTPS origins in `SHINONA_TRUSTED_MODEL_ORIGINS`. After upgrading from shared settings, enter the model and MCP settings for each account.
 
 Grant an existing account access to instance settings by ID. Use the ID printed by `create-oidc-user` or returned by `GET /auth/session` for a signed-in account.
 
@@ -62,17 +66,17 @@ Grant an existing account access to instance settings by ID. Use the ID printed 
 go run ./cmd/shinona grant-admin USER_ID
 ```
 
-Use `revoke-admin USER_ID` to remove access. Administrators control which endpoints receive deployment credentials and which OpenID Connect issuer can sign users in. The API returns credential presence only, and saves credentials in SQLite in clear text. Restrict access to the database and its backups.
+Use `revoke-admin USER_ID` to remove access. Administrators control which endpoints receive deployment credentials and which OpenID Connect issuer can sign users in. Shinona stores saved settings secrets in plaintext in the database. Settings API responses redact secret values and report whether they are set. Restrict access to the database and its backups.
 
 ## Agent workspace
 
-Drag the dividers or focus them and use the arrow keys to resize the navigation, session list, recent list, and workspace panel. The Recent list starts with five entries and excludes active and unread sessions. Opening a completed conversation marks the displayed turn as read. Use a session's menu to pin, rename, or remove it. Pinned sessions appear first within their group. Removing a session archives it once active work has finished.
+Drag the dividers or focus them and use the arrow keys to resize the navigation, session list, recent list, and workspace panel. The Recent list starts with up to five read, inactive conversations that contain at least one turn. Opening a completed conversation marks the displayed turn as read. Use a session's menu to pin, rename, or remove it. Pinned sessions appear first within their group. You can remove and archive a session once all its turns are idle.
 
 Use the project selector to add a project or filter sessions. **All projects** includes recent sessions from every project in your account. Send a message from the welcome composer to create a session in the selected project, or in the default project when **All projects** is selected. Project names can contain up to 80 characters and must be unique within your account. Session search matches titles and project names.
 
 Use the More menu beside a project to open **Manage sandbox**. The page shows the provider, the current status, and the sandbox ID when available. From there you can create, destroy, or recreate the workspace and set a provider and template for the project. E2B projects can also override their timeout and timeout action. Empty fields inherit the instance defaults. Changing the provider, effective template, or timeout action destroys the current workspace, and the next use provisions a new one. Destroying or recreating a sandbox also closes its terminal shells. If the project configuration or selected sandbox has changed since you loaded the page, review the refreshed status before confirming again. Conversation history stays in Shinona.
 
-Removing a named project closes its terminals and destroys its retained sandbox before moving its sessions to the default project. Pending turns stop, and conversation history remains available. If sandbox cleanup fails, the project remains and its turns stay with it.
+You can remove a named project once it has no running turns. Removal closes its terminals and destroys its retained sandbox before stopping queued turns and moving its sessions to the default project. Conversation history remains available. If sandbox cleanup fails, the project remains and its turns stay with it.
 
 The workspace panel has **Changes & Commit**, **Git History**, and **Files**. Workspace inspection is available between turns. The agent or terminal provisions the project workspace on first use. Files supports folders and read-only UTF-8 previews. The Git panels use a repository at the selected workspace folder and support diffs, the latest 40 commits, and a local commit of selected paths. Unrelated staged changes stay staged.
 
@@ -82,7 +86,7 @@ If the project or working directory changes while you review changes, select the
 
 Chat renders assistant Markdown in a virtualized transcript. Each activity group expands directly to its thinking and tool calls. On success, the last activity button displays the elapsed time. Tool calls start collapsed, including failures. Chat errors appear as system messages. The composer handles queue and running state.
 
-Use **Revert message** under a user prompt once the session is idle. Confirm to remove that turn and all later turns from the transcript and future model context, and replace the composer draft with the selected prompt and images. Shinona retains the reverted records in SQLite and leaves workspace files and Git history in place.
+Use **Revert message** under a user prompt once the session is idle. Confirm to remove that turn and all later turns from the transcript and future model context, and replace the composer draft with the selected prompt and images. Shinona retains the reverted records in the database and leaves workspace files and Git history in place.
 
 ## Authentication
 
@@ -164,15 +168,15 @@ The model picker requires a model catalog. [OpenAI model listing reference](http
 ### Composer
 
 - Attach PNG, JPEG, or WebP images using the picker, paste, or drag and drop. A turn accepts up to four images totaling 4 MiB. The endpoint and model must support images. User messages load their images separately from the transcript. Model requests include earlier images when the model accepts them.
-- In **Options**, select the model, permissions, and thinking effort for the next turn. **Read only** exposes the sandbox read tool. **Workspace access** also exposes write, shell commands, and tools from the selected MCP server. Thinking effort depends on endpoint support. The context indicator updates when the model endpoint reports token usage. It shows the latest measured context usage and the model's context limit when available.
+- In **Options**, select the model, permissions, and thinking effort for the next turn. **Read only** exposes the sandbox read tool. **Workspace access** also exposes write, shell commands, and tools from the selected MCP servers. Thinking effort depends on endpoint support. The context indicator updates when the model endpoint reports token usage. It shows the latest measured context usage and the model's context limit when available.
 - In **Options**, use **Set as default** to save those three choices to your account for newly opened composers. **Reset to defaults** restores the saved choices in the current composer. If a saved model disappears from the catalog, the composer uses the account's default model.
 - A conversation restores the options and MCP servers from its latest submitted turn. The browser remembers each conversation's unsent selection for the signed-in account and restores it when the page reloads.
 - During a turn, the composer button stops the run when the draft is empty and queues the draft when it has text or an image. Right-click the queue button or press **Shift+F10** to open the action menu. In **Settings → Preferences**, choose **Queue** or **Steer** for Enter during a run. Steer supplies text to pi at its next checkpoint. Stopping an active turn leaves its queued turns intact.
-- Add, edit, and remove your remote servers in **Settings → MCP servers**. Enter a unique name, the Streamable HTTP endpoint URL, and choose **No authentication**, **Bearer token**, or **OAuth**. Each Shinona account can connect to an OAuth server from this page. The composer lets you enable multiple MCP servers. Each submission uses the current selections and exposes the selected servers’ remote tools with text results. [MCP transport reference](https://github.com/modelcontextprotocol/go-sdk/blob/v1.8.0/docs/protocol.md)
+- Add, edit, and remove your remote servers in **Settings → MCP servers**. Enter a unique name, the Streamable HTTP endpoint URL, and choose **No authentication**, **Bearer token**, or **OAuth**. Each Shinona account can connect to an OAuth server from this page. The composer lets you enable multiple MCP servers. Each submission uses the current selections and exposes the selected servers’ remote tools with text results. [MCP Streamable HTTP specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)
 
 For OAuth, save the server and select **Sign in**. Shinona discovers the authorization server and uses authorization code with PKCE S256. If the server requires a pre-registered client, register `SHINONA_WEB_ORIGIN` followed by `/auth/mcp/callback` as the redirect URL. Enter the registered client ID in the MCP server settings and provide the client secret if the registration requires one. Leave the client ID empty to use a Client ID Metadata Document or Dynamic Client Registration when the authorization server supports it. The metadata document requires Shinona to be reachable over HTTPS.
 
-Shinona saves each account's grant in SQLite and refreshes it when the provider issues a refresh token. **Disconnect** removes Shinona's saved grant. [MCP authorization specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization)
+Shinona saves each account's grant in the database and can refresh it when the provider issues a refresh token. **Disconnect** removes Shinona's saved grant. [MCP authorization specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization)
 
 Each account can configure up to 16 MCP servers. Server URLs must omit embedded credentials, queries, and fragments. **Remove all** clears the current account's server list and its saved grants. MCP responses can contain up to 4 MiB per JSON response or server-sent event, and up to 16 MiB per event stream. Tool discovery accepts up to 64 tools per server and reports an error if listing would require more than 64 pages.
 
@@ -182,11 +186,11 @@ Configure the E2B API key in **Settings → Sandbox**. The E2B template defaults
 
 Outbound access follows the E2B project or self-hosted network configuration. Shinona requests private ingress to obtain a traffic access token on self-hosted runtimes that issue credentials for private sandbox URLs. [E2B network controls](https://e2b.dev/resources/run-ai-generated-code-safely)
 
-Shinona saves the sandbox ID and its private data-plane tokens in SQLite for each account, project, and E2B control plane. Sessions without a named project use the account's default workspace. Configure the fallback active window and expiration action under **Settings → Sandbox** with **Timeout in seconds** and **On timeout**. Their startup values are `SHINONA_E2B_TIMEOUT` (300 seconds) and `SHINONA_E2B_ON_TIMEOUT` (`pause`). Each project can override either value. Shinona requests this window when connecting or creating a sandbox and renews it during turns and active terminal sessions. E2B runtime limits still apply. On expiration, **Pause** preserves the filesystem and memory, and **Kill** terminates the sandbox. The action is set when the sandbox is created. [E2B sandbox persistence](https://e2b.dev/docs/sandbox/persistence)
+Shinona saves the sandbox ID and its private data-plane tokens in the database for each account, project, and E2B control plane. Sessions without a named project use the account's default workspace. Configure the fallback active window and expiration action under **Settings → Sandbox** with **Timeout in seconds** and **On timeout**. Their startup values are `SHINONA_E2B_TIMEOUT` (300 seconds) and `SHINONA_E2B_ON_TIMEOUT` (`pause`). Each project can override either value. Shinona requests this window when connecting or creating a sandbox and renews it during turns and active terminal sessions. E2B runtime limits still apply. On expiration, **Pause** preserves the filesystem and memory, and **Kill** terminates the sandbox. The action is set when the sandbox is created. [E2B sandbox persistence](https://docs.e2b.dev/sandbox/persistence)
 
 If a project still has a sandbox on a previous E2B control plane, Shinona keeps the project and its remaining binding when removal cannot finish. An operator can restore the previous connection. Select E2B in **Manage sandbox**, destroy the old sandbox, then retry project removal. Repeat the cleanup for each control plane that still has a binding.
 
-Self-hosted deployments need to support the sandbox connect endpoint and auto-pause if **Pause** is selected. With **Pause**, when E2B reports that a saved sandbox is gone, the next turn tries to restore an existing snapshot. If none is usable or snapshot listing is unsupported, Shinona provisions a clean workspace from the configured template. With **Kill**, the next turn after expiration provisions directly from the template. Temporary outages and authentication errors leave the saved workspace association in place. [E2B snapshots](https://e2b.dev/docs/sandbox/snapshots)
+Self-hosted deployments need to support the sandbox connect endpoint and auto-pause if **Pause** is selected. With **Pause**, when E2B reports that a saved sandbox is gone, the next turn tries to restore an existing snapshot. If none is usable or snapshot listing is unsupported, Shinona provisions a clean workspace from the configured template. With **Kill**, the next turn after expiration provisions directly from the template. Temporary outages and authentication errors leave the saved workspace association in place. [E2B snapshots](https://docs.e2b.dev/sandbox/snapshots)
 
 For a self-hosted deployment, configure the endpoints as follows.
 
@@ -215,7 +219,7 @@ The session list uses `GET /api/v1/sessions`. Clients can send `If-None-Match` f
 
 `GET /api/v1/sessions/{id}/transcript` returns a Protobuf `TranscriptPage` with media type `application/protobuf`, including `stop_code` (`TRANSCRIPT_STOP_NONE` when active, `TRANSCRIPT_STOP_IDLE` when idle, or `TRANSCRIPT_STOP_NOT_FOUND` when unavailable) and `running_revision` when a turn is running. A page returns up to 30 turns and a cursor for fetching earlier turns with `beforeSequence`. Pages and incremental sync responses group turns using a 4 MiB budget for stored message data. A turn larger than the budget can be returned on its own.
 
-`POST /api/v1/sessions/{id}/transcript` accepts a Protobuf `TranscriptSyncRequest` (`application/protobuf`) carrying `known_turns` (up to 64 `TurnVersion` entries), `include_earlier_turn`, and `running_revision`, and returns a `TranscriptSyncResponse` containing `turn_ids`, only the `changed_turns` whose status, timestamp, or in-memory `running_revision` differs from the caller's state, `earlier_turn_id`, `stop_code`, and the current `running_revision`.
+`POST /api/v1/sessions/{id}/transcript` accepts a Protobuf `TranscriptSyncRequest` (`application/protobuf`) carrying `known_turns` (up to 64 `TurnVersion` entries), `include_earlier_turn`, and `running_revision`. It returns a `TranscriptSyncResponse` containing `turn_ids`, `changed_turns`, `earlier_turn_id`, `stop_code`, and the current `running_revision`. Changed turns include records new to the caller and records whose status, timestamp, or database-backed running revision differs.
 
 If the latest page contains only submissions that have never started, it can carry the most recent started turn in `earlier_turn`. Older pages still follow the cursor, and can include that turn in their normal sequence. Sync clients can set `include_earlier_turn` to receive the same record and its updates via `earlier_turn_id` using the usual version checks.
 
@@ -250,7 +254,7 @@ Firefox displays phase durations in the Network Timings panel in a secure contex
 | --- | --- |
 | Sign-in and OAuth | Session lookup and creation, OIDC token exchange and verification, MCP resource and issuer discovery, registration, and grant persistence. |
 | REST | Model discovery reports upstream HTTP, catalog decoding, normalization, and caller wait time. Workspace operations report sandbox acquisition, command execution, file reads, and release when used. |
-| SQLite-backed APIs | `sqlite` sums GORM statement durations, including row scanning, across the request. |
+| Database-backed APIs | `sqlite`, `mysql`, or `postgres` records database time, including row scanning, across the request. |
 | Transcript and attachments | Transcript admission wait, retrieval, stored turn JSON decoding (`transcript_json`), cache hits, and Protobuf encoding. Attachments report retrieval and image decoding. |
 | Terminals | HTTP terminal endpoints (`GET /api/terminal/v1`, `/stream`, `/create`, `/close`, `/input`, `/resize`) report completed lookup, registration, close, PTY input, and resize phases in `Server-Timing`. Terminal startup logs sandbox acquisition and PTY allocation when they finish. |
 
@@ -261,22 +265,28 @@ Firefox displays phase durations in the Network Timings panel in a secure contex
 | [internal/run](../internal/run) | Conversations, stored turns, per-account settings, and worker lifecycle. |
 | [internal/settings](../internal/settings) | Editable instance settings, environment fallbacks, partial overrides, and credential redaction. |
 | [internal/sandbox](../internal/sandbox) | Provider capabilities, workspace acquisition, file operations, process execution, optional interactive terminals, and release. |
-| [internal/adapter](../internal/adapter) | Gin REST, HTTP auth, OIDC, GORM/SQLite, sky-valley/pi, E2B, and the E2B data-plane client. |
+| [internal/adapter](../internal/adapter) | Gin REST, HTTP auth, OIDC, GORM stores for SQLite, MySQL, and PostgreSQL, sky-valley/pi, E2B, SSH Docker, and SCF dispatch. |
 | [web/src](../web/src) | Vue Router, Pinia, REST clients, UI components, and Ding notifications. |
 
-The API uses one Go process and one worker pool. A turn begins with one user submission and can include multiple model requests and tool calls. Each conversation can have up to eight pending turns, including one running turn. A running turn can receive up to 16 steering messages. `SHINONA_AGENT_WORKERS` sets how many turns a worker runs at once, defaults to 64, and accepts 1-64. Sessions run in parallel across projects, and only the order of turns within one conversation is preserved. The queue survives restart and interrupted runs become failed.
+A turn begins with one user submission and can include multiple model requests and tool calls. Each conversation can have up to eight active turns, including one running turn, and a running turn can hold up to 16 pending steering messages. Workers preserve order within a conversation. Sessions in the same project can run concurrently. An unexpired exclusive project lock for a sandbox change blocks new claims in that project.
+
+`SHINONA_ROLE=all` serves HTTP and runs local step workers. `SHINONA_ROLE=api` serves HTTP and dispatches steps to SCF. `SHINONA_ROLE=step` consumes SCF events when `SCF_RUNTIME_API` is set and polls the database locally otherwise. The step role starts without an HTTP listener. `SHINONA_AGENT_WORKERS` controls local step concurrency in `all` and polling `step` modes (default 64, range 1–64). The local step budget defaults to disabled in `all` mode and 240 seconds in polling `step` mode. A split SCF deployment pairs an HTTP function such as `api-fn` with an Event function such as `step-fn`. See [Separate SCF API and step workers](#separate-scf-api-and-step-workers).
+
+Each worker claim uses a renewable database lease to execute one Pi `RunStep`. A step advances one model iteration and its tool calls, resumes pending tool calls, or finishes the turn. The database stores progress at checkpoints in `step_index`, `agent_messages`, `checkpoint_parts`, and `compacted_context`. It also stores steering in `run_steering_messages` and stop requests in `stop_requested_at`. A step with work remaining yields its lease for another step. After shutdown or lease expiry, a worker can resume from the last saved checkpoint. A lease sweep recovers expired claims and dispatches eligible runs whose events were lost. If a run's lease expires with a stop request pending, the sweep marks it stopped.
+
+On E2B and SSH Docker, `bash` jobs are stored in the sandbox and keyed by run ID and `tool_call_id`. When a worker yields, a later step can reattach to the same command or read its saved result while the sandbox and job state remain available.
 
 Shinona shows current activity and completed steps as Pi runs. The completed steps remain available in the conversation. Preview text and tool output can use up to 8 KiB each, and tool input can use up to 4 KiB.
 
-Pi prepares the conversation for the selected model and compacts long histories when the model's context window is known. SQLite saves Pi's compacted context alongside the turn. Later requests resume from the latest applicable compacted context and replay the messages after it. When another compaction is needed, Pi updates the saved summary with newer history. Reverted turns and submissions cancelled before processing stay out of model history. The conversation list returns the newest 30 sessions.
+Pi prepares the conversation for the selected model and compacts long histories when the model's context window is known. The database saves Pi's compacted context alongside the turn. Later requests resume from the latest applicable compacted context and replay the messages after it. When another compaction is needed, Pi updates the saved summary with newer history. Reverted turns and submissions cancelled before processing stay out of model history. The conversation list returns up to 30 sessions in the selected scope, ordered by pin status and then recency.
 
-The worker runs until the agent finishes or errors, the user stops it, or the server shuts down. A model request fails after three minutes without progress. For event streams, new text, reasoning, tool call activity, or a higher completion-token count resets the idle timer. For JSON completions, incoming non-whitespace data resets it. Each request accepts up to 32 MiB of event-stream data, 8 MiB of JSON completion data, or 64 KiB of HTTP error details. If a stream exceeds its limit, text already received stays in the conversation. Model endpoints enforce their own context windows, output defaults, and quotas.
+A model request fails after three minutes without progress. For event streams, new text, reasoning, tool call activity, or a higher completion-token count resets the idle timer. For JSON completions, incoming non-whitespace data resets it. Each request accepts up to 32 MiB of event-stream data, 8 MiB of JSON completion data, or 64 KiB of HTTP error details. If a stream exceeds its limit, text already received stays in the conversation. Model endpoints enforce their own context windows, output defaults, and quotas.
 
-Tools accept an optional integer `timeout` in seconds from the tool call. Without one, the tool inherits turn cancellation. MCP tools with a native timeout parameter use their own schema. Tool errors are sent to the assistant with any captured output. Workspace cleanup and result persistence keep separate deadlines.
+Tools with object schemas accept an optional positive integer `timeout` in seconds. Without a tool deadline, the tool inherits the step's cancellation context. MCP tools with a native timeout parameter use their own schema. Tool errors are sent to the assistant with any captured output. Workspace cleanup and result persistence keep separate deadlines.
 
-SQLite stores conversations, thinking previews, and tool previews. Prompts are limited to 8,000 Unicode code points, image attachments to four images totaling 4 MiB per submission, and REST request bodies to 6 MiB. The initial workspace tools are text read, text write, and the `bash` command tool. The command tool uses Bash when available and falls back to `sh`. File tool operations are capped at 64 KiB and command output at 16 KiB per stream.
+The database stores conversations, thinking previews, and tool previews. Prompts are limited to 8,000 Unicode code points, image attachments to four images totaling 4 MiB per submission, and REST JSON request bodies to 6 MiB. The built-in workspace tools are text read, text write, and the `bash` command tool. The command tool uses Bash when available and falls back to `sh`. File tool operations are capped at 64 KiB and command output at 16 KiB per stream.
 
-The API listens where `SHINONA_ADDR` points. The skeleton uses Vite for frontend development and has process-level sign-in throttling. Production serving, distributed rate limiting, provider quotas, and multi-worker coordination are outside this pass.
+The API listens on `SHINONA_ADDR`. Each interactive terminal's PTY connection and output buffer live in the API process that opened it, and the browser receives its output over SSE. Terminal requests for an open tab must reach that process. OIDC sign-in throttling also uses per-process state.
 
 Existing pre-login runs stay private until an operator assigns them. Stop the server, use the same database, and run `go run ./cmd/shinona adopt-legacy USER_ID`. Each old run becomes its own conversation. Old unfinished runs are imported as failed. The command preserves completed prompts and results.
 
@@ -286,58 +296,55 @@ Shinona uses the [Apache License 2.0](../LICENSE). See [Contributing](../CONTRIB
 
 ## Deploy
 
-`.github/workflows/deploy.yml` builds the frontend (`web/dist`), tests the deployment script and embedded frontend, builds a static binary, and verifies `scf_bootstrap` against MySQL. A push to `main` or a manual run on `main` deploys when `SCF_DEPLOY_ENABLED` is `true`. A pull request runs the tests and frontend build, builds the archive, checks it, and uploads the workflow artifact without touching a function.
+[The deploy workflow](../.github/workflows/deploy.yml) builds and checks a shared archive for Tencent Cloud SCF. It deploys on pushes or manual runs on `main` when `SCF_DEPLOY_ENABLED=true`. Pull requests run the same build, tests, and packaging checks and upload the workflow artifact.
 
-The function does not need SQLite and serves the web UI directly, so the deployment builds `web/dist` with Node.js 24 and compiles Go with `-tags "nosqlite embedweb"`. Dropping SQLite removes the cgo driver, so `CGO_ENABLED=0` produces a static binary of about 61 MB that serves the SPA alongside `/auth/*` and `/api/*`. During the MySQL startup probe, the workflow verifies that `/`, `/login`, and the embedded `/assets/*` bundles return HTTP `200`, while unknown `/api/*`, `/auth/*`, and `/assets/*` paths return `404`. A normal `go build` and `go test` keep SQLite and omit the embedded web assets.
+The workflow builds `web/dist` with Node.js 24 and compiles a static Linux amd64 binary with `CGO_ENABLED=0` and `-tags "nosqlite embedweb"`. It tests the deployment script and embedded frontend and checks that the binary refuses SQLite paths. A MySQL startup probe runs `scf_bootstrap` and verifies the SPA routes and bundles return HTTP `200` and unknown API, auth, and asset routes return `404`. The archive contains `shinona`, `scf_bootstrap`, and `bootstrap` and must be under 50,000,000 bytes. A default Go build includes SQLite and omits the embedded web assets.
 
-The archive is about 19 MB, so the deploy step uploads it to a COS bucket and updates the function from COS. The object key carries the archive digest (`shinona/<sha256>.zip`), so a new archive never reuses an object that an older function version reads. Before uploading, the step checks the bucket region and checks whether an object with that digest and matching size already exists in COS, skipping re-upload when it matches. COS leaves `LocationConstraint` blank for a bucket in the default region, so a blank answer means the region matches; a different region aborts, non-retryable COS errors (such as `NoSuchBucket` or `BucketAccelerateNotEnabled`) abort immediately, and transient lookup failures warn and continue. Uploads run in 1 MiB parts over 2 connections with a 90 second timeout, 5 SDK retries per part, and up to 6 resumable attempts; the fixed digest key lets each attempt resume already-uploaded parts. By default, the COS client addresses the regional bucket endpoint directly (`SCF_COS_ACCELERATE` defaults to `false`). Set `SCF_COS_ACCELERATE` to `true` only after enabling COS Global Acceleration on the bucket; the client then routes through `Endpoint="cos.accelerate.myqcloud.com"`. After uploading, the step reads the object back and stops when its size differs from the archive.
+The [deploy script](../.github/scf/deploy.py) uploads the archive once to COS at `shinona/<sha256>.zip` and uses that object for every configured function. It checks the bucket region, accepts a blank region, and aborts on a reported mismatch or a non-retryable COS error. It skips the upload if the digest object already has the expected size. Uploads use 1 MiB parts, two threads, a 90-second SDK timeout, five SDK retries, and up to six upload attempts. The script verifies the uploaded size using COS object metadata.
 
-The script queries `GetFunction` (via its top-level `Status` field). If the API function does not exist yet (`ResourceNotFound.Function`), it calls `CreateFunction` to create an `HTTP` function (defaulting to runtime `Go1`, overridable via `SCF_RUNTIME`) from the uploaded COS archive with `PublicNetStatus=ENABLE`, `VpcConfig`, `Environment`, and the configured memory and timeout, then waits for `Active`. Otherwise it waits for the existing function to be idle, calls `UpdateFunctionCode` with `Code.CosBucketName` (with the trailing `-<APPID>` suffix stripped for SCF), `Code.CosObjectName`, and `Code.CosBucketRegion`, waits for `Active`, and then calls `UpdateFunctionConfiguration` with `Environment`, `MemorySize`, `Timeout`, and `VpcConfig` before settling to `Active` again.
+The script creates missing functions with the configured VPC, environment, memory, and timeout, and enables public networking. For existing functions, it polls `GetFunction` for an idle state, updates the code from COS, waits for `Active`, and then updates the configuration and waits again. It can retry deployment from `UpdateFailed`. It checks the function types when both functions are configured and requires `CustomRuntime` for an existing Event worker.
 
-The function keeps its data in MySQL. An instance owns one process, and a container file system does not outlive the instance, so a local file would lose every table on a cold start.
-
-Set these repository variables:
+Configure the GitHub Actions variables below.
 
 | Variable | Meaning |
 | --- | --- |
-| `SCF_DEPLOY_ENABLED` | `true` lets a push to `main` deploy |
+| `SCF_DEPLOY_ENABLED` | `true` enables deployment on `main` |
 | `SCF_REGION` | Function region, such as `ap-guangzhou` |
-| `SCF_FUNCTION_NAME` | Function to create or update |
+| `SCF_FUNCTION_NAME` | HTTP function to create or update |
 | `SCF_VPC_ID` | VPC that reaches the MySQL instance |
 | `SCF_SUBNET_ID` | Subnet in that VPC |
 | `SCF_COS_BUCKET` | Full COS bucket name with `-<APPID>`, such as `build-artifacts-1305064538` (the deploy script strips `-<APPID>` for SCF) |
 | `SCF_COS_REGION` | COS region; the function region is used when empty |
 | `SCF_COS_ACCELERATE` | `true` uses `cos.accelerate.myqcloud.com` (requires Global Acceleration enabled on the bucket); defaults to `false` |
 | `SCF_NAMESPACE` | Optional SCF namespace; defaults to `default` |
-| `SCF_RUNTIME` | Optional SCF runtime when creating a function (such as `Go1` or `Nodejs18.15`); defaults to `Go1` |
-| `SCF_MEMORY_SIZE` | Optional memory in MB when creating or updating a function (64 or 128–3072 in steps of 128); defaults to `64` |
-| `SCF_TIMEOUT` | Optional function execution timeout in seconds (1–900), defaulting to `300` |
-| `SCF_STEP_FUNCTION_NAME` | Optional Event function name for separate step workers |
+| `SCF_RUNTIME` | Runtime for a new HTTP function, defaulting to `Go1` |
+| `SCF_MEMORY_SIZE` | HTTP function memory in MB (64 or 128–3072 in steps of 128), defaulting to `64` |
+| `SCF_TIMEOUT` | HTTP function execution timeout in seconds (1–900), defaulting to `300` |
+| `SCF_STEP_FUNCTION_NAME` | Optional Event function name for separate step workers. It must differ from `SCF_FUNCTION_NAME`. |
 | `SCF_STEP_MEMORY_SIZE` | Optional positive step function memory in MB, defaulting to `256` |
 | `SCF_STEP_TIMEOUT` | Optional step execution timeout in seconds (1–900), defaulting to `300` |
-| `SCF_SWEEP_CRON` | Optional Tencent seven-field cron expression for the step sweep timer |
+| `SCF_SWEEP_CRON` | Optional Tencent seven-field cron expression for the Event function's sweep timer |
 
-Set these repository secrets:
+Configure the GitHub Actions secrets below.
 
 | Secret | Meaning |
 | --- | --- |
-| `TENCENT_SECRET_ID` | Credential for the function API |
-| `TENCENT_SECRET_KEY` | Credential secret |
-| `SCF_RUNTIME_ENV` | Environment of the function, one `KEY=VALUE` per line |
-| `SCF_DEPLOY_VARS` | Optional replacement for `SCF_RUNTIME_ENV` in the same format |
+| `TENCENT_SECRET_ID`, `TENCENT_SECRET_KEY` | Deployment credentials the workflow uses for the Tencent SCF and COS APIs |
+| `SCF_RUNTIME_ENV` | Function runtime environment, one `KEY=VALUE` per line |
+| `SCF_DEPLOY_VARS` | Optional complete replacement for `SCF_RUNTIME_ENV` in the same format. It takes precedence when set. |
 
-The runtime settings must include `SHINONA_DATABASE` with a MySQL URL, such as `mysql://user:password@host:3306/shinona`, and `SHINONA_WEB_ORIGIN` with the origin that reaches the function. The deploy script defaults `TZ` to `Asia/Shanghai` (UTC+8), skips empty optional values (`KEY=`), and omits Tencent deploy credential keys from the runtime environment. The deploy step refuses the change when either required key is missing, or when the database is not a MySQL URL.
+The deploy script requires `SHINONA_DATABASE` to contain a MySQL URL, such as `mysql://user:password@host:3306/shinona`, and `SHINONA_WEB_ORIGIN` to contain the browser origin for the HTTP function. MySQL must be reachable through the configured VPC and subnet. The database account needs privileges to create the schema and apply migrations. Function instances share MySQL across cold starts. The script defaults `TZ` to `Asia/Shanghai` (UTC+8), skips empty optional values (`KEY=`), and filters Tencent credential names such as `TENCENT_SECRET_ID` and `TENCENTCLOUD_SECRETID` out of the supplied runtime settings.
 
-The MySQL account needs the right to create tables, because the function creates its schema on the first start. The database has to be reachable from `SCF_VPC_ID`.
-
-`scf_bootstrap` defaults `SHINONA_ADDR` to `0.0.0.0:9000` before starting `shinona`. The server rejects a request whose host differs from `SHINONA_WEB_ORIGIN`, which blocks DNS rebinding.
+[The HTTP bootstrap](../.github/scf/scf_bootstrap) defaults `SHINONA_ADDR` to `0.0.0.0:9000` and runs `shinona`. The server checks the request host against `SHINONA_WEB_ORIGIN`, with a loopback exception for local development.
 
 ### Separate SCF API and step workers
 
-Shinona defaults to `SHINONA_ROLE=all`, which serves HTTP and runs step workers in the same process. Set `SCF_STEP_FUNCTION_NAME` to deploy a separate Event function with `Runtime=CustomRuntime` and a `bootstrap` that runs `shinona scf-step`. Both functions use the same COS archive and database. The deployer sets `SHINONA_ROLE` to `api` and `step` respectively, sets `SHINONA_SCF_STEP_FUNCTION` on both, and fills in any missing `SHINONA_SCF_NAMESPACE` and `SHINONA_SCF_REGION` from the deployment.
+With only `SCF_FUNCTION_NAME` configured, the HTTP function uses Shinona's default `all` role unless the runtime settings override it. Set `SCF_STEP_FUNCTION_NAME` to deploy a separate Event worker first, with `Runtime=CustomRuntime` and handler `bootstrap`. Both functions use the same archive and MySQL settings. The deploy script assigns `SHINONA_ROLE=api` and `SHINONA_ROLE=step`, sets `SHINONA_SCF_STEP_FUNCTION` to the Event function name on both, and fills in any missing `SHINONA_SCF_NAMESPACE` and `SHINONA_SCF_REGION` from the deployment. Set `SHINONA_SCF_QUALIFIER` if Invoke should target a version or alias. Outside the deploy script's injected defaults, the client uses namespace `default` and falls back to `TENCENTCLOUD_REGION`, then `ap-guangzhou`, for the region.
 
-Set `SHINONA_SCF_STEP_FUNCTION` to the Event function name on both functions. Set `SHINONA_SCF_NAMESPACE` and `SHINONA_SCF_QUALIFIER` if the worker uses a nondefault namespace or a version or alias. `SHINONA_SCF_REGION` falls back to `TENCENTCLOUD_REGION`, then `ap-guangzhou`. Both functions need credentials authorized to call SCF Invoke. Shinona can use Tencent's injected `TENCENTCLOUD_SECRETID`, `TENCENTCLOUD_SECRETKEY`, and `TENCENTCLOUD_SESSIONTOKEN`, or explicit `SHINONA_SCF_SECRET_ID`, `SHINONA_SCF_SECRET_KEY`, and `SHINONA_SCF_SESSION_TOKEN` values.
+Both functions need runtime permission to invoke the Event function. You can attach a CAM execution role with SCF Invoke permission to each function. Shinona reads the injected `TENCENTCLOUD_SECRETID`, `TENCENTCLOUD_SECRETKEY`, and `TENCENTCLOUD_SESSIONTOKEN`. To use explicit credentials, set both `SHINONA_SCF_SECRET_ID` and `SHINONA_SCF_SECRET_KEY` in the runtime settings and include `SHINONA_SCF_SESSION_TOKEN` for temporary credentials. Explicit credentials take precedence over role credentials. [Tencent SCF roles and authorization](https://www.tencentcloud.com/document/product/583/38176)
 
-Set `SCF_SWEEP_CRON` to configure the `shinona-step-sweep` timer on the Event function. It recovers expired leases and dispatches eligible steps when the API is idle. The worker uses a 45-second lease by default, configurable with `SHINONA_STEP_LEASE_TTL`. The SCF runtime's reported invocation limit determines the budget when available, with time reserved for yielding and dispatching the next step. The fallback budget is 240 seconds. Set `SHINONA_STEP_BUDGET` to pin a budget. A value of `0` disables it.
+Set `SCF_SWEEP_CRON` to create or reconcile the `shinona-step-sweep` timer on the Event function's `$LATEST`. It recovers expired leases and dispatches eligible steps even when there is no API traffic. Omitting the cron leaves any existing timer in place. The API also triggers recovery opportunistically on submissions, stop requests, and paged transcript requests.
 
-Starting `shinona` with `SHINONA_ROLE=step` uses Custom Runtime mode when `SCF_RUNTIME_API` is set. Otherwise it runs local polling workers without an HTTP listener. Those workers use the same lease and 240-second budget defaults. [Tencent Custom Runtime documentation](https://indonesia.tencentcloud.com/document/product/583/38129)
+The [Event bootstrap](../.github/scf/bootstrap) runs `shinona scf-step`. This command connects to SCF's `SCF_RUNTIME_API` and waits for an invocation. Workers use a renewable 45-second lease by default. Set `SHINONA_STEP_LEASE_TTL` to change it. When the runtime supplies a valid `SCF-Function-Time-Limit-In-Ms` or `Time_Limit_In_Ms` header, the default step budget is 80% of that limit, capped at the limit minus 45 seconds when that difference is positive. The fallback is 240 seconds. Set `SHINONA_STEP_BUDGET` to pin the budget, or set it to `0` to disable Shinona's budget. The SCF invocation still has its own time limit. [Tencent Custom Runtime documentation](https://www.tencentcloud.com/document/product/583/38129)
+
+API and step processes pick up saved instance settings on access after the [five-second refresh TTL](#settings).

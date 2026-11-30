@@ -1,6 +1,6 @@
 # Contributing
 
-Keep account workflows in `internal/auth` and conversation behavior in `internal/run`. Transport, ORM, provider, and pi types belong in their adapters. Scope account data by the authenticated account ID. Agent commands go through `sandbox.Workspace.Exec`. Go lint enforces domain import boundaries and rejects `os/exec` in app code.
+Keep account workflows in `internal/auth` and conversation behavior in `internal/run`. Transport, ORM, provider, and pi types belong in their adapters. Scope account data by the authenticated account ID. Agent commands use the sandbox execution interfaces, including `sandbox.DurableExecWorkspace` for resumable shell jobs. Go lint enforces domain import boundaries and rejects `os/exec` in app code.
 
 ## Vue components and feedback
 
@@ -33,7 +33,7 @@ Both builds must stay green. A test that needs SQLite carries `//go:build !nosql
 
 ## Database engine tests
 
-Tests that need a database ask `internal/dbtest` for an isolated one. Never pass `":memory:"` or a `t.TempDir()` path to a store constructor. Select the engine with `SHINONA_TEST_DATABASE`, which accepts `sqlite` and defaults to it.
+Tests that need a database ask `internal/dbtest` for an isolated one. Never pass `":memory:"` or a `t.TempDir()` path to a store constructor. Select the engine with `SHINONA_TEST_DATABASE` (`sqlite`, `mysql`, or `postgres`). The default is `sqlite` with the standard build and `mysql` with `-tags nosqlite`.
 
 ```go
 repo, err := Open(ctx, dbtest.DSN(t))

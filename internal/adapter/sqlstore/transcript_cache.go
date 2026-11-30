@@ -99,8 +99,8 @@ func transcriptState(ctx context.Context, db *gorm.DB, owner, id string) (*run.T
 	return &state, nil
 }
 
-// Completed turns are immutable. Validate the visible head and summary in the
-// same SQLite snapshot, including writes made by another repository.
+// Completed turns are immutable. Read the visible head and summary in one
+// query, including writes made by another repository.
 const transcriptHeadQuery = `SELECT project_id, title, turn_count,
 	created_at, updated_at, pinned, custom_title, read_through,
 	EXISTS (SELECT 1 FROM runs WHERE session_id = agent_sessions.id AND status IN ('QUEUED', 'RUNNING')),

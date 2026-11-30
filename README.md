@@ -24,14 +24,14 @@
 
 ## Features
 
-- Organize multi-turn conversations by project and stream agent replies and tool output as they arrive.
-- Share an E2B workspace across each project's sessions, with interactive terminals, files, and Git changes.
+- Organize multi-turn conversations by project, follow replies and tool output as they arrive, and resume interrupted runs from saved steps.
+- Share an E2B sandbox or an SSH-hosted Docker container across each project's sessions, with interactive terminals, files, and Git changes.
 - Connect an OpenAI-compatible model endpoint and select MCP servers in the composer.
 - Sign in with OpenID Connect and use the UI in English, Simplified Chinese, or Traditional Chinese.
 
 ## Quick Start
 
-Install Go 1.26.2 or later, a C compiler for SQLite, and Node.js 24 with npm. Node.js 22.13 or later in the 22.x series also works.
+Install Go 1.26.2 or later, a C compiler for the default SQLite-enabled build, and Node.js 24 or later with npm. Node.js 22.13 or later in the 22.x series also works.
 
 1. Register an OpenID Connect client with callback URL `http://127.0.0.1:5173/auth/oauth/callback`. Set `SHINONA_OAUTH_ISSUER`, `SHINONA_OAUTH_CLIENT_ID`, and `SHINONA_OAUTH_CLIENT_SECRET` in the checkout root’s `.env`, then start the API.
 
@@ -48,9 +48,13 @@ Install Go 1.26.2 or later, a C compiler for SQLite, and Node.js 24 with npm. No
 
 3. Sign in at [http://127.0.0.1:5173](http://127.0.0.1:5173). On a new installation, the first successful sign-in becomes an administrator.
 4. In **Settings → Model**, set an OpenAI-compatible base URL and API key. Fetch the model list and select a default model.
-5. In **Settings → Sandbox**, set the E2B API key. For self-hosted E2B, also set its control-plane URL.
+5. For E2B, set the API key in **Settings → Sandbox** and add the control-plane URL if you self-host E2B. For SSH, add a Docker host in **Settings → SSH servers** and select it under the project's **Manage sandbox** menu.
 
 See the [guide](docs/guide.md) for OIDC account pre-creation, upgrades, LAN preview, MCP, and workspace configuration. [.env.example](.env.example) lists the startup variables.
+
+## Deployment
+
+`SHINONA_DATABASE` accepts a SQLite path, a MySQL URL, or a PostgreSQL URL. The default `SHINONA_ROLE=all` serves HTTP and executes agent steps in one process. On Tencent Cloud SCF, an HTTP function (`SHINONA_ROLE=api`) and an Event function (`SHINONA_ROLE=step`) can share a MySQL database. See the [deployment guide](docs/guide.md#deploy).
 
 ## Star History
 
