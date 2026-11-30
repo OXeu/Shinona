@@ -503,3 +503,85 @@ test('sessionApi.sync falls back to GET transcript when sync references an unkno
   assert.equal(page.session.turns[0].id, 'unknown-turn')
   assert.equal(page.stopCode, 'idle')
 })
+
+test('transcript sync keeps the snapshot on 204 and clears validators on invalidate and retry', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  browser(t)
+  const header = 'X-Shinona-Sync-Tag'
+  const page = transcriptResponse('Initial', { runningRevision: 'rev-1' })
+  page.headers.set(header, 'page-tag')
+  const replies = [
+    page,
+    new globalThis.Response(null, { status: 204 }),
+    new globalThis.Response(null, { status: 204 }),
+    syncResponse({ runningRevision: 'rev-2' }),
+    syncResponse({ runningRevision: 'rev-3' }),
+  ]
+  replies[3].headers.set(header, 'sync-tag')
+  const requests = []
+  const fetch = t.mock.method(globalThis, 'fetch', async (_, init) => {
+    const tag = new globalThis.Headers(init.headers).get(header)
+    const revision = init.body ? fromBinary(TranscriptSyncRequestSchema, init.body).runningRevision : null
+    requests.push([tag, revision])
+    return replies.shift()
+  })
+  const { sync, updates } = sessionUpdates(t)
+  await updates.refresh()
+
+  for (let poll = 0; poll < 2; poll++) {
+    t.mock.timers.tick(2_500)
+    await setImmediate()
+    assert.equal(fetch.mock.callCount(), poll + 2)
+    assert.equal(sync.mock.callCount(), 1)
+    assert.deepEqual(requests.at(-1), ['page-tag', 'rev-1'])
+  }
+
+  updates.invalidate()
+  await updates.refresh()
+  assert.deepEqual(requests.at(-1), [null, ''])
+  assert.equal(sync.mock.callCount(), 2)
+
+  updates.retryNow()
+  await setImmediate()
+  assert.deepEqual(requests.at(-1), [null, ''])
+  assert.equal(sync.mock.callCount(), 3)
+})
+
+test('a sync response supplies the validator for the next poll', async (t) => {
+  browser(t)
+  const header = 'X-Shinona-Sync-Tag'
+  const replies = [transcriptResponse(), syncResponse(), new globalThis.Response(null, { status: 204 })]
+  replies[1].headers.set(header, 'sync-tag')
+  const tags = []
+  t.mock.method(globalThis, 'fetch', async (_, init) => {
+    tags.push(new globalThis.Headers(init.headers).get(header))
+    return replies.shift()
+  })
+  const { sync, updates } = sessionUpdates(t)
+  await updates.refresh()
+  await updates.refresh()
+  await updates.refresh()
+  assert.deepEqual(tags, [null, null, 'sync-tag'])
+  assert.equal(sync.mock.callCount(), 2)
+})
+
+test('an unchanged idle transcript stays stopped', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  browser(t)
+  const header = 'X-Shinona-Sync-Tag'
+  const page = transcriptResponse('Idle', { session: { id: 'session', active: false } })
+  page.headers.set(header, 'idle-tag')
+  const fetch = t.mock.method(globalThis, 'fetch', async (_, init) => {
+    if (init.method === 'GET') return page
+    assert.equal(new globalThis.Headers(init.headers).get(header), 'idle-tag')
+    return new globalThis.Response(null, { status: 204 })
+  })
+  const { sync, updates } = sessionUpdates(t)
+  await updates.refresh()
+  await updates.refresh()
+  t.mock.timers.tick(30_000)
+  updates.wake()
+  await setImmediate()
+  assert.equal(sync.mock.callCount(), 1)
+  assert.equal(fetch.mock.callCount(), 2)
+})

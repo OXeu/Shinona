@@ -24,11 +24,14 @@ export async function request(
 }
 
 export async function requestBinary(
-  path: string, contentType: string, body: Uint8Array<ArrayBuffer>, signal?: AbortSignal, method = 'POST',
+  path: string, contentType: string, body: Uint8Array<ArrayBuffer>, signal?: AbortSignal,
+  method = 'POST', extraHeaders?: HeadersInit,
 ): Promise<Response> {
+  const headers = new Headers(extraHeaders)
+  headers.set('Content-Type', contentType)
   return checkedFetch(path, {
     method,
-    headers: { 'Content-Type': contentType },
+    headers,
     body,
     signal,
   })

@@ -150,12 +150,22 @@ function steeringPath(sessionId: string, runId: string, messageId: string) {
 }
 
 type TranscriptStopCode = 'none' | 'idle' | 'not-found'
+const transcriptSyncTagHeader = 'X-Shinona-Sync-Tag'
 
 interface TranscriptPage {
   session: AgentSession | null
   sandboxSettings: SandboxSettings
   stopCode: TranscriptStopCode
   runningRevision: string
+  syncTag: string
+  unchanged?: false
+}
+
+interface UnchangedTranscript {
+  unchanged: true
+  stopCode: 'none' | 'idle'
+  runningRevision: string
+  syncTag: string
 }
 
 function decodeStopCode(code: ProtoTranscriptStopCode, hasSession: boolean): TranscriptStopCode {
@@ -181,12 +191,13 @@ async function transcriptPage(id: string, signal: AbortSignal, beforeSequence?: 
     sandboxSettings: decodeSandboxSettings(page.sandboxSettings),
     stopCode: decodeStopCode(page.stopCode, !!page.session),
     runningRevision: page.runningRevision,
+    syncTag: response.headers.get(transcriptSyncTagHeader) ?? '',
   }
 }
 
 async function syncTranscript(
-  id: string, current: AgentSession, runningRevision: string, signal: AbortSignal,
-): Promise<TranscriptPage> {
+  id: string, current: AgentSession, runningRevision: string, signal: AbortSignal, syncTag: string,
+): Promise<TranscriptPage | UnchangedTranscript> {
   const known = current.turns.slice(-30)
   if (current.earlierTurn) known.push(current.earlierTurn)
   const payload = new Uint8Array(toBinary(TranscriptSyncRequestSchema, create(TranscriptSyncRequestSchema, {
@@ -199,7 +210,12 @@ async function syncTranscript(
     'application/protobuf',
     payload,
     transcriptRequestSignal(signal),
+    'POST',
+    syncTag ? { [transcriptSyncTagHeader]: syncTag } : undefined,
   )
+  if (response.status === 204) {
+    return { unchanged: true, syncTag, runningRevision, stopCode: current.active ? 'none' : 'idle' }
+  }
   if (response.headers.get('Content-Type')?.split(';', 1)[0] !== 'application/protobuf') {
     throw new Error('Unexpected transcript content type.')
   }
@@ -208,7 +224,7 @@ async function syncTranscript(
   const stopCode = decodeStopCode(sync.stopCode, !!sync.session)
   const sandboxSettings = decodeSandboxSettings(sync.sandboxSettings)
   if (!sync.session || stopCode === 'not-found') {
-    return { session: null, sandboxSettings, stopCode: 'not-found', runningRevision: '' }
+    return { session: null, sandboxSettings, stopCode: 'not-found', runningRevision: '', syncTag: '' }
   }
   const previous = new Map(current.turns.map((turn) => [turn.id, turn]))
   if (current.earlierTurn) previous.set(current.earlierTurn.id, current.earlierTurn)
@@ -235,13 +251,14 @@ async function syncTranscript(
     sandboxSettings,
     stopCode,
     runningRevision: sync.runningRevision,
+    syncTag: response.headers.get(transcriptSyncTagHeader) ?? '',
   }
 }
 
 export const sessionApi = {
   detail: (id: string, signal: AbortSignal) => transcriptPage(id, signal),
-  sync: (id: string, current: AgentSession, runningRevision: string, signal: AbortSignal) =>
-    syncTranscript(id, current, runningRevision, signal),
+  sync: (id: string, current: AgentSession, runningRevision: string, signal: AbortSignal, syncTag = '') =>
+    syncTranscript(id, current, runningRevision, signal, syncTag),
   olderTurns: (id: string, beforeSequence: number, signal: AbortSignal) =>
     transcriptPage(id, signal, beforeSequence),
   create: (project: ProjectTarget, signal?: AbortSignal) =>

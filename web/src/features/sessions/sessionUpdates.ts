@@ -20,6 +20,7 @@ export class SessionUpdates {
   private fetching?: AbortController
   private snapshot?: AgentSession
   private runningRevision = ''
+  private syncTag = ''
   private stopped = false
   private paused = false
   private retrying = false
@@ -34,6 +35,7 @@ export class SessionUpdates {
   invalidate() {
     this.revision++
     this.runningRevision = ''
+    this.syncTag = ''
     this.stopped = false
   }
 
@@ -70,10 +72,9 @@ export class SessionUpdates {
 
   retryNow() {
     if (this.signal.aborted) return
-    this.stopped = false
+    this.invalidate()
     this.paused = false
     this.retrying = false
-    this.runningRevision = ''
     this.retry.reset()
     void this.refresh()
   }
@@ -96,6 +97,11 @@ export class SessionUpdates {
     }, delay)
   }
 
+  private follow(stopCode: 'none' | 'idle') {
+    this.stopped = stopCode === 'idle'
+    if (!this.stopped) this.scheduleAfter(pollInterval)
+  }
+
   async refresh() {
     if (this.fetching || document.hidden || this.signal.aborted) return
     this.stopped = false
@@ -107,7 +113,7 @@ export class SessionUpdates {
     const revision = this.revision
     try {
       const result = this.snapshot
-        ? await sessionApi.sync(this.id, this.snapshot, this.runningRevision, signal)
+        ? await sessionApi.sync(this.id, this.snapshot, this.runningRevision, signal, this.syncTag)
         : await sessionApi.detail(this.id, signal)
       if (signal.aborted || document.hidden) return
       this.retrying = false
@@ -116,22 +122,23 @@ export class SessionUpdates {
         this.scheduleAfter(0)
         return
       }
+      if (result.unchanged) {
+        this.follow(result.stopCode)
+        return
+      }
       if (result.stopCode === 'not-found' || !result.session) {
         this.stopped = true
         this.snapshot = undefined
         this.runningRevision = ''
+        this.syncTag = ''
         await this.callbacks.missing()
         return
       }
       this.snapshot = result.session
       this.runningRevision = result.runningRevision
+      this.syncTag = result.syncTag
       this.callbacks.sync({ ...result.session, turns: [...result.session.turns] }, result.sandboxSettings.selected)
-      if (result.stopCode === 'idle') {
-        this.stopped = true
-      } else {
-        this.stopped = false
-        this.scheduleAfter(pollInterval)
-      }
+      this.follow(result.stopCode)
     } catch (error) {
       if (signal.aborted || document.hidden) return
       if (error instanceof HttpError && error.status === 401) {
