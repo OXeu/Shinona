@@ -14,7 +14,7 @@ interface HeaderContext {
 function createWorkbench(active: () => boolean, sessionId: () => string | undefined) {
   const compact = useMediaQuery(breakpoints.session)
   const desktopSessions = ref(true)
-  const desktopWorkspace = ref(true)
+  const desktopWorkspace = ref(false)
   const compactPane = ref<'sessions' | 'workspace' | null>(null)
   const view = ref<WorkspaceView>('changes')
   const repositoryView = ref<RepositoryView>('changes')

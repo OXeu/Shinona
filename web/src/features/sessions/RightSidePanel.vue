@@ -18,13 +18,19 @@ defineProps<{ sessionId?: string; projectId?: string | null; active: boolean; ru
 const emit = defineEmits<{ unauthorized: [] }>()
 const { workspaceId, workspaceOpen, terminalOpen, view, repositoryView, selectView, leaveTerminal } = useWorkbench()
 const repository = useTemplateRef('repository')
+const repositoryMounted = ref(false)
 const terminalMounted = ref(false)
+const repositoryOpen = computed(() => workspaceOpen.value && view.value !== 'terminal')
 const tabs = computed<{ id: WorkspaceView; label: string }[]>(() => [
   { id: 'changes', label: t('repository.changes') },
   { id: 'files', label: t('repository.files') },
   { id: 'history', label: t('repository.history') },
   { id: 'terminal', label: t('terminal.heading') },
 ])
+
+watch(repositoryOpen, (open) => {
+  if (open) repositoryMounted.value = true
+}, { immediate: true })
 
 watch(terminalOpen, (open) => {
   if (open) terminalMounted.value = true
@@ -67,7 +73,7 @@ function terminalEmpty() {
 
     <UiBox v-if="!sessionId" class="workspace-empty">{{ t('repository.selectSession') }}</UiBox>
     <WorkspaceRepository
-      v-if="sessionId"
+      v-if="repositoryMounted && sessionId"
       v-show="view !== 'terminal'"
       :key="projectId ?? ''"
       ref="repository"
@@ -75,7 +81,7 @@ function terminalEmpty() {
       :active="active"
       :running-turn-id="runningTurnId"
       :view="repositoryView"
-      :visible="workspaceOpen && view !== 'terminal'"
+      :visible="repositoryOpen"
       @unauthorized="emit('unauthorized')"
     />
     <TerminalPanel
