@@ -257,11 +257,13 @@ Shinona uses the [Apache License 2.0](../LICENSE). See [Contributing](../CONTRIB
 
 ## Deploy
 
-`.github/workflows/deploy.yml` builds a static binary and sends it to a Tencent function. It runs on a push to `main`, and only when `SCF_DEPLOY_ENABLED` is `true`. A pull request builds the archive, checks it, and uploads it without touching a function.
+`.github/workflows/deploy.yml` tests the deployment script, builds a static binary, verifies `scf_bootstrap`, and deploys to a Tencent function. It runs on a push to `main`, and only when `SCF_DEPLOY_ENABLED` is `true`. A pull request tests the deployment script, builds the archive, checks it, and uploads the workflow artifact without touching a function.
 
 The function does not need SQLite, so the deployment builds with `-tags nosqlite`. That tag drops the cgo driver, so `CGO_ENABLED=0` produces a static binary of about 43 MB. A normal `go build` and `go test` keep SQLite.
 
-The archive is about 15 MB. `UpdateFunctionConfiguration` accepts at most 10 MiB in one request, and a base64 field grows by a third, so the archive cannot travel inside the request. The deploy step uploads it to a COS bucket and refers to it by name. The object key carries the archive digest, so a new archive never reuses an object that an older function version reads. The upload runs in parts of 4 MiB over four connections with a 120 second timeout, because one PUT of the whole archive failed with `UserNetworkTooSlow` and small parts over many connections failed with `some upload_part fail after max_retry`. An attempt repeats up to four times, and the object key stays the same, so a retry continues from the parts that already arrived. Each part also retries six times. The upload uses the global acceleration endpoint, because the runner reaches a bucket in China across a long path; set `SCF_COS_ACCELERATE` to `false` to address the bucket directly. Before the upload the step reads the bucket region. COS answers with the text of an XML element and leaves it blank for a bucket in the default region, so a blank answer means the region matches. A different region stops the step, because such a bucket redirects every request and that reads as a slow upload. An unreadable answer only warns. After the upload the step reads the object back and stops when its size differs from the file.
+The archive is about 15 MB, so the deploy step uploads it to a COS bucket and updates the function from COS. The object key carries the archive digest (`shinona/<sha256>.zip`), so a new archive never reuses an object that an older function version reads. Before uploading, the step checks the bucket region and checks whether an object with that digest and matching size already exists in COS, skipping re-upload when it matches. COS leaves `LocationConstraint` blank for a bucket in the default region, so a blank answer means the region matches; a different region aborts, non-retryable COS errors (such as `NoSuchBucket` or `BucketAccelerateNotEnabled`) abort immediately, and transient lookup failures warn and continue. Uploads run in 1 MiB parts over 2 connections with a 90 second timeout, 5 SDK retries per part, and up to 6 resumable attempts; the fixed digest key lets each attempt resume already-uploaded parts. By default, the COS client addresses the regional bucket endpoint directly (`SCF_COS_ACCELERATE` defaults to `false`). Set `SCF_COS_ACCELERATE` to `true` only after enabling COS Global Acceleration on the bucket; the client then routes through `Endpoint="cos.accelerate.myqcloud.com"`. After uploading, the step reads the object back and stops when its size differs from the archive.
+
+The script waits for the function to be idle (polling `GetFunction` directly via its top-level `Status` field), calls `UpdateFunctionCode` with `Code.CosBucketName` (with the trailing `-<APPID>` suffix stripped for SCF), `Code.CosObjectName`, and `Code.CosBucketRegion`, waits for the function to settle to `Active`, and then calls `UpdateFunctionConfiguration` with `Environment` and `VpcConfig` before settling to `Active` again. For `HTTP` Web functions, `Handler` is not overwritten; for `Event` functions, the existing `Handler` is preserved.
 
 The function keeps its data in MySQL. An instance owns one process, and a container file system does not outlive the instance, so a local file would lose every table on a cold start.
 
@@ -274,8 +276,9 @@ Set these repository variables:
 | `SCF_FUNCTION_NAME` | Existing function to update |
 | `SCF_VPC_ID` | VPC that reaches the MySQL instance |
 | `SCF_SUBNET_ID` | Subnet in that VPC |
-| `SCF_COS_BUCKET` | COS bucket that holds the archive, without the app ID |
+| `SCF_COS_BUCKET` | Full COS bucket name with `-<APPID>`, such as `build-artifacts-1305064538` (the deploy script strips `-<APPID>` for SCF) |
 | `SCF_COS_REGION` | COS region; the function region is used when empty |
+| `SCF_COS_ACCELERATE` | `true` uses `cos.accelerate.myqcloud.com` (requires Global Acceleration enabled on the bucket); defaults to `false` |
 
 Set these repository secrets:
 
@@ -285,8 +288,8 @@ Set these repository secrets:
 | `TENCENT_SECRET_KEY` | Credential secret |
 | `SCF_RUNTIME_ENV` | Environment of the function, one `KEY=VALUE` per line |
 
-`SCF_RUNTIME_ENV` must set `SHINONA_DATABASE` to a MySQL URL, such as `mysql://user:password@host:3306/shinona`, and `SHINONA_WEB_ORIGIN` to the origin that reaches the function. The deploy step refuses the change when either is missing, and when the database is not a MySQL URL.
+`SCF_RUNTIME_ENV` must set `SHINONA_DATABASE` to a MySQL URL, such as `mysql://user:password@host:3306/shinona`, and `SHINONA_WEB_ORIGIN` to the origin that reaches the function. Empty optional values (`KEY=`) are skipped because Tencent SCF rejects empty variable values. The deploy step refuses the change when either required key is missing, or when the database is not a MySQL URL.
 
 The MySQL account needs the right to create tables, because the function creates its schema on the first start. The database has to be reachable from `SCF_VPC_ID`.
 
-The function listens on `0.0.0.0:9000`. The server rejects a request whose host differs from `SHINONA_WEB_ORIGIN`, which blocks DNS rebinding.
+`scf_bootstrap` defaults `SHINONA_ADDR` to `0.0.0.0:9000` before starting `shinona`. The server rejects a request whose host differs from `SHINONA_WEB_ORIGIN`, which blocks DNS rebinding.
