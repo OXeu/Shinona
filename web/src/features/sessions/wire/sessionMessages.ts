@@ -28,7 +28,7 @@ export function decodeTurn(message: TurnMessage): Turn {
   }
 }
 
-export function decodeTurnPart({ kind, text, tool, input, output, status, estimatedTokens }: PartMessage): TurnPart {
+function decodeTurnPart({ kind, text, tool, input, output, status, estimatedTokens }: PartMessage): TurnPart {
   const part = { kind: kind as TurnPart['kind'], text, tool, input, output, status: status as RunStatus | '' }
   return estimatedTokens > 0 ? { ...part, estimatedTokens } : part
 }

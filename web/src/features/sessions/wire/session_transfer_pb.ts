@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file session_transfer.proto.
  */
 export const file_session_transfer: GenFile = /*@__PURE__*/
-  fileDesc("ChZzZXNzaW9uX3RyYW5zZmVyLnByb3RvEhNzaGlub25hLnNlc3Npb25zLnYxIsIBCg5TZXNzaW9uU3VtbWFyeRIKCgJpZBgBIAEoCRIXCgpwcm9qZWN0X2lkGAIgASgJSACIAQESDQoFdGl0bGUYAyABKAkSFQoNZGVmYXVsdF90aXRsZRgEIAEoCBISCgp0dXJuX2NvdW50GAUgASgFEhIKCnVwZGF0ZWRfYXQYBiABKAkSDgoGcGlubmVkGAcgASgIEg4KBmFjdGl2ZRgIIAEoCBIOCgZ1bnJlYWQYCSABKAhCDQoLX3Byb2plY3RfaWQibgoKUnVuT3B0aW9ucxINCgVtb2RlbBgBIAEoCRISCgpwZXJtaXNzaW9uGAIgASgJEhAKCHRoaW5raW5nGAMgASgJEhMKC21jcF9zZXJ2ZXJzGAQgAygJEhAKCGFycm93X2pzGAYgASgISgQIBRAGIkgKD1NhbmRib3hTZXR0aW5ncxIRCglhdmFpbGFibGUYASADKAkSFQoIc2VsZWN0ZWQYAiABKAlIAIgBAUILCglfc2VsZWN0ZWQi7QMKBFR1cm4SCgoCaWQYASABKAkSEAoIc2VxdWVuY2UYAiABKAUSDgoGcHJvbXB0GAMgASgJEg4KBnN0YXR1cxgEIAEoCRITCgZwb2xpY3kYBSABKAlIAIgBARIOCgZvdXRwdXQYBiABKAkSEgoKY3JlYXRlZF9hdBgHIAEoCRIXCgpzdGFydGVkX2F0GAggASgJSAGIAQESEgoKdXBkYXRlZF9hdBgJIAEoCRINCgVtb2RlbBgKIAEoCRITCgthdHRhY2htZW50cxgLIAMoCRI2CghzdGVlcmluZxgMIAMoCzIkLnNoaW5vbmEuc2Vzc2lvbnMudjEuU3RlZXJpbmdNZXNzYWdlEiwKBXBhcnRzGA0gAygLMh0uc2hpbm9uYS5zZXNzaW9ucy52MS5UdXJuUGFydBIWCg5jb250ZXh0X3Rva2VucxgOIAEoBRIWCg5jb250ZXh0X3dpbmRvdxgPIAEoBRI3CgxsaXZlX2NvbnRleHQYECABKAsyIS5zaGlub25hLnNlc3Npb25zLnYxLkNvbnRleHRVc2FnZRI0Cgt0b2tlbl91c2FnZRgRIAEoCzIfLnNoaW5vbmEuc2Vzc2lvbnMudjEuVG9rZW5Vc2FnZUIJCgdfcG9saWN5Qg0KC19zdGFydGVkX2F0IjsKClRva2VuVXNhZ2USDQoFaW5wdXQYASABKAUSDgoGY2FjaGVkGAIgASgFEg4KBm91dHB1dBgDIAEoBSJBCgxDb250ZXh0VXNhZ2USDgoGdG9rZW5zGAEgASgFEg4KBndpbmRvdxgCIAEoBRIRCgllc3RpbWF0ZWQYAyABKAgiPgoPU3RlZXJpbmdNZXNzYWdlEgwKBHRleHQYASABKAkSEQoJZGVsaXZlcmVkGAIgASgIEgoKAmlkGAMgASgJIn0KCFR1cm5QYXJ0EgwKBGtpbmQYASABKAkSDAoEdGV4dBgCIAEoCRIMCgR0b29sGAMgASgJEg0KBWlucHV0GAQgASgJEg4KBm91dHB1dBgFIAEoCRIOCgZzdGF0dXMYBiABKAkSGAoQZXN0aW1hdGVkX3Rva2VucxgHIAEoBSLIAgoOVHJhbnNjcmlwdFBhZ2USNAoHc2Vzc2lvbhgBIAEoCzIjLnNoaW5vbmEuc2Vzc2lvbnMudjEuU2Vzc2lvblN1bW1hcnkSPgoQc2FuZGJveF9zZXR0aW5ncxgCIAEoCzIkLnNoaW5vbmEuc2Vzc2lvbnMudjEuU2FuZGJveFNldHRpbmdzEjUKDGxhc3Rfb3B0aW9ucxgDIAEoCzIfLnNoaW5vbmEuc2Vzc2lvbnMudjEuUnVuT3B0aW9ucxIcChRuZXh0X2JlZm9yZV9zZXF1ZW5jZRgEIAEoBRIoCgV0dXJucxgFIAMoCzIZLnNoaW5vbmEuc2Vzc2lvbnMudjEuVHVybhIQCghjb21wbGV0ZRgGIAEoCBIvCgxlYXJsaWVyX3R1cm4YByABKAsyGS5zaGlub25hLnNlc3Npb25zLnYxLlR1cm4iwgEKFVRyYW5zY3JpcHRFeHBvcnRGcmFtZRI9CgZoZWFkZXIYASABKAsyKy5zaGlub25hLnNlc3Npb25zLnYxLlRyYW5zY3JpcHRFeHBvcnRIZWFkZXJIABIpCgR0dXJuGAIgASgLMhkuc2hpbm9uYS5zZXNzaW9ucy52MS5UdXJuSAASNwoDZW5kGAMgASgLMiguc2hpbm9uYS5zZXNzaW9ucy52MS5UcmFuc2NyaXB0RXhwb3J0RW5kSABCBgoEaXRlbSLZAQoWVHJhbnNjcmlwdEV4cG9ydEhlYWRlchI0CgdzZXNzaW9uGAEgASgLMiMuc2hpbm9uYS5zZXNzaW9ucy52MS5TZXNzaW9uU3VtbWFyeRI+ChBzYW5kYm94X3NldHRpbmdzGAIgASgLMiQuc2hpbm9uYS5zZXNzaW9ucy52MS5TYW5kYm94U2V0dGluZ3MSNQoMbGFzdF9vcHRpb25zGAMgASgLMh8uc2hpbm9uYS5zZXNzaW9ucy52MS5SdW5PcHRpb25zEhIKCnR1cm5fY291bnQYBCABKAUikwEKE1RyYW5zY3JpcHRFeHBvcnRFbmQSQQoHZmFpbHVyZRgBIAEoDjIwLnNoaW5vbmEuc2Vzc2lvbnMudjEuVHJhbnNjcmlwdEV4cG9ydEVuZC5GYWlsdXJlIjkKB0ZhaWx1cmUSCAoETk9ORRAAEgkKBUxJTUlUEAESCwoHVElNRU9VVBACEgwKCElOVEVSTkFMEAMilAEKC0xpdmVSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSNQoLa25vd25fdHVybnMYAiADKAsyIC5zaGlub25hLnNlc3Npb25zLnYxLlR1cm5WZXJzaW9uEhIKBXBhZ2VkGAMgASgISACIAQESHAoUaW5jbHVkZV9lYXJsaWVyX3R1cm4YBCABKAhCCAoGX3BhZ2VkIj0KC1R1cm5WZXJzaW9uEgoKAmlkGAEgASgJEhIKCnVwZGF0ZWRfYXQYAiABKAkSDgoGc3RhdHVzGAMgASgJIqIBCgtMaXZlTWVzc2FnZRIQCghzZXF1ZW5jZRgBIAEoDRItCgRzeW5jGAIgASgLMh0uc2hpbm9uYS5zZXNzaW9ucy52MS5MaXZlU3luY0gAEjUKCHByb2dyZXNzGAMgASgLMiEuc2hpbm9uYS5zZXNzaW9ucy52MS5MaXZlUHJvZ3Jlc3NIABITCgloZWFydGJlYXQYBCABKAhIAEIGCgRpdGVtIrICCghMaXZlU3luYxI0CgdzZXNzaW9uGAEgASgLMiMuc2hpbm9uYS5zZXNzaW9ucy52MS5TZXNzaW9uU3VtbWFyeRI+ChBzYW5kYm94X3NldHRpbmdzGAIgASgLMiQuc2hpbm9uYS5zZXNzaW9ucy52MS5TYW5kYm94U2V0dGluZ3MSEAoIdHVybl9pZHMYAyADKAkSMAoNY2hhbmdlZF90dXJucxgEIAMoCzIZLnNoaW5vbmEuc2Vzc2lvbnMudjEuVHVybhI1CgxsYXN0X29wdGlvbnMYBSABKAsyHy5zaGlub25hLnNlc3Npb25zLnYxLlJ1bk9wdGlvbnMSHAoUbmV4dF9iZWZvcmVfc2VxdWVuY2UYBiABKAUSFwoPZWFybGllcl90dXJuX2lkGAcgASgJItABCgxMaXZlUHJvZ3Jlc3MSDwoHdHVybl9pZBgBIAEoCRISCgpwYXJ0X2NvdW50GAIgASgNEjIKBXBhcnRzGAMgAygLMiMuc2hpbm9uYS5zZXNzaW9ucy52MS5MaXZlUGFydENoYW5nZRIzCghzdGVlcmluZxgEIAEoCzIhLnNoaW5vbmEuc2Vzc2lvbnMudjEuTGl2ZVN0ZWVyaW5nEjIKB2NvbnRleHQYBSABKAsyIS5zaGlub25hLnNlc3Npb25zLnYxLkNvbnRleHRVc2FnZSJGCgxMaXZlU3RlZXJpbmcSNgoIbWVzc2FnZXMYASADKAsyJC5zaGlub25hLnNlc3Npb25zLnYxLlN0ZWVyaW5nTWVzc2FnZSKQAQoOTGl2ZVBhcnRDaGFuZ2USDQoFaW5kZXgYASABKA0SMAoHcmVwbGFjZRgCIAEoCzIdLnNoaW5vbmEuc2Vzc2lvbnMudjEuVHVyblBhcnRIABI1CgZhcHBlbmQYAyABKAsyIy5zaGlub25hLnNlc3Npb25zLnYxLkxpdmVQYXJ0QXBwZW5kSABCBgoEaXRlbSJICg5MaXZlUGFydEFwcGVuZBIMCgR0ZXh0GAEgASgJEg4KBm91dHB1dBgCIAEoCRIYChBlc3RpbWF0ZWRfdG9rZW5zGAMgASgFQkRaQmdpdGh1Yi5jb20vT1hldS9zaGlub25hL2ludGVybmFsL2FkYXB0ZXIvc2Vzc2lvbnRyYW5zZmVyL3Nlc3Npb25wYmIGcHJvdG8z");
+  fileDesc("ChZzZXNzaW9uX3RyYW5zZmVyLnByb3RvEhNzaGlub25hLnNlc3Npb25zLnYxIsIBCg5TZXNzaW9uU3VtbWFyeRIKCgJpZBgBIAEoCRIXCgpwcm9qZWN0X2lkGAIgASgJSACIAQESDQoFdGl0bGUYAyABKAkSFQoNZGVmYXVsdF90aXRsZRgEIAEoCBISCgp0dXJuX2NvdW50GAUgASgFEhIKCnVwZGF0ZWRfYXQYBiABKAkSDgoGcGlubmVkGAcgASgIEg4KBmFjdGl2ZRgIIAEoCBIOCgZ1bnJlYWQYCSABKAhCDQoLX3Byb2plY3RfaWQibgoKUnVuT3B0aW9ucxINCgVtb2RlbBgBIAEoCRISCgpwZXJtaXNzaW9uGAIgASgJEhAKCHRoaW5raW5nGAMgASgJEhMKC21jcF9zZXJ2ZXJzGAQgAygJEhAKCGFycm93X2pzGAYgASgISgQIBRAGIkgKD1NhbmRib3hTZXR0aW5ncxIRCglhdmFpbGFibGUYASADKAkSFQoIc2VsZWN0ZWQYAiABKAlIAIgBAUILCglfc2VsZWN0ZWQi7QMKBFR1cm4SCgoCaWQYASABKAkSEAoIc2VxdWVuY2UYAiABKAUSDgoGcHJvbXB0GAMgASgJEg4KBnN0YXR1cxgEIAEoCRITCgZwb2xpY3kYBSABKAlIAIgBARIOCgZvdXRwdXQYBiABKAkSEgoKY3JlYXRlZF9hdBgHIAEoCRIXCgpzdGFydGVkX2F0GAggASgJSAGIAQESEgoKdXBkYXRlZF9hdBgJIAEoCRINCgVtb2RlbBgKIAEoCRITCgthdHRhY2htZW50cxgLIAMoCRI2CghzdGVlcmluZxgMIAMoCzIkLnNoaW5vbmEuc2Vzc2lvbnMudjEuU3RlZXJpbmdNZXNzYWdlEiwKBXBhcnRzGA0gAygLMh0uc2hpbm9uYS5zZXNzaW9ucy52MS5UdXJuUGFydBIWCg5jb250ZXh0X3Rva2VucxgOIAEoBRIWCg5jb250ZXh0X3dpbmRvdxgPIAEoBRI3CgxsaXZlX2NvbnRleHQYECABKAsyIS5zaGlub25hLnNlc3Npb25zLnYxLkNvbnRleHRVc2FnZRI0Cgt0b2tlbl91c2FnZRgRIAEoCzIfLnNoaW5vbmEuc2Vzc2lvbnMudjEuVG9rZW5Vc2FnZUIJCgdfcG9saWN5Qg0KC19zdGFydGVkX2F0IjsKClRva2VuVXNhZ2USDQoFaW5wdXQYASABKAUSDgoGY2FjaGVkGAIgASgFEg4KBm91dHB1dBgDIAEoBSJBCgxDb250ZXh0VXNhZ2USDgoGdG9rZW5zGAEgASgFEg4KBndpbmRvdxgCIAEoBRIRCgllc3RpbWF0ZWQYAyABKAgiPgoPU3RlZXJpbmdNZXNzYWdlEgwKBHRleHQYASABKAkSEQoJZGVsaXZlcmVkGAIgASgIEgoKAmlkGAMgASgJIn0KCFR1cm5QYXJ0EgwKBGtpbmQYASABKAkSDAoEdGV4dBgCIAEoCRIMCgR0b29sGAMgASgJEg0KBWlucHV0GAQgASgJEg4KBm91dHB1dBgFIAEoCRIOCgZzdGF0dXMYBiABKAkSGAoQZXN0aW1hdGVkX3Rva2VucxgHIAEoBSKeAwoOVHJhbnNjcmlwdFBhZ2USNAoHc2Vzc2lvbhgBIAEoCzIjLnNoaW5vbmEuc2Vzc2lvbnMudjEuU2Vzc2lvblN1bW1hcnkSPgoQc2FuZGJveF9zZXR0aW5ncxgCIAEoCzIkLnNoaW5vbmEuc2Vzc2lvbnMudjEuU2FuZGJveFNldHRpbmdzEjUKDGxhc3Rfb3B0aW9ucxgDIAEoCzIfLnNoaW5vbmEuc2Vzc2lvbnMudjEuUnVuT3B0aW9ucxIcChRuZXh0X2JlZm9yZV9zZXF1ZW5jZRgEIAEoBRIoCgV0dXJucxgFIAMoCzIZLnNoaW5vbmEuc2Vzc2lvbnMudjEuVHVybhIQCghjb21wbGV0ZRgGIAEoCBIvCgxlYXJsaWVyX3R1cm4YByABKAsyGS5zaGlub25hLnNlc3Npb25zLnYxLlR1cm4SOgoJc3RvcF9jb2RlGAggASgOMicuc2hpbm9uYS5zZXNzaW9ucy52MS5UcmFuc2NyaXB0U3RvcENvZGUSGAoQcnVubmluZ19yZXZpc2lvbhgJIAEoCSLCAQoVVHJhbnNjcmlwdEV4cG9ydEZyYW1lEj0KBmhlYWRlchgBIAEoCzIrLnNoaW5vbmEuc2Vzc2lvbnMudjEuVHJhbnNjcmlwdEV4cG9ydEhlYWRlckgAEikKBHR1cm4YAiABKAsyGS5zaGlub25hLnNlc3Npb25zLnYxLlR1cm5IABI3CgNlbmQYAyABKAsyKC5zaGlub25hLnNlc3Npb25zLnYxLlRyYW5zY3JpcHRFeHBvcnRFbmRIAEIGCgRpdGVtItkBChZUcmFuc2NyaXB0RXhwb3J0SGVhZGVyEjQKB3Nlc3Npb24YASABKAsyIy5zaGlub25hLnNlc3Npb25zLnYxLlNlc3Npb25TdW1tYXJ5Ej4KEHNhbmRib3hfc2V0dGluZ3MYAiABKAsyJC5zaGlub25hLnNlc3Npb25zLnYxLlNhbmRib3hTZXR0aW5ncxI1CgxsYXN0X29wdGlvbnMYAyABKAsyHy5zaGlub25hLnNlc3Npb25zLnYxLlJ1bk9wdGlvbnMSEgoKdHVybl9jb3VudBgEIAEoBSKTAQoTVHJhbnNjcmlwdEV4cG9ydEVuZBJBCgdmYWlsdXJlGAEgASgOMjAuc2hpbm9uYS5zZXNzaW9ucy52MS5UcmFuc2NyaXB0RXhwb3J0RW5kLkZhaWx1cmUiOQoHRmFpbHVyZRIICgROT05FEAASCQoFTElNSVQQARILCgdUSU1FT1VUEAISDAoISU5URVJOQUwQAyI9CgtUdXJuVmVyc2lvbhIKCgJpZBgBIAEoCRISCgp1cGRhdGVkX2F0GAIgASgJEg4KBnN0YXR1cxgDIAEoCSKGAQoVVHJhbnNjcmlwdFN5bmNSZXF1ZXN0EjUKC2tub3duX3R1cm5zGAEgAygLMiAuc2hpbm9uYS5zZXNzaW9ucy52MS5UdXJuVmVyc2lvbhIcChRpbmNsdWRlX2VhcmxpZXJfdHVybhgCIAEoCBIYChBydW5uaW5nX3JldmlzaW9uGAMgASgJIqgDChZUcmFuc2NyaXB0U3luY1Jlc3BvbnNlEjQKB3Nlc3Npb24YASABKAsyIy5zaGlub25hLnNlc3Npb25zLnYxLlNlc3Npb25TdW1tYXJ5Ej4KEHNhbmRib3hfc2V0dGluZ3MYAiABKAsyJC5zaGlub25hLnNlc3Npb25zLnYxLlNhbmRib3hTZXR0aW5ncxIQCgh0dXJuX2lkcxgDIAMoCRIwCg1jaGFuZ2VkX3R1cm5zGAQgAygLMhkuc2hpbm9uYS5zZXNzaW9ucy52MS5UdXJuEjUKDGxhc3Rfb3B0aW9ucxgFIAEoCzIfLnNoaW5vbmEuc2Vzc2lvbnMudjEuUnVuT3B0aW9ucxIcChRuZXh0X2JlZm9yZV9zZXF1ZW5jZRgGIAEoBRIXCg9lYXJsaWVyX3R1cm5faWQYByABKAkSEAoIY29tcGxldGUYCCABKAgSOgoJc3RvcF9jb2RlGAkgASgOMicuc2hpbm9uYS5zZXNzaW9ucy52MS5UcmFuc2NyaXB0U3RvcENvZGUSGAoQcnVubmluZ19yZXZpc2lvbhgKIAEoCSpnChJUcmFuc2NyaXB0U3RvcENvZGUSGAoUVFJBTlNDUklQVF9TVE9QX05PTkUQABIYChRUUkFOU0NSSVBUX1NUT1BfSURMRRABEh0KGVRSQU5TQ1JJUFRfU1RPUF9OT1RfRk9VTkQQAkJEWkJnaXRodWIuY29tL09YZXUvc2hpbm9uYS9pbnRlcm5hbC9hZGFwdGVyL3Nlc3Npb250cmFuc2Zlci9zZXNzaW9ucGJiBnByb3RvMw");
 
 /**
  * @generated from message shinona.sessions.v1.SessionSummary
@@ -397,6 +397,20 @@ export type TranscriptPage = Message<"shinona.sessions.v1.TranscriptPage"> & {
    * @generated from field: shinona.sessions.v1.Turn earlier_turn = 7;
    */
   earlierTurn?: Turn | undefined;
+
+  /**
+   * Polling stop signal for the transcript.
+   *
+   * @generated from field: shinona.sessions.v1.TranscriptStopCode stop_code = 8;
+   */
+  stopCode: TranscriptStopCode;
+
+  /**
+   * Opaque in-memory progress revision of the active running turn, if any.
+   *
+   * @generated from field: string running_revision = 9;
+   */
+  runningRevision: string;
 };
 
 /**
@@ -526,38 +540,6 @@ export const TranscriptExportEnd_FailureSchema: GenEnum<TranscriptExportEnd_Fail
   enumDesc(file_session_transfer, 11, 0);
 
 /**
- * @generated from message shinona.sessions.v1.LiveRequest
- */
-export type LiveRequest = Message<"shinona.sessions.v1.LiveRequest"> & {
-  /**
-   * @generated from field: string session_id = 1;
-   */
-  sessionId: string;
-
-  /**
-   * @generated from field: repeated shinona.sessions.v1.TurnVersion known_turns = 2;
-   */
-  knownTurns: TurnVersion[];
-
-  /**
-   * @generated from field: optional bool paged = 3;
-   */
-  paged?: boolean | undefined;
-
-  /**
-   * @generated from field: bool include_earlier_turn = 4;
-   */
-  includeEarlierTurn: boolean;
-};
-
-/**
- * Describes the message shinona.sessions.v1.LiveRequest.
- * Use `create(LiveRequestSchema)` to create a new message.
- */
-export const LiveRequestSchema: GenMessage<LiveRequest> = /*@__PURE__*/
-  messageDesc(file_session_transfer, 12);
-
-/**
  * @generated from message shinona.sessions.v1.TurnVersion
  */
 export type TurnVersion = Message<"shinona.sessions.v1.TurnVersion"> & {
@@ -582,54 +564,41 @@ export type TurnVersion = Message<"shinona.sessions.v1.TurnVersion"> & {
  * Use `create(TurnVersionSchema)` to create a new message.
  */
 export const TurnVersionSchema: GenMessage<TurnVersion> = /*@__PURE__*/
-  messageDesc(file_session_transfer, 13);
+  messageDesc(file_session_transfer, 12);
 
 /**
- * @generated from message shinona.sessions.v1.LiveMessage
+ * @generated from message shinona.sessions.v1.TranscriptSyncRequest
  */
-export type LiveMessage = Message<"shinona.sessions.v1.LiveMessage"> & {
+export type TranscriptSyncRequest = Message<"shinona.sessions.v1.TranscriptSyncRequest"> & {
   /**
-   * @generated from field: uint32 sequence = 1;
+   * @generated from field: repeated shinona.sessions.v1.TurnVersion known_turns = 1;
    */
-  sequence: number;
+  knownTurns: TurnVersion[];
 
   /**
-   * @generated from oneof shinona.sessions.v1.LiveMessage.item
+   * @generated from field: bool include_earlier_turn = 2;
    */
-  item: {
-    /**
-     * @generated from field: shinona.sessions.v1.LiveSync sync = 2;
-     */
-    value: LiveSync;
-    case: "sync";
-  } | {
-    /**
-     * @generated from field: shinona.sessions.v1.LiveProgress progress = 3;
-     */
-    value: LiveProgress;
-    case: "progress";
-  } | {
-    /**
-     * @generated from field: bool heartbeat = 4;
-     */
-    value: boolean;
-    case: "heartbeat";
-  } | { case: undefined; value?: undefined };
+  includeEarlierTurn: boolean;
+
+  /**
+   * @generated from field: string running_revision = 3;
+   */
+  runningRevision: string;
 };
 
 /**
- * Describes the message shinona.sessions.v1.LiveMessage.
- * Use `create(LiveMessageSchema)` to create a new message.
+ * Describes the message shinona.sessions.v1.TranscriptSyncRequest.
+ * Use `create(TranscriptSyncRequestSchema)` to create a new message.
  */
-export const LiveMessageSchema: GenMessage<LiveMessage> = /*@__PURE__*/
-  messageDesc(file_session_transfer, 14);
+export const TranscriptSyncRequestSchema: GenMessage<TranscriptSyncRequest> = /*@__PURE__*/
+  messageDesc(file_session_transfer, 13);
 
 /**
- * @generated from message shinona.sessions.v1.LiveSync
+ * @generated from message shinona.sessions.v1.TranscriptSyncResponse
  */
-export type LiveSync = Message<"shinona.sessions.v1.LiveSync"> & {
+export type TranscriptSyncResponse = Message<"shinona.sessions.v1.TranscriptSyncResponse"> & {
   /**
-   * Absent when the session is archived while the viewer is connected.
+   * Absent when the session is unavailable to the caller.
    *
    * @generated from field: shinona.sessions.v1.SessionSummary session = 1;
    */
@@ -666,126 +635,59 @@ export type LiveSync = Message<"shinona.sessions.v1.LiveSync"> & {
    * @generated from field: string earlier_turn_id = 7;
    */
   earlierTurnId: string;
+
+  /**
+   * True for a complete response.
+   *
+   * @generated from field: bool complete = 8;
+   */
+  complete: boolean;
+
+  /**
+   * Polling stop signal for the transcript.
+   *
+   * @generated from field: shinona.sessions.v1.TranscriptStopCode stop_code = 9;
+   */
+  stopCode: TranscriptStopCode;
+
+  /**
+   * Opaque in-memory progress revision of the active running turn, if any.
+   *
+   * @generated from field: string running_revision = 10;
+   */
+  runningRevision: string;
 };
 
 /**
- * Describes the message shinona.sessions.v1.LiveSync.
- * Use `create(LiveSyncSchema)` to create a new message.
+ * Describes the message shinona.sessions.v1.TranscriptSyncResponse.
+ * Use `create(TranscriptSyncResponseSchema)` to create a new message.
  */
-export const LiveSyncSchema: GenMessage<LiveSync> = /*@__PURE__*/
-  messageDesc(file_session_transfer, 15);
+export const TranscriptSyncResponseSchema: GenMessage<TranscriptSyncResponse> = /*@__PURE__*/
+  messageDesc(file_session_transfer, 14);
 
 /**
- * @generated from message shinona.sessions.v1.LiveProgress
+ * @generated from enum shinona.sessions.v1.TranscriptStopCode
  */
-export type LiveProgress = Message<"shinona.sessions.v1.LiveProgress"> & {
+export enum TranscriptStopCode {
   /**
-   * @generated from field: string turn_id = 1;
+   * @generated from enum value: TRANSCRIPT_STOP_NONE = 0;
    */
-  turnId: string;
+  TRANSCRIPT_STOP_NONE = 0,
 
   /**
-   * @generated from field: uint32 part_count = 2;
+   * @generated from enum value: TRANSCRIPT_STOP_IDLE = 1;
    */
-  partCount: number;
+  TRANSCRIPT_STOP_IDLE = 1,
 
   /**
-   * @generated from field: repeated shinona.sessions.v1.LivePartChange parts = 3;
+   * @generated from enum value: TRANSCRIPT_STOP_NOT_FOUND = 2;
    */
-  parts: LivePartChange[];
-
-  /**
-   * @generated from field: shinona.sessions.v1.LiveSteering steering = 4;
-   */
-  steering?: LiveSteering | undefined;
-
-  /**
-   * @generated from field: shinona.sessions.v1.ContextUsage context = 5;
-   */
-  context?: ContextUsage | undefined;
-};
+  TRANSCRIPT_STOP_NOT_FOUND = 2,
+}
 
 /**
- * Describes the message shinona.sessions.v1.LiveProgress.
- * Use `create(LiveProgressSchema)` to create a new message.
+ * Describes the enum shinona.sessions.v1.TranscriptStopCode.
  */
-export const LiveProgressSchema: GenMessage<LiveProgress> = /*@__PURE__*/
-  messageDesc(file_session_transfer, 16);
+export const TranscriptStopCodeSchema: GenEnum<TranscriptStopCode> = /*@__PURE__*/
+  enumDesc(file_session_transfer, 0);
 
-/**
- * @generated from message shinona.sessions.v1.LiveSteering
- */
-export type LiveSteering = Message<"shinona.sessions.v1.LiveSteering"> & {
-  /**
-   * @generated from field: repeated shinona.sessions.v1.SteeringMessage messages = 1;
-   */
-  messages: SteeringMessage[];
-};
-
-/**
- * Describes the message shinona.sessions.v1.LiveSteering.
- * Use `create(LiveSteeringSchema)` to create a new message.
- */
-export const LiveSteeringSchema: GenMessage<LiveSteering> = /*@__PURE__*/
-  messageDesc(file_session_transfer, 17);
-
-/**
- * @generated from message shinona.sessions.v1.LivePartChange
- */
-export type LivePartChange = Message<"shinona.sessions.v1.LivePartChange"> & {
-  /**
-   * @generated from field: uint32 index = 1;
-   */
-  index: number;
-
-  /**
-   * @generated from oneof shinona.sessions.v1.LivePartChange.item
-   */
-  item: {
-    /**
-     * @generated from field: shinona.sessions.v1.TurnPart replace = 2;
-     */
-    value: TurnPart;
-    case: "replace";
-  } | {
-    /**
-     * @generated from field: shinona.sessions.v1.LivePartAppend append = 3;
-     */
-    value: LivePartAppend;
-    case: "append";
-  } | { case: undefined; value?: undefined };
-};
-
-/**
- * Describes the message shinona.sessions.v1.LivePartChange.
- * Use `create(LivePartChangeSchema)` to create a new message.
- */
-export const LivePartChangeSchema: GenMessage<LivePartChange> = /*@__PURE__*/
-  messageDesc(file_session_transfer, 18);
-
-/**
- * @generated from message shinona.sessions.v1.LivePartAppend
- */
-export type LivePartAppend = Message<"shinona.sessions.v1.LivePartAppend"> & {
-  /**
-   * @generated from field: string text = 1;
-   */
-  text: string;
-
-  /**
-   * @generated from field: string output = 2;
-   */
-  output: string;
-
-  /**
-   * @generated from field: int32 estimated_tokens = 3;
-   */
-  estimatedTokens: number;
-};
-
-/**
- * Describes the message shinona.sessions.v1.LivePartAppend.
- * Use `create(LivePartAppendSchema)` to create a new message.
- */
-export const LivePartAppendSchema: GenMessage<LivePartAppend> = /*@__PURE__*/
-  messageDesc(file_session_transfer, 19);

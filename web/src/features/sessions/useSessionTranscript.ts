@@ -170,22 +170,11 @@ export function useSessionTranscript(sessionId: () => string | undefined, naviga
     if (!id) return
     const scope: SessionUpdates = new SessionUpdates(id, {
       sync: (entry, policy) => applySession(scope, entry, policy),
-      progress: (update) => {
-        const entry = session.value
-        if (!entry) return
-        if (entry.earlierTurn?.id === update.id) {
-          entry.earlierTurn = update
-          return
-        }
-        const index = entry.turns.findIndex((turn) => turn.id === update.id)
-        if (index >= 0) entry.turns[index] = update
-      },
       missing: navigation.missing,
       unauthorized: navigation.unauthorized,
-      failed: (retrying, reason) => {
+      failed: (retrying) => {
         refreshPaused.value = !retrying
-        if (reason) navigation.loadError(t(reason === 'too-large' ? 'chat.liveTooLarge' : 'chat.livePolicyViolation'))
-        else navigation.loadError(t(retrying ? 'chat.loadRetry' : 'chat.loadFailed'))
+        navigation.loadError(t(retrying ? 'chat.loadRetry' : 'chat.loadFailed'))
       },
     })
     current = scope
@@ -193,8 +182,9 @@ export function useSessionTranscript(sessionId: () => string | undefined, naviga
     void scope.refresh()
   }, { immediate: true })
 
-  watch(() => summary.value?.updatedAt, (newTime) => {
-    if (current && session.value && newTime && session.value.updatedAt !== newTime && !session.value.active) void current.refresh()
+  watch(() => [summary.value?.updatedAt, summary.value?.active] as const, ([newTime, isActive]) => {
+    if (!current || !session.value || session.value.active) return
+    if ((newTime && session.value.updatedAt !== newTime) || isActive) void current.refresh()
   })
 
   watch(() => summary.value?.projectId, (projectId) => {

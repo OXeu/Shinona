@@ -23,6 +23,17 @@ export async function request(
   })
 }
 
+export async function requestBinary(
+  path: string, contentType: string, body: Uint8Array<ArrayBuffer>, signal?: AbortSignal, method = 'POST',
+): Promise<Response> {
+  return checkedFetch(path, {
+    method,
+    headers: { 'Content-Type': contentType },
+    body,
+    signal,
+  })
+}
+
 export function requestConditional(path: string, etag: string | undefined, signal: AbortSignal, headers: HeadersInit): Promise<Response> {
   const requestHeaders = new Headers(headers)
   if (etag) requestHeaders.set('If-None-Match', etag)

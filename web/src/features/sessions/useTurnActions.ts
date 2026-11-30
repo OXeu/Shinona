@@ -57,6 +57,7 @@ export function useTurnActions(
         }
         await sessionApi.steer(scope.id, running.id, message, scope.signal)
         if (scope.signal.aborted) return
+        scope.invalidate()
       } else {
         if (!policy.value) {
           setChatError('submit', t('sandbox.none'))
@@ -127,6 +128,7 @@ export function useTurnActions(
       await sessionApi.stop(scope.id, id, scope.signal)
       if (scope.signal.aborted) return
       notify.success(t('composer.stopRequested'))
+      scope.invalidate()
       scope.schedule()
     } catch (error) {
       if (!scope.signal.aborted) setChatError('stop', messageFor(error, 'composer.stopFailed'))

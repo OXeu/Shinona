@@ -1,31 +1,28 @@
 import { HttpError } from '../../shared/http'
 import { RetryBackoff } from '../../shared/retryBackoff'
 import { sessionApi } from './sessionApi'
-import type { AgentSession, Policy, Turn } from './sessionApi'
-import { watchLiveSession } from './wire/liveSession'
-import type { LiveCloseFailure } from './wire/liveSession'
+import type { AgentSession, Policy } from './sessionApi'
 
-const refreshInterval = 1_000
-const liveReconnectInterval = 5_000
-const hiddenGracePeriod = 5_000
+const pollInterval = 1_000
+const nonRetryableStatuses = new Set([400, 403, 413, 415])
 
 interface SessionUpdateCallbacks {
   sync(entry: AgentSession, policy: Policy | null): void
-  progress(turn: Turn): void
   missing(): Promise<void>
   unauthorized(): void
-  failed(retrying: boolean, reason?: LiveCloseFailure): void
+  failed(retrying: boolean): void
 }
 
 export class SessionUpdates {
   private readonly controller = new AbortController()
   private revision = 0
   private timer?: ReturnType<typeof setTimeout>
-  private hiddenTimer?: ReturnType<typeof setTimeout>
   private fetching?: AbortController
-  private live?: AbortController
-  private liveRetryAt = 0
-  private liveBlocked = false
+  private snapshot?: AgentSession
+  private runningRevision = ''
+  private stopped = false
+  private paused = false
+  private retrying = false
   private readonly retry = new RetryBackoff()
 
   constructor(readonly id: string, private readonly callbacks: SessionUpdateCallbacks) {}
@@ -36,17 +33,18 @@ export class SessionUpdates {
 
   invalidate() {
     this.revision++
+    this.runningRevision = ''
+    this.stopped = false
   }
 
   close() {
-    clearTimeout(this.hiddenTimer)
     this.cancelRefresh()
-    this.live?.abort()
     this.controller.abort()
   }
 
   private cancelRefresh() {
     clearTimeout(this.timer)
+    this.timer = undefined
     this.fetching?.abort()
     this.fetching = undefined
   }
@@ -60,101 +58,96 @@ export class SessionUpdates {
     if (this.signal.aborted) return
     if (document.hidden) {
       this.cancelRefresh()
-      if (this.live && this.hiddenTimer === undefined) {
-        this.hiddenTimer = setTimeout(() => {
-          this.hiddenTimer = undefined
-          if (!document.hidden) return
-          this.live?.abort()
-          this.live = undefined
-        }, hiddenGracePeriod)
-      }
       return
     }
-    clearTimeout(this.hiddenTimer)
-    this.hiddenTimer = undefined
+    if (this.stopped) return
+    if (this.timer !== undefined && !this.retrying && !this.paused) return
+    this.paused = false
+    this.retrying = false
     this.retry.reset()
     void this.refresh()
   }
 
   retryNow() {
-    this.liveBlocked = false
-    this.liveRetryAt = 0
-    this.wake()
+    if (this.signal.aborted) return
+    this.stopped = false
+    this.paused = false
+    this.retrying = false
+    this.runningRevision = ''
+    this.retry.reset()
+    void this.refresh()
   }
 
   schedule() {
-    const delay = this.liveRetryAt ? Math.max(0, this.liveRetryAt - Date.now()) : refreshInterval
-    this.scheduleAfter(delay)
+    if (this.signal.aborted) return
+    this.stopped = false
+    this.paused = false
+    this.retrying = false
+    this.scheduleAfter(pollInterval)
   }
 
   private scheduleAfter(delay: number) {
     clearTimeout(this.timer)
-    if (this.live || this.liveBlocked || document.hidden || this.signal.aborted) return
+    this.timer = undefined
+    if (this.stopped || this.paused || document.hidden || this.signal.aborted) return
     this.timer = setTimeout(() => {
+      this.timer = undefined
       void this.refresh()
     }, delay)
   }
 
-  private startLive(entry: AgentSession) {
-    if (document.hidden || this.signal.aborted) return
-    const { signal } = this.live = new AbortController()
-    void watchLiveSession(entry, {
-      sync: (updated, settings) => this.callbacks.sync(updated, settings.selected),
-      progress: this.callbacks.progress,
-      unauthorized: () => this.signInRequired(),
-      failed: (reason) => {
-        this.live = undefined
-        this.liveBlocked = true
-        this.callbacks.failed(false, reason)
-      },
-      missing: () => {
-        this.live = undefined
-        this.liveBlocked = true
-        void this.callbacks.missing().catch(() => {
-          if (!this.signal.aborted) this.callbacks.failed(false)
-        })
-      },
-    }, signal).catch(() => {
-      if (signal.aborted) return
-      this.live = undefined
-      this.liveRetryAt = Date.now() + liveReconnectInterval
-      this.schedule()
-    })
-  }
-
   async refresh() {
-    if (this.fetching || this.live || this.liveBlocked || document.hidden || this.signal.aborted) return
-    if (Date.now() < this.liveRetryAt) {
-      this.schedule()
-      return
-    }
-    this.liveRetryAt = 0
+    if (this.fetching || document.hidden || this.signal.aborted) return
+    this.stopped = false
+    this.paused = false
     clearTimeout(this.timer)
+    this.timer = undefined
     const request = this.fetching = new AbortController()
     const { signal } = request
     const revision = this.revision
     try {
-      const result = await sessionApi.detail(this.id, signal)
+      const result = this.snapshot
+        ? await sessionApi.sync(this.id, this.snapshot, this.runningRevision, signal)
+        : await sessionApi.detail(this.id, signal)
       if (signal.aborted || document.hidden) return
+      this.retrying = false
       this.retry.reset()
       if (revision !== this.revision) {
-        this.schedule()
+        this.scheduleAfter(0)
         return
       }
-      if (!result.session) {
+      if (result.stopCode === 'not-found' || !result.session) {
+        this.stopped = true
+        this.snapshot = undefined
+        this.runningRevision = ''
         await this.callbacks.missing()
         return
       }
-      this.callbacks.sync(result.session, result.sandboxSettings.selected)
-      this.startLive(result.session)
-      this.schedule()
+      this.snapshot = result.session
+      this.runningRevision = result.runningRevision
+      this.callbacks.sync({ ...result.session, turns: [...result.session.turns] }, result.sandboxSettings.selected)
+      if (result.stopCode === 'idle') {
+        this.stopped = true
+      } else {
+        this.stopped = false
+        this.scheduleAfter(pollInterval)
+      }
     } catch (error) {
       if (signal.aborted || document.hidden) return
       if (error instanceof HttpError && error.status === 401) {
         this.signInRequired()
         return
       }
+      if (error instanceof HttpError && nonRetryableStatuses.has(error.status)) {
+        this.paused = true
+        this.stopped = true
+        this.retrying = false
+        this.callbacks.failed(false)
+        return
+      }
       const delay = this.retry.next()
+      this.retrying = delay !== undefined
+      this.paused = delay === undefined
       this.callbacks.failed(delay !== undefined)
       if (delay !== undefined) this.scheduleAfter(delay)
     } finally {

@@ -1,10 +1,15 @@
-import { fromBinary } from '@bufbuild/protobuf'
+import { create, fromBinary, toBinary } from '@bufbuild/protobuf'
 
-import { apiJSON, request } from '../../shared/http'
+import { apiJSON, request, requestBinary } from '../../shared/http'
 import { projectTargetId } from './projectScope'
 import type { ProjectTarget } from './projectScope'
 import { decodeRunOptions, decodeSandboxSettings, decodeSessionSummary, decodeTurn } from './wire/sessionMessages'
-import { TranscriptPageSchema } from './wire/session_transfer_pb'
+import {
+  TranscriptPageSchema,
+  TranscriptStopCode as ProtoTranscriptStopCode,
+  TranscriptSyncRequestSchema,
+  TranscriptSyncResponseSchema,
+} from './wire/session_transfer_pb'
 
 const transcriptRequestTimeout = 15_000
 
@@ -144,9 +149,19 @@ function steeringPath(sessionId: string, runId: string, messageId: string) {
   return turnPath(sessionId, runId) + '/steering/' + encodeURIComponent(messageId)
 }
 
+type TranscriptStopCode = 'none' | 'idle' | 'not-found'
+
 interface TranscriptPage {
   session: AgentSession | null
   sandboxSettings: SandboxSettings
+  stopCode: TranscriptStopCode
+  runningRevision: string
+}
+
+function decodeStopCode(code: ProtoTranscriptStopCode, hasSession: boolean): TranscriptStopCode {
+  if (!hasSession || code === ProtoTranscriptStopCode.TRANSCRIPT_STOP_NOT_FOUND) return 'not-found'
+  if (code === ProtoTranscriptStopCode.TRANSCRIPT_STOP_IDLE) return 'idle'
+  return 'none'
 }
 
 async function transcriptPage(id: string, signal: AbortSignal, beforeSequence?: number): Promise<TranscriptPage> {
@@ -164,11 +179,69 @@ async function transcriptPage(id: string, signal: AbortSignal, beforeSequence?: 
       nextBeforeSequence: page.nextBeforeSequence, lastOptions: decodeRunOptions(page.lastOptions),
     } : null,
     sandboxSettings: decodeSandboxSettings(page.sandboxSettings),
+    stopCode: decodeStopCode(page.stopCode, !!page.session),
+    runningRevision: page.runningRevision,
+  }
+}
+
+async function syncTranscript(
+  id: string, current: AgentSession, runningRevision: string, signal: AbortSignal,
+): Promise<TranscriptPage> {
+  const known = current.turns.slice(-30)
+  if (current.earlierTurn) known.push(current.earlierTurn)
+  const payload = new Uint8Array(toBinary(TranscriptSyncRequestSchema, create(TranscriptSyncRequestSchema, {
+    includeEarlierTurn: true,
+    runningRevision,
+    knownTurns: known.map(({ id: turnId, updatedAt, status }) => ({ id: turnId, updatedAt, status })),
+  })))
+  const response = await requestBinary(
+    '/api/v1' + sessionPath(id) + '/transcript',
+    'application/protobuf',
+    payload,
+    transcriptRequestSignal(signal),
+  )
+  if (response.headers.get('Content-Type')?.split(';', 1)[0] !== 'application/protobuf') {
+    throw new Error('Unexpected transcript content type.')
+  }
+  const sync = fromBinary(TranscriptSyncResponseSchema, new Uint8Array(await response.arrayBuffer()))
+  if (!sync.complete || !sync.sandboxSettings) throw new Error('Incomplete transcript sync response.')
+  const stopCode = decodeStopCode(sync.stopCode, !!sync.session)
+  const sandboxSettings = decodeSandboxSettings(sync.sandboxSettings)
+  if (!sync.session || stopCode === 'not-found') {
+    return { session: null, sandboxSettings, stopCode: 'not-found', runningRevision: '' }
+  }
+  const previous = new Map(current.turns.map((turn) => [turn.id, turn]))
+  if (current.earlierTurn) previous.set(current.earlierTurn.id, current.earlierTurn)
+  const changes = new Map(sync.changedTurns.map((item) => [item.id, decodeTurn(item)]))
+  const turns: Turn[] = []
+  for (const turnId of sync.turnIds) {
+    const turn = changes.get(turnId) ?? previous.get(turnId)
+    if (!turn) return transcriptPage(id, signal)
+    turns.push(turn)
+  }
+  let earlierTurn: Turn | undefined
+  if (sync.earlierTurnId) {
+    earlierTurn = changes.get(sync.earlierTurnId) ?? previous.get(sync.earlierTurnId)
+    if (!earlierTurn) return transcriptPage(id, signal)
+  }
+  return {
+    session: {
+      ...decodeSessionSummary(sync.session),
+      turns,
+      earlierTurn,
+      nextBeforeSequence: sync.nextBeforeSequence,
+      lastOptions: decodeRunOptions(sync.lastOptions),
+    },
+    sandboxSettings,
+    stopCode,
+    runningRevision: sync.runningRevision,
   }
 }
 
 export const sessionApi = {
   detail: (id: string, signal: AbortSignal) => transcriptPage(id, signal),
+  sync: (id: string, current: AgentSession, runningRevision: string, signal: AbortSignal) =>
+    syncTranscript(id, current, runningRevision, signal),
   olderTurns: (id: string, beforeSequence: number, signal: AbortSignal) =>
     transcriptPage(id, signal, beforeSequence),
   create: (project: ProjectTarget, signal?: AbortSignal) =>

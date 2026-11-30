@@ -17,6 +17,14 @@ const { sessionApi } = await import('data:text/javascript;base64,' + Buffer.from
 
 const cases = [
   { name: 'latest transcript', start: (signal) => sessionApi.detail('session', signal), sendHeaders: true },
+  {
+    name: 'sync transcript',
+    start: (signal) => sessionApi.sync('session', {
+      id: 'session', projectId: null, title: '', defaultTitle: true,
+      turnCount: 0, updatedAt: '', pinned: false, active: true, unread: false, turns: [],
+    }, '', signal),
+    sendHeaders: true,
+  },
   { name: 'older transcript', start: (signal) => sessionApi.olderTurns('session', 5, signal), sendHeaders: true },
   { name: 'read marker', start: (signal) => sessionApi.markRead('session', 5, 'turn', signal), sendHeaders: false },
 ]
