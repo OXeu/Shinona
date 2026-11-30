@@ -122,6 +122,9 @@ jobs:
       SCF_COS_BUCKET: ${{ vars.SCF_COS_BUCKET }}
       SCF_COS_REGION: ${{ vars.SCF_COS_REGION }}
       SCF_COS_ACCELERATE: ${{ vars.SCF_COS_ACCELERATE }}
+      SCF_NAMESPACE: ${{ vars.SCF_NAMESPACE }}
+      SCF_MEMORY_SIZE: ${{ vars.SCF_MEMORY_SIZE }}
+      SCF_TIMEOUT: ${{ vars.SCF_TIMEOUT }}
     steps:
       - uses: actions/checkout@v6
         with:
