@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -93,26 +94,32 @@ func TestDockerCommandRoundTripsArgumentsAndInputThroughLoginShell(t *testing.T)
 
 type localShellWorkspace struct {
 	sandbox.Workspace
-	directory string
-	path      string
+	directory    string
+	path         string
+	terminalRoot string
 }
 
 func (w localShellWorkspace) Exec(ctx context.Context, command sandbox.Command) (sandbox.Result, error) {
 	const remoteRoot = "/tmp/.shinona-jobs/"
-	if command.Program != "sh" || len(command.Args) < 4 || !strings.HasPrefix(command.Args[3], remoteRoot) {
-		return sandbox.Result{}, errors.New("expected a durable sandbox control command")
+	if command.Program != "sh" || len(command.Args) < 4 {
+		return sandbox.Result{}, errors.New("expected a sandbox control command")
 	}
-	args := slices.Clone(command.Args)
-	job := strings.TrimPrefix(args[3], remoteRoot)
-	if len(job) != 32 || filepath.Base(job) != job {
-		return sandbox.Result{}, errors.New("invalid durable job ID")
+	if w.terminalRoot == "" {
+		job, ok := strings.CutPrefix(command.Args[3], remoteRoot)
+		if !ok || len(job) != 32 || filepath.Base(job) != job {
+			return sandbox.Result{}, errors.New("invalid durable job path")
+		}
+		// Map only the sandbox path argument into the fixture's temporary directory.
+		command.Args = slices.Clone(command.Args)
+		command.Args[3] = filepath.Join(w.directory, ".shinona-jobs", job)
 	}
-	// Map only the sandbox path argument into the fixture's temporary directory.
-	args[3] = filepath.Join(w.directory, ".shinona-jobs", job)
-	cmd := exec.CommandContext(ctx, "/bin/sh", args...)
+	cmd := exec.CommandContext(ctx, "/bin/sh", command.Args...)
 	cmd.Dir = w.directory
 	if w.path != "" {
 		cmd.Env = append(cmd.Environ(), "PATH="+w.path)
+	}
+	if w.terminalRoot != "" {
+		cmd.Env = append(cmd.Environ(), "SHINONA_TERMINAL_ROOT="+w.terminalRoot, "HISTFILE=/dev/null")
 	}
 	stdout := sandbox.NewOutput(command.OutputLimit())
 	stderr := sandbox.NewOutput(sandbox.DefaultOutputLimit)
@@ -197,7 +204,7 @@ wait "$sleeper"
 	if err != nil {
 		t.Fatal(err)
 	}
-	requireDurableProcessStopped(t, strings.TrimSpace(string(pid)))
+	requireSandboxProcessStopped(t, strings.TrimSpace(string(pid)))
 }
 
 func TestDurableCommandStopsWithoutSetsid(t *testing.T) {
@@ -229,12 +236,12 @@ func TestDurableCommandStopsWithoutSetsid(t *testing.T) {
 			if _, pidErr := strconv.Atoi(pid); !errors.Is(err, context.Canceled) || pidErr != nil {
 				t.Fatalf("fallback result = %+v, err = %v", result, err)
 			}
-			requireDurableProcessStopped(t, pid)
+			requireSandboxProcessStopped(t, pid)
 		})
 	}
 }
 
-func requireDurableProcessStopped(t *testing.T, pid string) {
+func requireSandboxProcessStopped(t *testing.T, pid string) {
 	t.Helper()
 	for range 40 {
 		output, err := exec.CommandContext(t.Context(), "ps", "-o", "stat=", "-p", pid).Output()
@@ -249,7 +256,153 @@ func requireDurableProcessStopped(t *testing.T, pid string) {
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
-	t.Fatalf("sandbox process %s survived cancellation", pid)
+	t.Fatalf("sandbox process %s is still running", pid)
+}
+
+func TestLinuxSandboxTerminalLifecycle(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("sandbox terminals require Linux")
+	}
+	for _, backend := range []string{"python3", "script"} {
+		t.Run(backend, func(t *testing.T) {
+			if _, err := exec.LookPath(backend); err != nil {
+				if backend == "script" && errors.Is(err, exec.ErrNotFound) {
+					t.Skip("util-linux script is unavailable")
+				}
+				t.Fatal(err)
+			}
+			dir := t.TempDir()
+			ws := localShellWorkspace{directory: dir, terminalRoot: filepath.Join(dir, "terminals")}
+			if backend == "script" {
+				ws.path = t.TempDir()
+				tools := strings.Fields("base64 cat dd find mkdir mkfifo mktemp mv rm rmdir script setsid " +
+					"sh sleep sort split stat stty timeout touch tty")
+				for _, tool := range tools {
+					binary, err := exec.LookPath(tool)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Symlink(binary, filepath.Join(ws.path, tool)); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			t.Cleanup(func() {
+				if err := sandbox.CloseAllSandboxTerminals(context.WithoutCancel(t.Context()), ws); err != nil {
+					t.Errorf("clean up sandbox terminals: %v", err)
+				}
+			})
+			testLinuxSandboxTerminalLifecycle(t, ws)
+		})
+	}
+}
+
+func testLinuxSandboxTerminalLifecycle(t *testing.T, ws localShellWorkspace) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	const session, id = "session", "terminal"
+	opts := sandbox.TerminalCreateOptions{
+		Session: session, ID: id, Size: sandbox.TerminalSize{Cols: 90, Rows: 30}, MaxPerSession: 1,
+	}
+	create := func(opts sandbox.TerminalCreateOptions) sandbox.TerminalInfo {
+		t.Helper()
+		info, err := sandbox.CreateSandboxTerminal(ctx, ws, opts)
+		if err != nil || info.State != sandbox.TerminalRunning {
+			t.Fatalf("create terminal %q: %+v, %v", opts.ID, info, err)
+		}
+		return info
+	}
+	requireList := func(session string, want ...sandbox.TerminalInfo) {
+		t.Helper()
+		list, err := sandbox.ListSandboxTerminals(ctx, ws, session)
+		if err != nil || !slices.Equal(list, want) {
+			t.Fatalf("list terminals for %q: %+v, %v, want %+v", session, list, err, want)
+		}
+	}
+	requireMissing := func(info sandbox.TerminalInfo) {
+		t.Helper()
+		_, err := sandbox.PollSandboxTerminal(ctx, ws, info.Session, info.ID, 0, 0)
+		if !errors.Is(err, sandbox.ErrTerminalNotFound) {
+			t.Fatalf("poll closed terminal %q: %v", info.ID, err)
+		}
+	}
+
+	info := create(opts)
+	requireList(session, sandbox.TerminalInfo{ID: id, Session: session, Number: 1, State: sandbox.TerminalRunning})
+	var offset uint64
+	readTerminalOutput(t, ctx, ws, info, &offset, "stty size\r", "30 90\r\n", sandbox.TerminalRunning)
+	readTerminalOutput(t, ctx, ws, info, &offset, "printf '%s%s\\n' 'hello-' 'pty'\r", "hello-pty\r\n", sandbox.TerminalRunning)
+	if err := sandbox.ResizeSandboxTerminal(ctx, ws, session, id, sandbox.TerminalSize{Cols: 120, Rows: 40}); err != nil {
+		t.Fatal(err)
+	}
+	readTerminalOutput(t, ctx, ws, info, &offset, "stty size\r", "40 120\r\n", sandbox.TerminalRunning)
+
+	opts.ID = "second"
+	if _, err := sandbox.CreateSandboxTerminal(ctx, ws, opts); !errors.Is(err, sandbox.ErrTerminalLimit) {
+		t.Fatalf("create terminal over the session limit: %v", err)
+	}
+	readTerminalOutput(t, ctx, ws, info, &offset, "printf '%s%s\\n' 'good-' 'bye'; exit 0\r", "good-bye\r\n", sandbox.TerminalExited)
+	requireList(session)
+
+	second := create(opts)
+	opts.Session, opts.ID = "other", "third"
+	third := create(opts)
+	if err := sandbox.CloseSessionTerminals(ctx, ws, session); err != nil {
+		t.Fatal(err)
+	}
+	requireMissing(info)
+	requireMissing(second)
+	requireList(session)
+	requireList(third.Session, third)
+
+	var thirdOffset uint64
+	input := "printf '%s\\n' \"$$\" > shell.pid; printf '%s%s\\n' 'shell-' 'ready'\r"
+	readTerminalOutput(t, ctx, ws, third, &thirdOffset, input, "shell-ready\r\n", sandbox.TerminalRunning)
+	pidFile, err := os.ReadFile(filepath.Join(ws.directory, "shell.pid"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid := strings.TrimSpace(string(pidFile))
+	if _, err := strconv.Atoi(pid); err != nil {
+		t.Fatalf("invalid PTY shell PID %q: %v", pid, err)
+	}
+	if err := sandbox.CloseSandboxTerminal(ctx, ws, third.Session, third.ID); err != nil {
+		t.Fatal(err)
+	}
+	requireMissing(third)
+	requireList(third.Session)
+	requireSandboxProcessStopped(t, pid)
+}
+
+func readTerminalOutput(
+	t *testing.T, ctx context.Context, ws sandbox.Workspace, info sandbox.TerminalInfo,
+	offset *uint64, input, want string, state sandbox.TerminalState,
+) {
+	t.Helper()
+	const limit = 16
+	result, err := sandbox.InputSandboxTerminal(ctx, ws, info.Session, info.ID, []byte(input), offset, 200*time.Millisecond, limit)
+	var output bytes.Buffer
+	for {
+		if err != nil {
+			t.Fatalf("read terminal %q after input %q: %v, output so far %q", info.ID, input, err, output.String())
+		}
+		if result.Truncated || result.Offset != *offset+uint64(len(result.Data)) {
+			t.Fatalf("terminal offset %d advanced to %d with %q (truncated=%v)", *offset, result.Offset, result.Data, result.Truncated)
+		}
+		*offset = result.Offset
+		output.Write(result.Data)
+		if !result.More {
+			if result.State == state && strings.Contains(output.String(), want) {
+				return
+			}
+			if result.State != sandbox.TerminalRunning {
+				t.Fatalf("terminal ended in %s with output %q, want %s and %q", result.State, output.String(), state, want)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		result, err = sandbox.PollSandboxTerminal(ctx, ws, info.Session, info.ID, *offset, limit)
+	}
 }
 
 func TestDurableCommandTruncatesBinaryOutput(t *testing.T) {

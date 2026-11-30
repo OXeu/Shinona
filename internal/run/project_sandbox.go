@@ -189,8 +189,8 @@ func (s *Service) SaveProjectSandbox(ctx context.Context, owner, id string, next
 				if err := s.cleanPreviousSandbox(ctx, current.Provider, spec, expectedID); err != nil {
 					return err
 				}
-			} else if err := s.terminals.stopProject(ctx, owner, id); err != nil {
-				return err
+			} else {
+				s.closeProjectTerminals(ctx, owner, id)
 			}
 		case before.Template != after.Template || before.OnTimeout != after.OnTimeout:
 			if err := s.destroyProjectSandbox(ctx, provider, spec, expectedID); err != nil {
@@ -205,7 +205,8 @@ func (s *Service) SaveProjectSandbox(ctx context.Context, owner, id string, next
 
 func (s *Service) cleanPreviousSandbox(ctx context.Context, name string, spec sandbox.Spec, expectedID *string) error {
 	if name == "" {
-		return s.terminals.stopProject(ctx, spec.OwnerID, spec.ProjectID)
+		s.closeProjectTerminals(ctx, spec.OwnerID, spec.ProjectID)
+		return nil
 	}
 	previous, err := s.resolve(ctx, spec.OwnerID, name)
 	if err == nil {
@@ -364,8 +365,7 @@ func (s *Service) destroyProjectSandbox(ctx context.Context, provider sandbox.Ma
 	expectedID *string,
 ) error {
 	if expectedID != nil {
-		// Verify before stopping terminals. The provider checks the ID again
-		// under its provisioning lock immediately before removal.
+		// The provider also verifies the ID under its provisioning lock immediately before removal.
 		status, err := provider.ProjectStatus(ctx, spec)
 		if err != nil && (*expectedID == "" || status.ID != *expectedID) {
 			return err
@@ -373,9 +373,6 @@ func (s *Service) destroyProjectSandbox(ctx context.Context, provider sandbox.Ma
 		if status.ID != *expectedID {
 			return sandbox.ErrProjectChanged
 		}
-	}
-	if err := s.terminals.stopProject(ctx, spec.OwnerID, spec.ProjectID); err != nil {
-		return err
 	}
 	return provider.DestroyProject(ctx, spec, expectedID)
 }

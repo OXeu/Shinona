@@ -231,29 +231,19 @@ func TestClaimedTurnHasNoExecutionDeadline(t *testing.T) {
 
 func TestAccountDeletedStopsOnlyOwnedWork(t *testing.T) {
 	controls := &Controls{}
-	active, err := controls.claim(t.Context(), claimRepository{})
-	if err != nil || active == nil {
-		t.Fatalf("claim: %v", err)
-	}
-	t.Cleanup(active.cancel)
-	owned, cancelOwned := context.WithCancelCause(t.Context())
-	other, cancelOther := context.WithCancelCause(t.Context())
-	t.Cleanup(func() { cancelOwned(nil) })
-	t.Cleanup(func() { cancelOther(nil) })
+	ownedCtx, cancelOwned := context.WithCancel(t.Context())
+	t.Cleanup(cancelOwned)
+	owned := controls.register(Run{ID: "owned-turn", OwnerID: "owner", SessionID: "session"}, ownedCtx, cancelOwned)
+	otherCtx, cancelOther := context.WithCancel(t.Context())
+	t.Cleanup(cancelOther)
+	other := controls.register(Run{ID: "other-turn", OwnerID: "other", SessionID: "session"}, otherCtx, cancelOther)
+
 	service := &Service{controls: controls}
-	service.terminals.tabs = map[sessionKey][]*TerminalSession{
-		{owner: "owner", id: "session"}: {{ctx: owned, cancel: cancelOwned}},
-		{owner: "other", id: "session"}: {{ctx: other, cancel: cancelOther}},
-	}
-	service.AccountDeleted("other")
-	if active.ctx.Err() != nil || owned.Err() != nil || !errors.Is(other.Err(), context.Canceled) {
-		t.Fatal("account deletion did not isolate terminal cleanup by owner")
-	}
 	service.AccountDeleted("owner")
-	if !active.stopping || !errors.Is(active.ctx.Err(), context.Canceled) || !errors.Is(owned.Err(), context.Canceled) {
-		t.Fatal("account deletion did not stop owned work")
+	if !owned.stopping || !errors.Is(owned.ctx.Err(), context.Canceled) {
+		t.Fatalf("deleted account's active turn: stopping=%t, context error=%v", owned.stopping, owned.ctx.Err())
 	}
-	if len(service.terminals.tabs) != 0 {
-		t.Fatal("deleted accounts retained terminal tabs")
+	if other.stopping || other.ctx.Err() != nil {
+		t.Fatalf("other account's active turn: stopping=%t, context error=%v", other.stopping, other.ctx.Err())
 	}
 }

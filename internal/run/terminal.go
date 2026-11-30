@@ -3,24 +3,21 @@ package run
 import (
 	"context"
 	"errors"
-	"io"
-	"log/slog"
-	"sync"
+	"time"
 
 	"github.com/OXeu/shinona/internal/sandbox"
 )
 
 const (
 	terminalsPerSession = 8
-	terminalsPerAccount = 32
-	terminalHistorySize = 256 << 10
+	terminalsPerSandbox = 32
+	terminalInputWait   = 40 * time.Millisecond
 )
 
 var (
-	ErrTerminalUnavailable  = errors.New("terminal is unavailable for this workspace")
-	ErrTerminalNotFound     = errors.New("terminal does not exist in this conversation")
-	ErrTerminalLimit        = errors.New("terminal limit reached")
-	errTerminalStartTimeout = errors.New("terminal startup timed out")
+	ErrTerminalUnavailable = errors.New("terminal is unavailable for this workspace")
+	ErrTerminalNotFound    = errors.New("terminal does not exist in this conversation")
+	ErrTerminalLimit       = errors.New("terminal limit reached")
 )
 
 type TerminalTab struct {
@@ -28,79 +25,50 @@ type TerminalTab struct {
 	Number int    `json:"number"`
 }
 
-type TerminalState string
+type TerminalState = sandbox.TerminalState
 
 const (
-	TerminalStarting TerminalState = "starting"
-	TerminalRunning  TerminalState = "running"
-	TerminalExited   TerminalState = "exited"
-	TerminalFailed   TerminalState = "failed"
+	TerminalStarting = sandbox.TerminalStarting
+	TerminalRunning  = sandbox.TerminalRunning
+	TerminalExited   = sandbox.TerminalExited
+	TerminalFailed   = sandbox.TerminalFailed
 )
 
-// TerminalSession owns a shell independently of any browser connection.
-type TerminalSession struct {
-	tab     TerminalTab
-	project string
-	ctx     context.Context
-	cancel  context.CancelCauseFunc
-	done    chan struct{}
-	mu      sync.Mutex
-	shell   sandbox.Terminal
-	state   TerminalState
-	history []byte
-	end     uint64
-	changed chan struct{}
+type TerminalPollResult struct {
+	State     TerminalState
+	Offset    uint64
+	Data      []byte
+	More      bool
+	Truncated bool
 }
 
-type terminalRegistry struct {
-	mu      sync.Mutex
-	tabs    map[sessionKey][]*TerminalSession
-	running map[*TerminalSession]sessionKey
-	starts  map[*terminalStart]struct{}
-	closed  bool
-	drained chan struct{}
-}
-
-type terminalStart struct {
-	key    sessionKey
-	cancel context.CancelFunc
-}
-
-func (s *Service) Terminals(ctx context.Context, owner, id string) ([]TerminalTab, error) {
-	if _, err := s.stores.Sessions.SessionProject(ctx, owner, id); err != nil {
-		return nil, err
-	}
-	s.terminals.mu.Lock()
-	defer s.terminals.mu.Unlock()
-	tabs := s.terminals.tabs[sessionKey{owner, id}]
-	result := make([]TerminalTab, len(tabs))
-	for i, tab := range tabs {
-		result[i] = tab.tab
-	}
-	return result, nil
-}
-
-func (s *Service) StartTerminal(ctx, lifetime context.Context, owner, id string) (TerminalTab, error) {
-	if lifetime.Err() != nil {
-		return TerminalTab{}, ErrTerminalUnavailable
-	}
-	ctx, cancelRequest := context.WithTimeout(ctx, s.workspace.Operation)
-	defer cancelRequest()
-	stopValidation := context.AfterFunc(lifetime, cancelRequest)
-	defer stopValidation()
-	pool := &s.terminals
-	key := sessionKey{owner, id}
-	start := pool.beginStart(key, cancelRequest)
-	if start == nil {
-		return TerminalTab{}, ErrTerminalUnavailable
-	}
-	defer pool.endStart(start)
-	spec, release, err := lockSessionProject(ctx, s.stores.Sessions, owner, id, func(key sandbox.ProjectKey) (func(), error) {
-		if release, ok := s.projectChanges.TryAcquire(key, true); ok {
-			return release, nil
+func (s *Service) Terminals(ctx context.Context, owner, sessionID string) ([]TerminalTab, error) {
+	var tabs []TerminalTab
+	err := s.withExistingTerminalWorkspace(ctx, owner, sessionID, true, func(ctx context.Context, ws sandbox.Workspace) error {
+		info, err := sandbox.ListSandboxTerminals(ctx, ws, sessionID)
+		if err != nil {
+			return err
 		}
-		return nil, ErrWorkspaceBusy
+		tabs = make([]TerminalTab, len(info))
+		for i, terminal := range info {
+			tabs[i] = TerminalTab{ID: terminal.ID, Number: terminal.Number}
+		}
+		return nil
 	})
+	if errors.Is(err, sandbox.ErrWorkspaceMissing) {
+		return []TerminalTab{}, nil
+	}
+	return tabs, terminalError(err)
+}
+
+func (s *Service) StartTerminal(ctx context.Context, owner, sessionID string, size sandbox.TerminalSize) (TerminalTab, error) {
+	size, valid := size.DefaultOrValid()
+	if !valid {
+		return TerminalTab{}, errors.New("invalid terminal size")
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.workspace.Operation)
+	defer cancel()
+	spec, release, err := lockSessionProject(ctx, s.stores.Sessions, owner, sessionID, s.lockTerminalProject)
 	if err != nil {
 		return TerminalTab{}, err
 	}
@@ -113,238 +81,163 @@ func (s *Service) StartTerminal(ctx, lifetime context.Context, owner, id string)
 	if !ok {
 		return TerminalTab{}, ErrTerminalUnavailable
 	}
-	pool.mu.Lock()
-	defer pool.mu.Unlock()
-	if pool.closed || ctx.Err() != nil || lifetime.Err() != nil {
-		return TerminalTab{}, ErrTerminalUnavailable
+	spec.RunID = s.newID()
+	ws, err := provider.Acquire(ctx, spec)
+	if err != nil {
+		return TerminalTab{}, terminalError(err)
 	}
-	var accountCount, sessionCount int
-	for _, conversation := range pool.running {
-		if conversation.owner == owner {
-			accountCount++
-			if conversation == key {
-				sessionCount++
-			}
-		}
+	defer s.releaseTerminalWorkspace(ctx, ws)
+	info, err := sandbox.CreateSandboxTerminal(ctx, ws, sandbox.TerminalCreateOptions{
+		ID: spec.RunID, Session: sessionID, Size: size, MaxPerSession: terminalsPerSession, MaxPerSandbox: terminalsPerSandbox,
+	})
+	if err != nil {
+		return TerminalTab{}, terminalError(err)
 	}
-	if sessionCount >= terminalsPerSession || accountCount >= terminalsPerAccount {
-		return TerminalTab{}, ErrTerminalLimit
+	if err := s.checkTerminalSession(ctx, ws, spec); err != nil {
+		return TerminalTab{}, err
 	}
-	number := 1
-	tabs := pool.tabs[key]
-	if len(tabs) != 0 {
-		number = tabs[len(tabs)-1].tab.Number + 1
-	}
-	shellCtx, cancel := context.WithCancelCause(lifetime)
-	entry := &TerminalSession{
-		tab: TerminalTab{ID: s.newID(), Number: number}, ctx: shellCtx, cancel: cancel,
-		project: spec.ProjectID, state: TerminalStarting, changed: make(chan struct{}), done: make(chan struct{}),
-	}
-	if pool.tabs == nil {
-		pool.tabs = make(map[sessionKey][]*TerminalSession)
-		pool.running = make(map[*TerminalSession]sessionKey)
-	}
-	pool.tabs[key] = append(tabs, entry)
-	pool.running[entry] = key
-	spec.RunID = entry.tab.ID
-	go pool.runTerminal(key, entry, provider, spec, s.workspace, s.log())
-	return entry.tab, nil
+	return TerminalTab{ID: info.ID, Number: info.Number}, nil
 }
 
-// Keep validation registered until it returns, including after cancellation.
-// Its database and provider calls run outside the registry mutex.
-func (p *terminalRegistry) beginStart(key sessionKey, cancel context.CancelFunc) *terminalStart {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.closed {
+// An archive can finish while the provider is starting a terminal. If its
+// cleanup ran before the terminal appeared, remove the newly created terminal.
+func (s *Service) checkTerminalSession(ctx context.Context, ws sandbox.Workspace, spec sandbox.Spec) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.workspace.Cleanup)
+	defer cancel()
+	_, err := s.stores.Sessions.SessionProject(ctx, spec.OwnerID, spec.SessionID)
+	if !errors.Is(err, ErrSession) {
+		if err != nil {
+			s.log().Debug("check terminal session after creation", "session", spec.SessionID, "error", err)
+		}
 		return nil
 	}
-	if p.starts == nil {
-		p.starts = make(map[*terminalStart]struct{})
+	if closeErr := sandbox.CloseSandboxTerminal(ctx, ws, spec.SessionID, spec.RunID); closeErr != nil &&
+		!errors.Is(closeErr, sandbox.ErrTerminalNotFound) {
+		s.log().Debug("close archived terminal", "session", spec.SessionID, "error", closeErr)
 	}
-	start := &terminalStart{key: key, cancel: cancel}
-	p.starts[start] = struct{}{}
-	return start
+	return err
 }
 
-func (p *terminalRegistry) endStart(start *terminalStart) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	delete(p.starts, start)
-	p.signalDrained()
+func (s *Service) PollTerminal(ctx context.Context, owner, sessionID, terminalID string, offset uint64) (TerminalPollResult, error) {
+	var result sandbox.TerminalPollResult
+	err := s.withExistingTerminalWorkspace(ctx, owner, sessionID, true, func(ctx context.Context, ws sandbox.Workspace) error {
+		var err error
+		result, err = sandbox.PollSandboxTerminal(ctx, ws, sessionID, terminalID, offset, sandbox.TerminalPollChunkSize)
+		return err
+	})
+	return TerminalPollResult(result), terminalError(err)
 }
 
-// signalDrained requires p.mu. Once closed, both registries only shrink.
-func (p *terminalRegistry) signalDrained() {
-	if p.closed && len(p.starts) == 0 && len(p.running) == 0 {
-		close(p.drained)
-	}
+func (s *Service) TerminalInput(
+	ctx context.Context, owner, sessionID, terminalID string, data []byte, offset *uint64,
+) (TerminalPollResult, error) {
+	var result sandbox.TerminalPollResult
+	err := s.withExistingTerminalWorkspace(ctx, owner, sessionID, false, func(ctx context.Context, ws sandbox.Workspace) error {
+		var err error
+		result, err = sandbox.InputSandboxTerminal(ctx, ws, sessionID, terminalID, data, offset, terminalInputWait,
+			sandbox.TerminalPollChunkSize)
+		return err
+	})
+	return TerminalPollResult(result), terminalError(err)
 }
 
-func (p *terminalRegistry) runTerminal(key sessionKey, entry *TerminalSession, provider sandbox.ProjectProvider,
-	spec sandbox.Spec, limits WorkspaceTimeouts, logger *slog.Logger,
-) {
-	defer func() {
-		entry.cancel(context.Canceled)
-		p.mu.Lock()
-		defer p.mu.Unlock()
-		p.removeTab(key, entry)
-		delete(p.running, entry)
-		close(entry.done)
-		p.signalDrained()
-	}()
-	err := entry.run(provider, spec, limits, logger)
-	entry.mu.Lock()
-	entry.state = TerminalExited
-	failed := err != nil && !errors.Is(err, io.EOF) && entry.ctx.Err() == nil
-	if cause := context.Cause(entry.ctx); errors.Is(cause, errTerminalStartTimeout) {
-		err, failed = cause, true
-	}
-	if failed {
-		entry.state = TerminalFailed
-	}
-	entry.shell = nil
-	entry.signal()
-	entry.mu.Unlock()
-	if failed {
-		logger.Warn("workspace terminal", "terminal_id", entry.tab.ID, "error", err)
-	}
+func (s *Service) ResizeTerminal(ctx context.Context, owner, sessionID, terminalID string, size sandbox.TerminalSize) error {
+	err := s.withExistingTerminalWorkspace(ctx, owner, sessionID, false, func(ctx context.Context, ws sandbox.Workspace) error {
+		return sandbox.ResizeSandboxTerminal(ctx, ws, sessionID, terminalID, size)
+	})
+	return terminalError(err)
 }
 
-func (p *terminalRegistry) stopProject(ctx context.Context, owner, project string) error {
-	p.mu.Lock()
-	var closing []*TerminalSession
-	for entry, key := range p.running {
-		if key.owner == owner && entry.project == project {
-			entry.cancel(context.Canceled)
-			closing = append(closing, entry)
-		}
-	}
-	p.mu.Unlock()
-	for _, entry := range closing {
-		select {
-		case <-entry.done:
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
-	return nil
+func (s *Service) StopTerminal(ctx context.Context, owner, sessionID, terminalID string) error {
+	err := s.withExistingTerminalWorkspace(ctx, owner, sessionID, false, func(ctx context.Context, ws sandbox.Workspace) error {
+		return sandbox.CloseSandboxTerminal(ctx, ws, sessionID, terminalID)
+	})
+	return terminalError(err)
 }
 
-func (s *Service) Terminal(ctx context.Context, owner, id, terminalID string) (*TerminalSession, error) {
-	if _, err := s.stores.Sessions.SessionProject(ctx, owner, id); err != nil {
-		return nil, err
+// CloseTerminals keeps shutdown callers compatible while sandbox terminals persist.
+func (s *Service) CloseTerminals(context.Context) error { return nil }
+
+func (s *Service) lockTerminalProject(key sandbox.ProjectKey) (func(), error) {
+	if release, ok := s.projectChanges.TryAcquire(key, true); ok {
+		return release, nil
 	}
-	s.terminals.mu.Lock()
-	defer s.terminals.mu.Unlock()
-	for _, entry := range s.terminals.tabs[sessionKey{owner, id}] {
-		if entry.tab.ID == terminalID {
-			return entry, nil
-		}
-	}
-	return nil, ErrTerminalNotFound
+	return nil, ErrWorkspaceBusy
 }
 
-func (s *Service) StopTerminal(ctx context.Context, owner, id, terminalID string) error {
-	if _, err := s.stores.Sessions.SessionProject(ctx, owner, id); err != nil {
+func (s *Service) withExistingTerminalWorkspace(ctx context.Context, owner, sessionID string, readOnly bool,
+	use func(context.Context, sandbox.Workspace) error,
+) error {
+	ctx, cancel := context.WithTimeout(ctx, s.workspace.Operation)
+	defer cancel()
+	spec, release, err := lockSessionProject(ctx, s.stores.Sessions, owner, sessionID, s.lockTerminalProject)
+	if err != nil {
 		return err
 	}
-	s.terminals.mu.Lock()
-	defer s.terminals.mu.Unlock()
-	key := sessionKey{owner, id}
-	tabs := s.terminals.tabs[key]
-	for _, entry := range tabs {
-		if entry.tab.ID != terminalID {
-			continue
-		}
-		entry.cancel(context.Canceled)
-		s.terminals.removeTab(key, entry)
-		return nil
-	}
-	return ErrTerminalNotFound
+	defer release()
+	return s.useTerminalWorkspace(ctx, spec, readOnly, use)
 }
 
-// removeTab requires p.mu. Existing viewers retain the terminal until their
-// relay has delivered the last output.
-func (p *terminalRegistry) removeTab(key sessionKey, target *TerminalSession) {
-	tabs := p.tabs[key]
-	for i, entry := range tabs {
-		if entry != target {
-			continue
-		}
-		copy(tabs[i:], tabs[i+1:])
-		tabs[len(tabs)-1] = nil
-		if len(tabs) == 1 {
-			delete(p.tabs, key)
-		} else {
-			p.tabs[key] = tabs[:len(tabs)-1]
-		}
-		return
+func (s *Service) useTerminalWorkspace(ctx context.Context, spec sandbox.Spec, readOnly bool,
+	use func(context.Context, sandbox.Workspace) error,
+) error {
+	spec, target, err := projectTarget(ctx, s.stores.Projects, s.resolve, spec, "", false)
+	if err != nil {
+		return err
+	}
+	spec.RunID = s.newID()
+	// InspectProject may retry the callback after a transport failure.
+	if inspector, ok := target.Provider.(sandbox.ProjectInspector); readOnly && ok {
+		return inspector.InspectProject(ctx, spec, use)
+	}
+	provider, ok := target.Provider.(sandbox.ProjectProvider)
+	if !ok {
+		return ErrTerminalUnavailable
+	}
+	ws, err := provider.OpenProject(ctx, spec)
+	if err != nil {
+		return err
+	}
+	defer s.releaseTerminalWorkspace(ctx, ws)
+	return use(ctx, ws)
+}
+
+func (s *Service) releaseTerminalWorkspace(ctx context.Context, ws sandbox.Workspace) {
+	_ = s.workspace.closeResource(context.WithoutCancel(ctx), s.log(), ws.Close)
+}
+
+func (s *Service) closeSessionTerminals(ctx context.Context, owner, projectID, sessionID string) error {
+	spec := sandbox.Spec{OwnerID: owner, ProjectID: projectID, SessionID: sessionID, Policy: sandbox.Shared}
+	release, err := s.lockTerminalProject(spec.ProjectKey())
+	if err != nil {
+		return err
+	}
+	defer release()
+	return s.useTerminalWorkspace(ctx, spec, false, func(ctx context.Context, ws sandbox.Workspace) error {
+		return sandbox.CloseSessionTerminals(ctx, ws, sessionID)
+	})
+}
+
+// The sandbox change already holds the exclusive project lock.
+func (s *Service) closeProjectTerminals(ctx context.Context, owner, projectID string) {
+	ctx, cancel := context.WithTimeout(ctx, s.workspace.Cleanup)
+	defer cancel()
+	spec := sandbox.Spec{OwnerID: owner, ProjectID: projectID, Policy: sandbox.Shared}
+	err := s.useTerminalWorkspace(ctx, spec, false, sandbox.CloseAllSandboxTerminals)
+	if err != nil && !errors.Is(err, sandbox.ErrWorkspaceMissing) {
+		s.log().Debug("close project terminals", "project", projectID, "error", err)
 	}
 }
 
-func (p *terminalRegistry) closeSession(key sessionKey) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	for _, entry := range p.tabs[key] {
-		entry.cancel(context.Canceled)
-	}
-	delete(p.tabs, key)
-	for start := range p.starts {
-		if start.key == key {
-			start.cancel()
-		}
-	}
-}
-
-func (s *Service) CloseTerminals(ctx context.Context) error {
-	p := &s.terminals
-	p.mu.Lock()
-	if !p.closed {
-		p.closed = true
-		p.drained = make(chan struct{})
-		for entry := range p.running {
-			entry.cancel(context.Canceled)
-		}
-		for start := range p.starts {
-			start.cancel()
-		}
-		clear(p.tabs)
-		p.signalDrained()
-	}
-	drained := p.drained
-	p.mu.Unlock()
-	select {
-	case <-drained:
-		return nil
+func terminalError(err error) error {
+	switch {
+	case errors.Is(err, sandbox.ErrWorkspaceMissing), errors.Is(err, sandbox.ErrTerminalNotFound):
+		return ErrTerminalNotFound
+	case errors.Is(err, sandbox.ErrTerminalUnavailable):
+		return ErrTerminalUnavailable
+	case errors.Is(err, sandbox.ErrTerminalLimit):
+		return ErrTerminalLimit
 	default:
-	}
-	select {
-	case <-drained:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
-func (s *Service) AccountDeleted(owner string) {
-	s.controls.stopAccount(owner)
-	defer s.stopAccountRuns(owner)
-	p := &s.terminals
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	for key, tabs := range p.tabs {
-		if key.owner != owner {
-			continue
-		}
-		for _, entry := range tabs {
-			entry.cancel(context.Canceled)
-		}
-		delete(p.tabs, key)
-	}
-	for start := range p.starts {
-		if start.key.owner == owner {
-			start.cancel()
-		}
+		return err
 	}
 }

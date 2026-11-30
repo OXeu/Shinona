@@ -2,6 +2,7 @@ package run
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
 	"sync/atomic"
@@ -24,7 +25,6 @@ type Service struct {
 	controls         *Controls
 	workspace        WorkspaceTimeouts
 	projectChanges   keylock.Locks[sandbox.ProjectKey]
-	terminals        terminalRegistry
 }
 
 type Settings struct {
@@ -208,11 +208,28 @@ func (s *Service) UpdateSession(ctx context.Context, owner, id string, changes S
 }
 
 func (s *Service) ArchiveSession(ctx context.Context, owner, id string) error {
-	err := s.stores.Sessions.ArchiveSession(ctx, owner, id, time.Now().UTC())
-	if err == nil {
-		s.terminals.closeSession(sessionKey{owner, id})
+	// SessionProject only sees live sessions, so resolve the project before archiving.
+	lookup, stop := context.WithTimeout(ctx, s.workspace.Cleanup)
+	projectID, lookupErr := s.stores.Sessions.SessionProject(lookup, owner, id)
+	stop()
+	if err := s.stores.Sessions.ArchiveSession(ctx, owner, id, time.Now().UTC()); err != nil {
+		return err
 	}
-	return err
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.workspace.Cleanup)
+	defer cancel()
+	err := lookupErr
+	if err == nil {
+		err = s.closeSessionTerminals(cleanup, owner, projectID, id)
+	}
+	if err != nil && !errors.Is(err, sandbox.ErrWorkspaceMissing) {
+		s.log().Debug("close session terminals", "session", id, "error", err)
+	}
+	return nil
+}
+
+func (s *Service) AccountDeleted(owner string) {
+	s.controls.stopAccount(owner)
+	defer s.stopAccountRuns(owner)
 }
 
 func (s *Service) MarkSessionRead(ctx context.Context, owner, id string, through int, throughID string) error {

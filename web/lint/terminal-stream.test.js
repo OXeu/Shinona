@@ -1,36 +1,205 @@
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { setImmediate, setTimeout } from 'node:timers/promises'
 import { fileURLToPath, URL } from 'node:url'
 import { build } from 'esbuild'
+import { compileScript, parse } from 'vue/compiler-sfc'
 
 const modules = [
   new URL('../src/features/sessions/terminalStream.ts', import.meta.url),
   new URL('../src/features/sessions/terminalApi.ts', import.meta.url),
   new URL('../src/shared/http.ts', import.meta.url),
 ]
+const surfacePath = fileURLToPath(new URL('../src/features/sessions/TerminalSurface.vue', import.meta.url))
+const surfaceStubs = {
+  '@xterm/xterm': `export class Terminal {
+    static current
+    constructor() { Terminal.current = this }
+    writes = []
+    text = ''
+    resets = 0
+    loadAddon() {}
+    open() {}
+    dispose() {}
+    onBinary() {}
+    onData(callback) { this.send = callback }
+    write(data, callback) { this.writes.push({ data, callback }) }
+    flushWrite() {
+      const { data, callback } = this.writes.shift()
+      this.text += typeof data === 'string' ? data : new TextDecoder().decode(data)
+      callback?.()
+    }
+    reset() {
+      this.resets++
+      this.text = ''
+    }
+  }`,
+  '@xterm/addon-fit': 'export class FitAddon { proposeDimensions() {} }',
+  '@xterm/xterm/css/xterm.css': '',
+  '../../shared/ui/elements': `export const UiBox = {
+    props: ['elementRef'],
+    setup(props) {
+      props.elementRef({})
+      return () => null
+    },
+  }`,
+}
 const { outputFiles } = await build({
   stdin: {
-    contents: modules.map(url => 'export * from ' + JSON.stringify(fileURLToPath(url))).join('\n'),
+    contents: [
+      ...modules.map(url => 'export * from ' + JSON.stringify(fileURLToPath(url))),
+      `export { default as TerminalSurface } from ${JSON.stringify(surfacePath)}`,
+      'export { Terminal } from "@xterm/xterm"',
+      'export { createRenderer } from "vue"',
+    ].join('\n'),
     resolveDir: import.meta.dirname,
   },
   platform: 'node',
   format: 'esm',
   bundle: true,
   write: false,
+  plugins: [{
+    name: 'test-terminal-surface',
+    setup(plugin) {
+      plugin.onResolve({ filter: /^(?:@xterm\/|\.\.\/\.\.\/shared\/ui\/elements$)/ }, ({ path }) => (
+        Object.hasOwn(surfaceStubs, path) ? { path, namespace: 'terminal-surface-stub' } : undefined
+      ))
+      plugin.onLoad({ filter: /.*/, namespace: 'terminal-surface-stub' }, ({ path }) => ({ contents: surfaceStubs[path] }))
+      plugin.onLoad({ filter: /\/TerminalSurface\.vue$/ }, ({ path }) => {
+        const { descriptor } = parse(readFileSync(path, 'utf8'), { filename: path })
+        const { content } = compileScript(descriptor, { id: 'terminal-surface', inlineTemplate: true })
+        return { contents: content, loader: 'ts', resolveDir: fileURLToPath(new URL('../src/features/sessions', import.meta.url)) }
+      })
+    },
+  }],
   footer: { js: '//# sourceURL=terminal-stream.test.bundle.js' },
 })
 const {
+  createRenderer,
   createTerminalInputQueue,
   createTerminalPoller,
   decodeBase64,
   encodeBase64,
   HttpError,
+  Terminal,
+  TerminalSurface,
   terminalApi,
   terminalChunkSize,
   terminalMaxBufferedBytes,
 } = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'))
+
+function mountTerminalSurface(t) {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const document = new globalThis.EventTarget()
+  document.visibilityState = 'visible'
+  const browser = {
+    document,
+    getComputedStyle: () => ({ getPropertyValue: () => '' }),
+    ResizeObserver: class {
+      observe() {}
+      disconnect() {}
+    },
+    cancelAnimationFrame() {},
+  }
+  for (const [key, value] of Object.entries(browser)) {
+    Object.defineProperty(globalThis, key, { configurable: true, value })
+  }
+  const polls = []
+  const inputs = []
+  t.mock.method(globalThis, 'fetch', (path, { body }) => {
+    const url = new URL(path, 'https://example.test')
+    if (url.pathname.endsWith('/poll')) {
+      const { promise, resolve, reject } = Promise.withResolvers()
+      polls.push({ offset: Number(url.searchParams.get('offset')), resolve, reject })
+      return promise
+    }
+    if (url.pathname.endsWith('/input')) {
+      const input = JSON.parse(body)
+      inputs.push(input)
+      return globalThis.Response.json({ state: 'running', offset: input.offset })
+    }
+    assert.equal(url.pathname, '/api/terminal/v1/resize')
+    return new globalThis.Response(null, { status: 204 })
+  })
+
+  const renderer = createRenderer({ createComment: () => ({}), insert() {}, remove() {} })
+  let disconnected = false
+  const app = renderer.createApp(TerminalSurface, {
+    sessionId: 'session', terminalId: 'tab', active: true, onDisconnected: () => { disconnected = true },
+  })
+  const { connect } = app.mount({})
+  t.after(() => {
+    app.unmount()
+    for (const key of Object.keys(browser)) Reflect.deleteProperty(globalThis, key)
+  })
+
+  async function respond(frame) {
+    polls.at(-1).resolve(globalThis.Response.json({ state: 'running', ...frame }))
+    await setImmediate()
+  }
+
+  async function setVisible(visible) {
+    document.visibilityState = visible ? 'visible' : 'hidden'
+    document.dispatchEvent(new globalThis.Event('visibilitychange'))
+    await setImmediate()
+  }
+
+  return { connect, isDisconnected: () => disconnected, inputs, polls, respond, screen: Terminal.current, setVisible }
+}
+
+test('manual reconnect resets after queued writes and before polling from offset zero', async t => {
+  const { connect, isDisconnected, polls, respond, screen, setVisible } = mountTerminalSurface(t)
+  await respond({ offset: 3, data: 'b2xk' })
+  for (const delay of [100, 500, 1_000, 2_000]) {
+    t.mock.timers.tick(delay)
+    polls.at(-1).reject(new Error('network error'))
+    await setImmediate()
+  }
+  assert.equal(isDisconnected(), true)
+  const count = polls.length
+  connect()
+  assert.equal(polls.length, count)
+  await setVisible(false)
+  await setVisible(true)
+  assert.equal(polls.length, count)
+
+  screen.flushWrite()
+  assert.equal(screen.text, 'old')
+  assert.equal(screen.resets, 0)
+  screen.flushWrite()
+  assert.equal(screen.text, '')
+  assert.equal(screen.resets, 1)
+  assert.equal(polls.length, count + 1)
+  assert.equal(polls.at(-1).offset, 0)
+  await respond({ offset: 3, data: 'bmV3' })
+  screen.flushWrite()
+  assert.equal(screen.text, 'new')
+})
+
+for (const truncated of [false, true]) {
+  test(`flooded terminal accepts Ctrl+C after bounded replay (truncated=${truncated})`, async t => {
+    const { inputs, respond, screen } = mountTerminalSurface(t)
+    const historyBytes = 256 * 1024
+    await respond({ offset: historyBytes - 2, data: 'YQ==', more: true })
+    screen.send('\x03')
+    assert.deepEqual(inputs, [])
+    t.mock.timers.tick(0)
+    const offset = truncated ? historyBytes - 1 : historyBytes
+    await respond({ offset, data: 'Yg==', more: true, truncated })
+    t.mock.timers.tick(0)
+    await respond({ offset: historyBytes + 1, data: 'Yw==', more: true })
+
+    screen.flushWrite()
+    screen.send('\x03')
+    assert.deepEqual(inputs, [])
+    screen.flushWrite()
+    screen.send('\x03')
+    assert.deepEqual(inputs, [{ session: 'session', terminal: 'tab', data: 'Aw==', offset: historyBytes + 1 }])
+    await setImmediate()
+  })
+}
 
 test('base64 helpers round-trip all byte values and large payloads', () => {
   const allBytes = new Uint8Array(new ArrayBuffer(256))

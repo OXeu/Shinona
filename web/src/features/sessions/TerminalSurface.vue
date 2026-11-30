@@ -19,9 +19,11 @@ const pageVisible = ref(document.visibilityState !== 'hidden')
 const active = computed(() => props.active && pageVisible.value)
 const fit = new FitAddon()
 const encoder = new TextEncoder()
+const terminalHistoryBytes = 256 * 1024
 let terminal: Terminal | undefined
 let poller: ReturnType<typeof createTerminalPoller> | undefined
 let previouslyConnected = false
+let resettingScreen = false
 let resizeController: AbortController | undefined
 let observer: ResizeObserver | undefined
 let frame = 0
@@ -47,7 +49,9 @@ function updateVisibility() {
   pageVisible.value = document.visibilityState !== 'hidden'
 }
 
-watch(active, value => poller?.setActive(value))
+watch(active, value => {
+  if (!resettingScreen) poller?.setActive(value)
+})
 
 function setSurface(element: HTMLElement | null) {
   surface.value = element
@@ -70,6 +74,7 @@ function handleActionError(error: unknown) {
 function stopConnection() {
   poller?.stop()
   poller = undefined
+  resettingScreen = false
   ready = false
   resizeController?.abort()
   resizeController = undefined
@@ -137,12 +142,11 @@ function connect() {
 
   const connection = createTerminalPoller({
     poll: (offset, signal) => terminalApi.poll(props.sessionId, props.terminalId, offset, signal),
-    onResponse: ({ state, more, data }) => {
+    onResponse: ({ state, offset, more, truncated, data }) => {
       if (state === 'exited' || state === 'failed') ready = false
-      caughtUp = state === 'running' && !more
       if (data) {
         const bytes = decodeBase64(data)
-        if (ready) {
+        if (caughtUp) {
           screen.write(bytes)
         } else {
           // Replayed control queries can generate input while xterm parses the output.
@@ -150,6 +154,8 @@ function connect() {
           screen.write(bytes, finishReplayWrite)
         }
       }
+      // Bound the replay so a user can interrupt a shell that is still flooding output.
+      caughtUp = state === 'running' && (caughtUp || !more || truncated || offset >= terminalHistoryBytes)
       finishReplay()
     },
     onUnauthorized: () => finalizeConnection('unauthorized'),
@@ -161,17 +167,19 @@ function connect() {
   })
 
   poller = connection
-  if (previouslyConnected) {
-    // Let xterm finish queued writes before resetting the screen for replay from offset zero.
-    replayWrites++
-    screen.write('', () => {
-      if (terminal !== screen) return
-      screen.reset()
-      finishReplayWrite()
-    })
+  if (!previouslyConnected) {
+    previouslyConnected = true
+    connection.setActive(active.value)
+    return
   }
-  previouslyConnected = true
-  connection.setActive(active.value)
+  // Let xterm finish queued writes before resetting the screen for replay from offset zero.
+  resettingScreen = true
+  screen.write('', () => {
+    if (poller !== connection || terminal !== screen) return
+    screen.reset()
+    resettingScreen = false
+    connection.setActive(active.value)
+  })
 }
 
 defineExpose({ terminalId: props.terminalId, connect, reconnectable })
