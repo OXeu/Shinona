@@ -260,6 +260,7 @@ class DeployTests(unittest.TestCase):
         cfg_payload = scf.config_requests[0]._serialize()
         self.assertEqual(cfg_payload["FunctionName"], "shinona")
         self.assertEqual(cfg_payload["Namespace"], "default")
+        self.assertEqual(cfg_payload["MemorySize"], 64)
         self.assertEqual(
             cfg_payload["VpcConfig"],
             {"VpcId": "vpc-25umiwgx", "SubnetId": "subnet-f45jyt7a"},
@@ -270,6 +271,7 @@ class DeployTests(unittest.TestCase):
                 "Variables": [
                     {"Key": "SHINONA_DATABASE", "Value": "mysql://user:pass@10.0.0.5:3306/shinona"},
                     {"Key": "SHINONA_WEB_ORIGIN", "Value": "https://shinona.example.com"},
+                    {"Key": "TZ", "Value": "Asia/Shanghai"},
                 ]
             },
         )
@@ -311,7 +313,7 @@ class DeployTests(unittest.TestCase):
         self.assertEqual(payload["Namespace"], "default")
         self.assertEqual(payload["Type"], "HTTP")
         self.assertEqual(payload["Runtime"], "Go1")
-        self.assertEqual(payload["MemorySize"], 512)
+        self.assertEqual(payload["MemorySize"], 64)
         self.assertEqual(payload["Timeout"], 300)
         self.assertEqual(
             payload["Code"],
@@ -335,6 +337,7 @@ class DeployTests(unittest.TestCase):
                 "Variables": [
                     {"Key": "SHINONA_DATABASE", "Value": "mysql://user:pass@10.0.0.5:3306/shinona"},
                     {"Key": "SHINONA_WEB_ORIGIN", "Value": "https://shinona.example.com"},
+                    {"Key": "TZ", "Value": "Asia/Shanghai"},
                 ]
             },
         )
@@ -363,7 +366,7 @@ class DeployTests(unittest.TestCase):
         default_cfg = deploy.load_config(self.base_env())
         self.assertEqual(default_cfg.namespace, "default")
         self.assertEqual(default_cfg.runtime, "Go1")
-        self.assertEqual(default_cfg.memory_size, 512)
+        self.assertEqual(default_cfg.memory_size, 64)
         self.assertEqual(default_cfg.timeout, 300)
 
         custom_cfg = deploy.load_config(
@@ -380,13 +383,20 @@ class DeployTests(unittest.TestCase):
         self.assertEqual(custom_cfg.timeout, 60)
 
         scf = FakeScfClient([make_get_function_response(status="Active")])
+        settings = {"SHINONA_DATABASE": "mysql://x", "SHINONA_WEB_ORIGIN": "https://x"}
         with redirect_stdout(io.StringIO()):
-            deploy.create_function(scf, custom_cfg, {"SHINONA_DATABASE": "mysql://x", "SHINONA_WEB_ORIGIN": "https://x"}, "shinona/abc.zip")
+            deploy.create_function(scf, custom_cfg, settings, "shinona/abc.zip")
+            deploy.update_configuration(scf, custom_cfg, settings, make_get_function_response(status="Active", namespace="prod"))
         self.assertEqual(scf.create_requests[0]._serialize()["Runtime"], "Nodejs18.15")
         self.assertEqual(scf.create_requests[0]._serialize()["Namespace"], "prod")
+        self.assertEqual(scf.create_requests[0]._serialize()["MemorySize"], 1024)
+        self.assertEqual(scf.config_requests[0]._serialize()["MemorySize"], 1024)
+        self.assertEqual(scf.config_requests[0]._serialize()["Namespace"], "prod")
 
         min_mem_cfg = deploy.load_config(self.base_env(SCF_MEMORY_SIZE="64"))
         self.assertEqual(min_mem_cfg.memory_size, 64)
+        large_mem_cfg = deploy.load_config(self.base_env(SCF_MEMORY_SIZE="512"))
+        self.assertEqual(large_mem_cfg.memory_size, 512)
 
         for bad_mem in ("100", "4096", "abc"):
             with self.assertRaises(SystemExit):
@@ -524,8 +534,18 @@ class DeployTests(unittest.TestCase):
                 "SHINONA_DATABASE": "mysql://user:pass@10.0.0.5:3306/shinona",
                 "SHINONA_WEB_ORIGIN": "https://shinona.example.com",
                 "OPTIONAL_SET": "value=with=equals",
+                "TZ": "Asia/Shanghai",
             },
         )
+
+        self.env_path.write_text(
+            "SHINONA_DATABASE=mysql://user:pass@10.0.0.5:3306/shinona\n"
+            "SHINONA_WEB_ORIGIN=https://shinona.example.com\n"
+            "TZ=UTC\n",
+            encoding="utf-8",
+        )
+        overridden = deploy.runtime_environment(str(self.env_path))
+        self.assertEqual(overridden["TZ"], "UTC")
 
         self.env_path.write_text("SHINONA_DATABASE=postgres://x\nSHINONA_WEB_ORIGIN=https://x\n", encoding="utf-8")
         with self.assertRaises(SystemExit):

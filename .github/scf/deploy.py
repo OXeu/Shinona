@@ -24,8 +24,9 @@ SETTLE_GRACE_SECONDS = 2
 
 DEFAULT_NAMESPACE = "default"
 DEFAULT_RUNTIME = "Go1"
-DEFAULT_MEMORY_SIZE = 512
+DEFAULT_MEMORY_SIZE = 64
 DEFAULT_TIMEOUT = 300
+DEFAULT_TIMEZONE = "Asia/Shanghai"
 
 UPLOAD_PART_MIB = 1
 UPLOAD_THREADS = 2
@@ -245,6 +246,7 @@ def runtime_environment(environment_file: str) -> dict[str, str]:
     database = settings["SHINONA_DATABASE"]
     if not database.startswith(DATABASE_SCHEMES):
         sys.exit(f"SHINONA_DATABASE must be a MySQL URL, not {database!r}")
+    settings.setdefault("TZ", DEFAULT_TIMEZONE)
     return settings
 
 
@@ -526,16 +528,17 @@ def update_code(scf, config: Config, key: str, current) -> None:
 
 
 def update_configuration(scf, config: Config, settings: dict[str, str], current) -> None:
-    """Update function environment variables and VPC configuration."""
+    """Update function environment variables, memory limit, and VPC configuration."""
     request = models.UpdateFunctionConfigurationRequest()
     request.FunctionName = config.function
     request.Namespace = getattr(current, "Namespace", None) or config.namespace
+    request.MemorySize = config.memory_size
     request.Environment = build_environment(settings)
     request.VpcConfig = build_vpc_config(config)
     response = scf.UpdateFunctionConfiguration(request)
     print(
         f"updated configuration for {config.function} in "
-        f"{config.vpc_id}/{config.subnet_id}: {response.RequestId}"
+        f"{config.vpc_id}/{config.subnet_id} (memory={config.memory_size}MB): {response.RequestId}"
     )
 
 
