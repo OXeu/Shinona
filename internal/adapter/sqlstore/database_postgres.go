@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"time"
 
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -38,9 +37,7 @@ func openPostgres(ctx context.Context, dsn string, storeConfig Config) (*Databas
 	if err != nil {
 		return nil, err
 	}
-	pool.SetMaxOpenConns(storeConfig.ReadConnections)
-	pool.SetMaxIdleConns(storeConfig.ReadConnections)
-	pool.SetConnMaxLifetime(3 * time.Minute)
+	configureNetworkPool(pool, storeConfig.ReadConnections)
 	db, err := gorm.Open(postgres.New(postgres.Config{Conn: pool}), &gorm.Config{
 		Logger:                 timingLogger{name: enginePostgres, Interface: logger.Default.LogMode(logger.Silent)},
 		SkipDefaultTransaction: true,

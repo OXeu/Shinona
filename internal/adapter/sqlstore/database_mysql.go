@@ -37,25 +37,40 @@ func mysqlDriverDSN(dsn string) (string, error) {
 	if parsed.Host == "" || strings.TrimPrefix(parsed.Path, "/") == "" {
 		return "", errors.New("SHINONA_DATABASE must name the MySQL host and database")
 	}
+	options, err := url.ParseQuery(parsed.RawQuery)
+	if err != nil {
+		return "", fmt.Errorf("invalid MySQL URL options: %w", err)
+	}
+	for key, values := range options {
+		options.Set(key, values[0])
+	}
+	for key, value := range map[string]string{"parseTime": "true", "interpolateParams": "true", "collation": "utf8mb4_bin"} {
+		if !options.Has(key) {
+			options.Set(key, value)
+		}
+	}
 	config := mysqldriver.NewConfig()
 	config.Net = "tcp"
 	config.Addr = parsed.Host
 	config.DBName = strings.TrimPrefix(parsed.Path, "/")
-	config.ParseTime = true
-	config.Loc = time.UTC
-	config.Collation = "utf8mb4_bin"
-	config.Params = map[string]string{"charset": "utf8mb4"}
 	if parsed.User != nil {
 		config.User = parsed.User.Username()
 		if password, ok := parsed.User.Password(); ok {
 			config.Passwd = password
 		}
 	}
-	for key, values := range parsed.Query() {
-		if len(values) == 0 {
-			continue
+	// Let the driver distinguish DSN fields from connection session variables.
+	config, err = mysqldriver.ParseDSN(config.FormatDSN() + "?" + options.Encode())
+	if err != nil {
+		return "", fmt.Errorf("invalid MySQL driver options: %w", err)
+	}
+	if config.InterpolateParams {
+		for charset := range strings.SplitSeq(config.Params["charset"], ",") {
+			switch strings.ToLower(strings.TrimSpace(charset)) {
+			case "big5", "cp932", "gb2312", "gbk", "sjis":
+				return "", fmt.Errorf("MySQL charset %q requires interpolateParams=false", charset)
+			}
 		}
-		config.Params[key] = values[0]
 	}
 	return config.FormatDSN(), nil
 }
@@ -69,9 +84,7 @@ func openMySQL(ctx context.Context, dsn string, storeConfig Config) (*Database, 
 	if err != nil {
 		return nil, err
 	}
-	pool.SetMaxOpenConns(storeConfig.ReadConnections)
-	pool.SetMaxIdleConns(storeConfig.ReadConnections)
-	pool.SetConnMaxLifetime(3 * time.Minute)
+	configureNetworkPool(pool, storeConfig.ReadConnections)
 	precision := mysqlDateTimePrecision
 	db, err := gorm.Open(mysql.New(mysql.Config{
 		Conn: pool, DefaultStringSize: mysqlStringSize, DefaultDatetimePrecision: &precision,

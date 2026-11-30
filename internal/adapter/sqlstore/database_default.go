@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"runtime"
 	"strings"
 
 	"github.com/google/uuid"
@@ -21,6 +22,9 @@ import (
 // and a checkpoint loop. In-memory databases serialize queries through one
 // connection.
 func openSQLite(ctx context.Context, dsn string, config Config) (*Database, error) {
+	if config.ReadConnections == 0 {
+		config.ReadConnections = min(max(runtime.GOMAXPROCS(0), 2), 16)
+	}
 	if config.ReadConnections < 1 || config.ReadConnections > MaxReadConnections {
 		return nil, fmt.Errorf("SQLite read connections must be between 1 and %d", MaxReadConnections)
 	}

@@ -8,6 +8,11 @@ Use Go 1.26.2 or later, a C compiler for the default SQLite-enabled build, and N
 
 `SHINONA_DATABASE` defaults to the local SQLite file `shinona.db`. It also accepts MySQL URLs (`mysql://user:password@host:3306/shinona`) and PostgreSQL URLs (`postgres://user:password@host:5432/shinona` or `postgresql://`). For MySQL or PostgreSQL, you can build with `-tags nosqlite` and `CGO_ENABLED=0` to omit the SQLite driver.
 
+MySQL interpolates bound parameters by default so ordinary parameterized statements can execute in one database round trip.
+Set `?interpolateParams=false` on the MySQL URL to opt out. The connection handshake defaults to `utf8mb4_bin`.
+An explicit `charset` query option still requests a session character set.
+When selecting a different character set, set a matching `collation` and disable interpolation for driver-incompatible character sets.
+
 Register an OpenID Connect (OIDC) client with callback URL `http://127.0.0.1:5173/auth/oauth/callback`. Set `SHINONA_OAUTH_ISSUER`, `SHINONA_OAUTH_CLIENT_ID`, and `SHINONA_OAUTH_CLIENT_SECRET` in the project-root `.env` and start the API.
 
 ```sh
@@ -231,14 +236,20 @@ The full export allows up to 5,000 turns, 128 MiB before compression, and 45 sec
 
 Set `SHINONA_TRANSCRIPT_EXPORT_CONCURRENCY` (1–32) and `SHINONA_TRANSCRIPT_PAGE_CONCURRENCY` (1–128) to tune the two request limits independently. The CPU-scaled defaults range from 1–4 full exports and 8–32 paginated requests. Restart Shinona after changing either value.
 
-`SHINONA_SQLITE_READ_CONNECTIONS` controls the read-only connection pool for file-backed SQLite databases independently of the HTTP concurrency limits. It accepts 1–64 and defaults to the Go process's CPU concurrency, bounded to 2–16. The file database has a separate single writer. In-memory databases serialize reads and writes through one query connection. A separate connection keeps their data alive when the query connection is replaced. Restart Shinona to apply the change.
+`SHINONA_SQLITE_READ_CONNECTIONS` accepts 1–64 and retains its historical name for compatibility. On file-backed SQLite it limits the
+read-only pool, which defaults to Go CPU concurrency bounded to 2–16. The file database has a separate single writer. In-memory databases
+serialize reads and writes through one query connection. A separate connection keeps their data alive when the query connection is replaced.
+On MySQL and PostgreSQL it sets the maximum open connections for the shared read/write pool. That pool defaults to 16 open connections and
+keeps at most eight idle connections by default. An explicit setting configures both limits. Connections can remain idle for one minute
+and have a three-minute maximum lifetime.
+Restart Shinona to apply the change.
 
 These startup settings control retained session list and transcript data. Each accepts 0–512 MiB, with 0 disabling that cache. The byte budgets account for cached payloads. Entry-count and per-entry limits still apply, and process memory also includes indexing and in-flight responses.
 
 | Setting | Cached data | Default |
 | --- | --- | ---: |
 | `SHINONA_SESSION_LIST_CACHE_MIB` | Session list snapshots and their encoded responses | 16 MiB |
-| `SHINONA_SQLITE_TRANSCRIPT_CACHE_MIB` | Decoded latest pages from SQLite | 32 MiB |
+| `SHINONA_SQLITE_TRANSCRIPT_CACHE_MIB` | Decoded latest pages from SQLite, MySQL, and PostgreSQL | 32 MiB |
 | `SHINONA_TRANSCRIPT_TURN_CACHE_MIB` | Encoded Protobuf turns | 32 MiB |
 | `SHINONA_TRANSCRIPT_RESPONSE_CACHE_MIB` | Encoded HTTP pages and small exports | 16 MiB |
 

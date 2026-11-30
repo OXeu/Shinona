@@ -64,15 +64,19 @@ func (e environment) boundedInt(key string, fallback, from, through int) (int, e
 
 func openDatabase(ctx context.Context, e environment) (*sqlstore.Database, error) {
 	config := sqlstore.DefaultConfig()
-	connections, err := e.boundedInt("SHINONA_SQLITE_READ_CONNECTIONS", config.ReadConnections, 1, sqlstore.MaxReadConnections)
+	const readConnections = "SHINONA_SQLITE_READ_CONNECTIONS"
+	if _, explicit := e.lookup(readConnections); explicit {
+		connections, err := e.boundedInt(readConnections, 0, 1, sqlstore.MaxReadConnections)
+		if err != nil {
+			return nil, err
+		}
+		config.ReadConnections = connections
+	}
+	cacheBytes, err := cacheBudget(e, "SHINONA_SQLITE_TRANSCRIPT_CACHE_MIB", config.TranscriptCacheBytes)
 	if err != nil {
 		return nil, err
 	}
-	config.ReadConnections = connections
-	config.TranscriptCacheBytes, err = cacheBudget(e, "SHINONA_SQLITE_TRANSCRIPT_CACHE_MIB", config.TranscriptCacheBytes)
-	if err != nil {
-		return nil, err
-	}
+	config.TranscriptCacheBytes = cacheBytes
 	return sqlstore.OpenWithConfig(ctx, e.value("SHINONA_DATABASE", "shinona.db"), config)
 }
 

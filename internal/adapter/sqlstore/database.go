@@ -3,8 +3,8 @@ package sqlstore
 
 import (
 	"context"
+	"database/sql"
 	"errors"
-	"runtime"
 	"time"
 
 	"gorm.io/gorm"
@@ -70,12 +70,24 @@ func (l timingLogger) Trace(ctx context.Context, begin time.Time, _ func() (stri
 const MaxReadConnections = 64
 
 type Config struct {
+	// Zero selects the default for the database engine.
 	ReadConnections      int
 	TranscriptCacheBytes int
 }
 
 func DefaultConfig() Config {
-	return Config{ReadConnections: min(max(runtime.GOMAXPROCS(0), 2), 16), TranscriptCacheBytes: 32 << 20}
+	return Config{TranscriptCacheBytes: 32 << 20}
+}
+
+func configureNetworkPool(pool *sql.DB, connections int) {
+	open, idle := 16, 8
+	if connections != 0 {
+		open, idle = connections, connections
+	}
+	pool.SetMaxOpenConns(open)
+	pool.SetMaxIdleConns(idle)
+	pool.SetConnMaxIdleTime(time.Minute)
+	pool.SetConnMaxLifetime(3 * time.Minute)
 }
 
 func Open(ctx context.Context, dsn string) (*Database, error) {
