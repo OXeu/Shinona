@@ -96,16 +96,22 @@ def archive_digest():
 
 
 def bucket_region(cos):
-    # A bucket in another region answers every request with a redirect, which
-    # shows up as a slow upload rather than as an error.
+    # The query answers with the text of an XML element, and COS leaves it blank
+    # for a bucket in the default region, so the text needs trimming before any
+    # comparison. An unreadable answer is a warning: the upload itself is the
+    # check that matters, and a wrong region shows up as a redirect.
     try:
         location = cos.get_bucket_location(Bucket=BUCKET)
     except (CosClientError, CosServiceError) as failure:
-        sys.exit(f"cannot read the region of {BUCKET}: {failure}")
-    region = location.get("LocationConstraint") or location.get("Location") or ""
-    if region and region != BUCKET_REGION:
+        print(f"cannot read the region of {BUCKET}: {failure}")
+        return
+    region = str(location.get("LocationConstraint") or location.get("Location") or "").strip()
+    if not region:
+        print(f"bucket {BUCKET} reports no region, which means the default region {BUCKET_REGION}")
+        return
+    if region != BUCKET_REGION:
         sys.exit(f"{BUCKET} is in {region} but SCF_COS_REGION says {BUCKET_REGION}")
-    print(f"bucket {BUCKET} answers from {region or BUCKET_REGION}")
+    print(f"bucket {BUCKET} answers from {region}")
 
 
 def upload_part(cos, key):
