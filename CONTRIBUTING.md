@@ -97,8 +97,8 @@ The [Benchmarks workflow](.github/workflows/benchmarks.yml) runs the core API, c
 | `GitChanges` / `FileList` / `GitHistory` | REST workspace reads on an already-running project sandbox with a 40-file Git fixture, 12 commits, and two pending changes. |
 | `WorkspacePreview` / `WorkspaceCommit` | Verify a file truncated to 16 KiB and a commit of a selected change. Each commit iteration restores the benchmark repository's original HEAD outside the timer. |
 | `Initialize` / `Recreate` / `Destroy` | REST project lifecycle operations. Initialize starts from an absent sandbox, and recreate and destroy start from a running sandbox. The SSH base image is already available on the host. |
-| `PTYRoundTrip` | A binary input frame through the connected terminal WebSocket until the shell's response arrives. Sandbox, shell, and WebSocket startup are outside the timer. |
-| `TerminalCreate` | Time from the create request to the first WebSocket status frame with `state: running`, reported as `ttfb-us/op`. |
+| `PTYRoundTrip` | A base64-encoded JSON input request to `/api/terminal/v1/input` until the shell's response arrives on the connected `/api/terminal/v1/stream` SSE stream. Sandbox, shell, and SSE stream startup are outside the timer. |
+| `TerminalCreate` | Time from the `/api/terminal/v1/create` request to the first `/api/terminal/v1/stream` SSE `state` event with `"running"`, reported as `ttfb-us/op`. |
 
 Before running locally, follow the repository's [temporary file instructions](AGENTS.md).
 

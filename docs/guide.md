@@ -19,7 +19,7 @@ npm --prefix web ci
 npm --prefix web run dev
 ```
 
-Open `http://127.0.0.1:5173`. Vite proxies `/auth` and `/api/v1/` over HTTP and the `/api/terminal/v1` terminal API and WebSocket to the Go API on `127.0.0.1:8780`. Shinona loads the project-root `.env` with godotenv. Exported variables take precedence over the file. Vite also reads `SHINONA_ADDR` and can use `SHINONA_API_ORIGIN` as an explicit development proxy target. [.env.example](../.env.example) lists the startup values.
+Open `http://127.0.0.1:5173`. Vite proxies `/auth`, `/api/v1/`, and `/api/terminal/v1` over HTTP and SSE to the Go API on `127.0.0.1:8780`. Shinona loads the project-root `.env` with godotenv. Exported variables take precedence over the file. Vite also reads `SHINONA_ADDR` and can use `SHINONA_API_ORIGIN` as an explicit development proxy target. [.env.example](../.env.example) lists the startup values.
 
 ### Preview on a trusted LAN
 
@@ -30,7 +30,7 @@ npm --prefix web run build
 npm --prefix web run preview -- --host 0.0.0.0 --port 5174 --strictPort
 ```
 
-Open the configured origin from the LAN so sign-in callbacks and terminal WebSockets use the same address. HTTP carries sign-in and session traffic unencrypted. Use HTTPS for access beyond a trusted LAN.
+Open the configured origin from the LAN so sign-in callbacks and terminal requests use the same address. HTTP carries sign-in and session traffic unencrypted. Use HTTPS for access beyond a trusted LAN.
 
 ### Single-binary build
 
@@ -151,7 +151,7 @@ E2B and SSH share one sandbox per account and project across sessions and turns.
 
 Each browser remembers the active tab and panel visibility by conversation and restores up to 256 KiB of recent output per tab. Closing a tab ends its shell. Archiving a conversation closes its tabs. Tabs live in the Shinona process and depend on the current project sandbox.
 
-Forward `/api/terminal/v1/` and `/api/terminal/v1` through the reverse proxy. Preserve the WebSocket upgrade and browser `Origin` for `/api/terminal/v1/connect`.
+Forward `/api/terminal/v1/` and `/api/terminal/v1` through the reverse proxy. Disable proxy response buffering for `/api/terminal/v1/stream` so SSE output flushes immediately, and preserve browser `Origin` and `Sec-Fetch-Site` headers for same-origin JSON writes (`/create`, `/close`, `/input`, `/resize`).
 
 Agent turns require an OpenAI-compatible endpoint that serves streaming Chat Completions. The E2B template needs `sh` for workspace shell access.
 
@@ -252,7 +252,7 @@ Firefox displays phase durations in the Network Timings panel in a secure contex
 | REST | Model discovery reports upstream HTTP, catalog decoding, normalization, and caller wait time. Workspace operations report sandbox acquisition, command execution, file reads, and release when used. |
 | SQLite-backed APIs | `sqlite` sums GORM statement durations, including row scanning, across the request. |
 | Transcript and attachments | Transcript admission wait, retrieval, stored turn JSON decoding (`transcript_json`), cache hits, and Protobuf encoding. Attachments report retrieval and image decoding. |
-| Terminals | The WebSocket handshake includes completed request phases. Terminal startup logs sandbox acquisition and PTY allocation when they finish, and terminal connections log input, resize, and output writes at close. |
+| Terminals | HTTP terminal endpoints (`GET /api/terminal/v1`, `/stream`, `/create`, `/close`, `/input`, `/resize`) report completed lookup, registration, close, PTY input, and resize phases in `Server-Timing`. Terminal startup logs sandbox acquisition and PTY allocation when they finish. |
 
 | Layer | Responsibility |
 | --- | --- |
