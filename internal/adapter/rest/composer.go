@@ -188,7 +188,9 @@ func (r *handler) RevertTurn(ctx context.Context, args struct {
 	if err != nil {
 		return revertedTurnResponse{}, r.apiError(err)
 	}
-	return revertedTurnResponse{Session: publicSession(result.Session), Prompt: result.Prompt, Images: append([]run.Image{}, result.Images...)}, nil
+	return revertedTurnResponse{
+		Session: publicSession(result.Session), Prompt: result.Prompt, Images: append([]run.Image{}, result.Images...),
+	}, nil
 }
 
 func (r *handler) SteerRun(ctx context.Context, args struct {
@@ -196,7 +198,7 @@ func (r *handler) SteerRun(ctx context.Context, args struct {
 	RunID     string `uri:"turnId" json:"-"`
 	Prompt    string
 }) error {
-	if err := r.service.Steer(auth.CurrentUser(ctx).ID, args.SessionID, args.RunID, args.Prompt); err != nil {
+	if err := r.service.Steer(ctx, auth.CurrentUser(ctx).ID, args.SessionID, args.RunID, args.Prompt); err != nil {
 		return r.apiError(err)
 	}
 	return nil

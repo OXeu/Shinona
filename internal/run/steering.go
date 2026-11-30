@@ -8,6 +8,13 @@ import (
 
 const maxPendingSteering = 16
 
+func CheckSteeringAdmission(pending int64) error {
+	if pending >= maxPendingSteering {
+		return ErrQueueFull
+	}
+	return nil
+}
+
 type SteeringMessage struct {
 	ID        string `json:"id,omitempty"`
 	Text      string `json:"text"`
@@ -22,6 +29,8 @@ type Steering struct {
 	next       int
 	sealed     bool
 	onDelivery func()
+	drainDB    func(context.Context) []string
+	ctx        context.Context
 }
 
 type steeringEntry struct {
@@ -36,9 +45,9 @@ func (s *Steering) enqueue(load func() (SteeringMessage, error)) error {
 		s.mu.Unlock()
 		return ErrNotRunning
 	}
-	if len(s.messages)-s.next >= maxPendingSteering {
+	if err := CheckSteeringAdmission(int64(len(s.messages) - s.next)); err != nil {
 		s.mu.Unlock()
-		return ErrQueueFull
+		return err
 	}
 	entry := &steeringEntry{receiving: true, moving: make(chan struct{})}
 	s.messages = append(s.messages, entry)
@@ -106,6 +115,9 @@ func (s *Steering) Drain() []string {
 	if s == nil {
 		return nil
 	}
+	if s.drainDB != nil {
+		return s.drainDB(s.ctx)
+	}
 	s.mu.Lock()
 	var messages []string
 	for _, entry := range s.messages[s.next:] {
@@ -126,6 +138,9 @@ func (s *Steering) Drain() []string {
 func (s *Steering) Finish(ctx context.Context) []string {
 	if s == nil {
 		return nil
+	}
+	if s.drainDB != nil {
+		return s.drainDB(ctx)
 	}
 	for ctx.Err() == nil {
 		if messages := s.Drain(); len(messages) > 0 {

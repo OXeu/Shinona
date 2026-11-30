@@ -164,7 +164,11 @@ func createSchemaTable(db *gorm.DB, dialect schema.Dialect, name string, ifNotEx
 func execSchemaTable(db *gorm.DB, table schema.Table, dialect schema.Dialect, ifNotExists bool) error {
 	for _, statement := range schema.Render([]schema.Table{table}, dialect) {
 		if ifNotExists {
-			statement = strings.Replace(statement, "CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ", 1)
+			if strings.HasPrefix(statement, "CREATE TABLE ") {
+				statement = strings.Replace(statement, "CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ", 1)
+			} else if strings.HasPrefix(statement, "CREATE INDEX ") {
+				statement = strings.Replace(statement, "CREATE INDEX ", "CREATE INDEX IF NOT EXISTS ", 1)
+			}
 		}
 		if err := db.Exec(statement).Error; err != nil {
 			return err

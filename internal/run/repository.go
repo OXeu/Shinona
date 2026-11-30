@@ -9,11 +9,15 @@ import (
 )
 
 type ServiceStores struct {
-	Sessions    SessionRepository
-	Transcripts TranscriptRepository
-	Turns       TurnRepository
-	Projects    ProjectRepository
-	Preferences PreferenceRepository
+	Sessions     SessionRepository
+	Transcripts  TranscriptRepository
+	Turns        TurnRepository
+	Projects     ProjectRepository
+	Preferences  PreferenceRepository
+	Steering     SteeringRepository
+	RunControl   RunControlRepository
+	Steps        StepStore
+	ProjectLocks ProjectLockRepository
 }
 
 type SessionRepository interface {
@@ -83,7 +87,7 @@ type sessionProjectReader interface {
 }
 
 type turnClaimer interface {
-	// ClaimNext preserves session order and excludes projects with a running turn.
+	// ClaimNext preserves session order and excludes projects with a sandbox change in progress.
 	// The claimed turn includes the project's ID from the same write.
 	// Stored image contents are loaded separately once execution starts.
 	ClaimNext(ctx context.Context, now time.Time) (*Run, error)

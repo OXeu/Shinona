@@ -64,7 +64,7 @@ func (w *Worker) Serve(ctx context.Context) {
 	defer cancelCompletions()
 	wake := w.controls.queueWake()
 	// Allow one pending completion per execution slot. A slow write can then
-	// block its own project without immediately consuming a model slot.
+	// block its session without immediately consuming a model slot.
 	maxOutstanding := 2 * w.parallelism
 	updates := make(chan workerEvent, 2*maxOutstanding)
 	executing, outstanding := 0, 0
@@ -77,20 +77,13 @@ func (w *Worker) Serve(ctx context.Context) {
 		}
 	}()
 
+	w.sweepLeases(ctx)
 	claimNeeded := true
 	for ctx.Err() == nil {
 		if claimNeeded && executing < w.parallelism && outstanding < maxOutstanding {
-			// Any wake already queued is covered by this claim.
-			select {
-			case <-wake:
-			default:
-			}
-			item, err := w.controls.claim(ctx, w.repo)
+			item := w.claimTurn(ctx, wake)
 			claimNeeded = item != nil
-			switch {
-			case err != nil && ctx.Err() == nil:
-				w.logger.Error("claim queued run", "error", err)
-			case item != nil:
+			if item != nil {
 				executing++
 				outstanding++
 				go func() {
@@ -105,12 +98,13 @@ func (w *Worker) Serve(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			w.sweepLeases(ctx)
 			claimNeeded = true
 		case <-wake:
 			claimNeeded = true
 		case event := <-updates:
 			if event == executionFinished {
-				// The project stays blocked until its completion is durable.
+				// The session stays blocked until its completion is durable.
 				executing--
 			} else {
 				outstanding--
@@ -118,6 +112,19 @@ func (w *Worker) Serve(ctx context.Context) {
 			}
 		}
 	}
+}
+
+func (w *Worker) claimTurn(ctx context.Context, wake <-chan struct{}) *activeTurn {
+	// Any wake already queued is covered by this claim.
+	select {
+	case <-wake:
+	default:
+	}
+	item, err := w.controls.claim(ctx, w.repo)
+	if err != nil && ctx.Err() == nil {
+		w.logger.Error("claim queued run", "error", err)
+	}
+	return item
 }
 
 // WorkerShutdownTimeout bounds the worker's workspace cleanup and completion writes.
@@ -150,6 +157,11 @@ func withShutdownGrace(lifetime, parent context.Context, grace time.Duration) (c
 func (w *Worker) execute(ctx, cleanups, completions context.Context, active *activeTurn, releaseExecution func()) {
 	defer active.cancel()
 	item := active.item
+	if steering, ok := w.repo.(SteeringRepository); ok {
+		active.useStoredSteering(steering, w.logger)
+	}
+	stopMonitoring := w.monitorLease(completions, active)
+	defer stopMonitoring()
 	result, err := w.runSafely(cleanups, active)
 
 	stopping := w.controls.beginCompletion(active)
@@ -185,7 +197,7 @@ func (w *Worker) complete(ctx, completions context.Context, active *activeTurn, 
 	item := active.item
 	for completions.Err() == nil {
 		saveCtx, cancel := context.WithTimeout(completions, completionWriteTimeout)
-		err := w.repo.Complete(saveCtx, item.ID, completion)
+		err := w.persistCompletion(saveCtx, item, completion)
 		cancel()
 		if err == nil || errors.Is(err, ErrNotRunning) {
 			w.controls.mu.Lock()
@@ -226,7 +238,10 @@ func (w *Worker) closeTurnWorkspace(ctx context.Context, id string, workspace sa
 	_ = w.workspace.closeResource(ctx, w.logger, workspace.Close)
 }
 
-var diagnosticCredentials = regexp.MustCompile(`(?i)(\b(?:api[ _-]?key|client[ _-]?secret|access[ _-]?token|refresh[ _-]?token|authorization)\b["']?\s*[:=]\s*["']?(?:(?:bearer|basic)[ \t]+)?|\b(?:bearer|basic)[ \t]+)[^\s"',;&}\]]+`)
+var diagnosticCredentials = regexp.MustCompile(
+	`(?i)(\b(?:api[ _-]?key|client[ _-]?secret|access[ _-]?token|refresh[ _-]?token|authorization)\b` +
+		`["']?\s*[:=]\s*["']?(?:(?:bearer|basic)[ \t]+)?|\b(?:bearer|basic)[ \t]+)[^\s"',;&}\]]+`,
+)
 
 func failureDetails(err error) string {
 	const limit = 4096
@@ -264,21 +279,11 @@ func (w *Worker) run(ctx, cleanup context.Context, active *activeTurn) (Result, 
 	defer cancelStartup()
 	item := active.item
 	spec := sandbox.Spec{OwnerID: item.OwnerID, SessionID: item.SessionID, ProjectID: item.ProjectID, Policy: sandbox.Shared}
-	// Sessions take the project gate as a shared holder so that sessions of one
-	// project run at the same time. Changing the project sandbox still takes it
-	// exclusively.
-	release, err := w.controls.leases.Acquire(startup, spec.ProjectKey(), true)
+	release, err := w.lockTurnProject(startup, item, spec.ProjectKey())
 	if err != nil {
-		return Result{}, fmt.Errorf("lock workspace project: %w", err)
+		return Result{}, err
 	}
 	defer release()
-	project, err := w.repo.SessionProject(startup, item.OwnerID, item.SessionID)
-	if err != nil {
-		return Result{}, fmt.Errorf("load session project: %w", err)
-	}
-	if project != item.ProjectID {
-		return Result{}, errClaimedProjectChanged
-	}
 	spec, target, err := projectTarget(startup, w.projects, w.resolve, spec, item.Backend, true)
 	if err != nil {
 		return Result{}, fmt.Errorf("load workspace project: %w", err)
@@ -332,10 +337,25 @@ func (w *Worker) run(ctx, cleanup context.Context, active *activeTurn) (Result, 
 	// Freeze the outcome before draining borrowed readers or closing the
 	// workspace. Neither cleanup step should accept a late stop request.
 	defer w.controls.beginCompletion(active)
-	return agent.Run(ctx, Input{
-		OwnerID: item.OwnerID, SessionID: item.SessionID, Prompt: item.Prompt, History: history, Payload: item.Payload, Steering: &active.steering,
-		ReportParts:   func(offset int, parts []TurnPart) { w.controls.reportParts(active, offset, parts) },
-		FinalizeParts: func(count int) { w.controls.finalizeParts(active, count) },
-		ReportContext: func(usage ContextUsage) { w.controls.reportContext(active, usage) },
-	}, workspace)
+	return agent.Run(ctx, w.turnInput(active, item, history), workspace)
+}
+
+func (w *Worker) lockTurnProject(ctx context.Context, item Run, key sandbox.ProjectKey) (func(), error) {
+	// Sessions take the project gate as a shared holder so that sessions of one
+	// project run at the same time. Changing the project sandbox still takes it
+	// exclusively.
+	release, err := w.controls.leases.Acquire(ctx, key, true)
+	if err != nil {
+		return nil, fmt.Errorf("lock workspace project: %w", err)
+	}
+	project, err := w.repo.SessionProject(ctx, item.OwnerID, item.SessionID)
+	if err != nil {
+		release()
+		return nil, fmt.Errorf("load session project: %w", err)
+	}
+	if project != item.ProjectID {
+		release()
+		return nil, errClaimedProjectChanged
+	}
+	return release, nil
 }

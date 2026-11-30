@@ -15,6 +15,8 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 	gormschema "gorm.io/gorm/schema"
+
+	"github.com/OXeu/shinona/internal/adapter/sqlstore/schema"
 )
 
 const mysqlScheme = "mysql://"
@@ -89,7 +91,9 @@ func openMySQL(ctx context.Context, dsn string, storeConfig Config) (*Database, 
 	return newDatabase(db, db, storeConfig.TranscriptCacheBytes), nil
 }
 
-var mysqlMigrations = []func(*gorm.DB) error{initializeMySQLSchema, migrateMySQLOIDCOnly, migrateMySQLCompactSchema}
+var mysqlMigrations = []func(*gorm.DB) error{initializeMySQLSchema, migrateMySQLOIDCOnly, migrateMySQLCompactSchema,
+	func(db *gorm.DB) error { return migrateStepRuntimeSchema(db, schema.MySQL{}) },
+}
 
 const mysqlMigrationTable = `CREATE TABLE IF NOT EXISTS schema_migrations (
 	version INT NOT NULL PRIMARY KEY,

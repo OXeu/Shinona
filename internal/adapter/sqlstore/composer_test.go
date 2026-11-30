@@ -303,7 +303,7 @@ func TestWorkerQueueSteeringCancellationAndAttachmentMetadata(t *testing.T) {
 	if err := service.Stop(ctx, "owner", session.ID, third.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := service.Steer("owner", session.ID, first.ID, "steered instruction"); err != nil {
+	if err := service.Steer(ctx, "owner", session.ID, first.ID, "steered instruction"); err != nil {
 		t.Fatal(err)
 	}
 	pending, err := service.Transcript(ctx, "owner", session.ID)
@@ -380,39 +380,5 @@ func TestWorkerStopsRunningTurnAndRetainsQueue(t *testing.T) {
 	final := awaitTurn(t, ctx, service, session.ID, second.ID, run.Succeeded)
 	if final.Turns[0].Status != run.Stopped || final.Turns[1].Output != "completed second" {
 		t.Fatalf("stop did not preserve the next turn: %+v", final)
-	}
-}
-
-func awaitInput(t *testing.T, ctx context.Context, inputs <-chan run.Input, prompt string) run.Input {
-	t.Helper()
-	select {
-	case input := <-inputs:
-		if input.Prompt != prompt {
-			t.Fatalf("started %q, expected %q", input.Prompt, prompt)
-		}
-		return input
-	case <-ctx.Done():
-		t.Fatalf("worker did not start %q", prompt)
-		return run.Input{}
-	}
-}
-
-func awaitTurn(t *testing.T, ctx context.Context, service *run.Service, session, id string, status run.Status) *run.Transcript {
-	t.Helper()
-	ticker := time.NewTicker(10 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		transcript, err := service.Transcript(ctx, "owner", session)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if slices.ContainsFunc(transcript.Turns, func(turn run.Run) bool { return turn.ID == id && turn.Status == status }) {
-			return transcript
-		}
-		select {
-		case <-ctx.Done():
-			t.Fatalf("turn %s did not reach %s", id, status)
-		case <-ticker.C:
-		}
 	}
 }

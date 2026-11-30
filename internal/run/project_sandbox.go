@@ -43,7 +43,9 @@ type ProjectSandboxExpectation struct {
 	SandboxID *string
 }
 
-func projectTarget(ctx context.Context, repo ProjectSandboxRepository, resolve ResolveTarget, spec sandbox.Spec, backend string, provision bool) (sandbox.Spec, Target, error) {
+func projectTarget(ctx context.Context, repo ProjectSandboxRepository, resolve ResolveTarget, spec sandbox.Spec,
+	backend string, provision bool,
+) (sandbox.Spec, Target, error) {
 	config, err := repo.ProjectSandboxConfig(ctx, spec.OwnerID, spec.ProjectID)
 	if err != nil {
 		return sandbox.Spec{}, Target{}, err
@@ -252,7 +254,9 @@ func (s *Service) CreateProjectSandbox(ctx context.Context, owner, id string) er
 	})
 }
 
-func (s *Service) provisionProjectSandbox(ctx context.Context, name string, provider sandbox.ManagedProjectProvider, config ProjectSandboxConfig, spec sandbox.Spec) error {
+func (s *Service) provisionProjectSandbox(ctx context.Context, name string, provider sandbox.ManagedProjectProvider,
+	config ProjectSandboxConfig, spec sandbox.Spec,
+) error {
 	if config.Provider == "" {
 		saved, err := s.stores.Projects.RememberProjectSandboxProvider(ctx, spec.OwnerID, spec.ProjectID, name)
 		if err != nil {
@@ -297,7 +301,9 @@ func (s *Service) projectSandboxConfig(ctx context.Context, owner, id string) (P
 	return project, *config, nil
 }
 
-func (s *Service) changeProjectSandbox(ctx context.Context, owner, id string, change func(context.Context, ProjectSandboxConfig, sandbox.Spec) error) error {
+func (s *Service) changeProjectSandbox(ctx context.Context, owner, id string,
+	change func(context.Context, ProjectSandboxConfig, sandbox.Spec) error,
+) error {
 	release, ok := s.tryProjectChange(owner, id)
 	if !ok {
 		return ErrWorkspaceBusy
@@ -305,12 +311,30 @@ func (s *Service) changeProjectSandbox(ctx context.Context, owner, id string, ch
 	defer release()
 	ctx, cancel := context.WithTimeout(ctx, s.workspace.Lifecycle)
 	defer cancel()
+	spec := sandbox.Spec{RunID: s.newID(), OwnerID: owner, ProjectID: id, Policy: sandbox.Shared}
+	if s.stores.ProjectLocks != nil {
+		acquired, err := s.stores.ProjectLocks.AcquireProjectLock(ctx, owner, id, spec.RunID, time.Now().UTC(), s.workspace.Lifecycle)
+		if err != nil {
+			return err
+		}
+		if !acquired {
+			return ErrWorkspaceBusy
+		}
+		defer s.releaseProjectLock(ctx, spec)
+	}
 	_, config, err := s.projectSandboxConfig(ctx, owner, id)
 	if err != nil {
 		return err
 	}
-	spec := sandbox.Spec{RunID: s.newID(), OwnerID: owner, ProjectID: id, Policy: sandbox.Shared}
 	return change(ctx, config, spec)
+}
+
+func (s *Service) releaseProjectLock(ctx context.Context, spec sandbox.Spec) {
+	release, cancel := context.WithTimeout(context.WithoutCancel(ctx), completionWriteTimeout)
+	defer cancel()
+	if err := s.stores.ProjectLocks.ReleaseProjectLock(release, spec.OwnerID, spec.ProjectID, spec.RunID); err != nil {
+		s.log().Warn("release project lock", "project", spec.ProjectID, "error", err)
+	}
 }
 
 func (s *Service) tryProjectChange(owner, id string) (func(), bool) {
@@ -330,7 +354,9 @@ func (s *Service) tryProjectChange(owner, id string) (func(), bool) {
 	}, true
 }
 
-func (s *Service) destroyProjectSandbox(ctx context.Context, provider sandbox.ManagedProjectProvider, spec sandbox.Spec, expectedID *string) error {
+func (s *Service) destroyProjectSandbox(ctx context.Context, provider sandbox.ManagedProjectProvider, spec sandbox.Spec,
+	expectedID *string,
+) error {
 	if expectedID != nil {
 		// Verify before stopping terminals. The provider checks the ID again
 		// under its provisioning lock immediately before removal.

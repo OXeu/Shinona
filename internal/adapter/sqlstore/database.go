@@ -45,11 +45,15 @@ func newDatabase(db, read *gorm.DB, transcriptCacheBytes int) *Database {
 
 func (d *Database) RunStores() run.ServiceStores {
 	return run.ServiceStores{
-		Sessions:    d.Conversations,
-		Transcripts: d.Conversations,
-		Turns:       d.Conversations,
-		Projects:    d.Projects,
-		Preferences: d.Settings,
+		Sessions:     d.Conversations,
+		Transcripts:  d.Conversations,
+		Turns:        d.Conversations,
+		Projects:     d.Projects,
+		Preferences:  d.Settings,
+		Steering:     d.Conversations,
+		RunControl:   d.Conversations,
+		Steps:        d.Conversations,
+		ProjectLocks: d.Projects,
 	}
 }
 

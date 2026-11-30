@@ -19,7 +19,7 @@ const transcriptBatchBytes = 4 << 20
 // SQLite can read the byte counts of text and blob values from record headers.
 const transcriptStoredBytes = `coalesce(octet_length(prompt), 0) + coalesce(octet_length(output), 0)
 	+ coalesce(octet_length(parts), 0) + coalesce(octet_length(steering), 0)
-	+ coalesce(octet_length(payload), 0) + coalesce(octet_length(token_usage), 0)`
+	+ coalesce(octet_length(payload), 0) + coalesce(octet_length(token_usage), 0) + coalesce(octet_length(live_context), 0)`
 
 // readTranscriptPage reads bodies in descending order and stops after the first
 // row outside the page. JSON decoding happens after the snapshot is released.
@@ -41,7 +41,7 @@ func readTranscriptPage(query *gorm.DB) (_ []transcriptRow, _ int, err error) {
 			return nil, 0, err
 		}
 		size := len(record.Run.Prompt) + len(record.Run.Output) + len(record.Payload) +
-			len(record.Steering) + len(record.Parts) + len(record.TokenUsage)
+			len(record.Steering) + len(record.Parts) + len(record.TokenUsage) + len(record.LiveContextJSON)
 		// An oversized first turn still gets a page of its own.
 		if len(page) != 0 && size > remaining {
 			return page, page[len(page)-1].Run.Sequence, nil
@@ -55,14 +55,15 @@ func readTranscriptPage(query *gorm.DB) (_ []transcriptRow, _ int, err error) {
 func (record *transcriptRow) scan(rows *sql.Rows) error {
 	turn := &record.Run
 	var policy, backend, output sql.NullString
-	var sequence, tokens, window sql.NullInt64
+	var sequence, tokens, window, revision sql.NullInt64
 	err := rows.Scan(
 		&turn.ID, &turn.OwnerID, &turn.SessionID, &sequence, &policy, &backend, &turn.Prompt,
 		&turn.Status, &output, &record.Steering, &record.Parts, &tokens, &window, &record.TokenUsage,
-		&turn.CreatedAt, &turn.StartedAt, &turn.UpdatedAt, &record.Payload,
+		&turn.CreatedAt, &turn.StartedAt, &turn.UpdatedAt, &record.Payload, &revision, &record.LiveContextJSON,
 	)
 	turn.Policy, turn.Backend, turn.Output = sandbox.Policy(policy.String), backend.String, output.String
 	turn.Sequence, turn.ContextTokens, turn.ContextWindow = int(sequence.Int64), int(tokens.Int64), int(window.Int64)
+	turn.LiveRevision = revision.Int64
 	return err
 }
 
@@ -77,16 +78,30 @@ func readEarlierTranscriptTurn(query *gorm.DB, before int, earlier *transcriptRo
 
 type transcriptVersion struct {
 	run.TurnVersion
-	Sequence int
-	Size     int64
-	Started  bool
+	Sequence     int
+	Size         int64
+	Started      bool
+	LiveRevision int64
+}
+
+func (v transcriptVersion) needsSync(query run.TranscriptUpdateQuery) bool {
+	return needsTranscriptSync(v.TurnVersion, v.LiveRevision, query)
+}
+
+func needsTranscriptSync(version run.TurnVersion, liveRevision int64, query run.TranscriptUpdateQuery) bool {
+	if version.NeedsSync(query.Known, query.SkipRunningID) {
+		return true
+	}
+	return version.Status == run.Running && query.SkipRunningRevision != "" &&
+		query.SkipRunningRevision != (run.Run{ID: version.ID, LiveRevision: liveRevision}).DatabaseRevision()
 }
 
 // readTranscriptVersions selects a contiguous suffix of the latest page
 // before any turn bodies are loaded.
 func readTranscriptVersions(query *gorm.DB) (_ []transcriptVersion, _ int, err error) {
 	limit := run.TranscriptPageSize
-	rows, err := query.Select("id, sequence, updated_at, status, " + transcriptStoredBytes + ", started_at IS NOT NULL").
+	const columns = "id, sequence, updated_at, status, " + transcriptStoredBytes + ", started_at IS NOT NULL, COALESCE(live_revision, 0)"
+	rows, err := query.Select(columns).
 		Order("sequence DESC").Limit(limit + 1).Rows()
 	if err != nil {
 		return nil, 0, err
@@ -96,7 +111,9 @@ func readTranscriptVersions(query *gorm.DB) (_ []transcriptVersion, _ int, err e
 	var versions []transcriptVersion
 	for rows.Next() {
 		var version transcriptVersion
-		if err := rows.Scan(&version.ID, &version.Sequence, &version.UpdatedAt, &version.Status, &version.Size, &version.Started); err != nil {
+		err := rows.Scan(&version.ID, &version.Sequence, &version.UpdatedAt, &version.Status,
+			&version.Size, &version.Started, &version.LiveRevision)
+		if err != nil {
 			return nil, 0, err
 		}
 		// Always admit the first turn, including one that exceeds the page budget.
@@ -109,12 +126,12 @@ func readTranscriptVersions(query *gorm.DB) (_ []transcriptVersion, _ int, err e
 	return versions, 0, rows.Err()
 }
 
-func readEarlierTurnVersion(query *gorm.DB, page []transcriptVersion, before int) (*run.TurnVersion, error) {
+func readEarlierTurnVersion(query *gorm.DB, page []transcriptVersion, before int) (*transcriptVersion, error) {
 	if before == 0 || slices.ContainsFunc(page, func(turn transcriptVersion) bool { return turn.Started }) {
 		return nil, nil
 	}
-	var turn run.TurnVersion
-	err := query.Select("id", "updated_at", "status").Where("started_at IS NOT NULL AND sequence < ?", before).
+	var turn transcriptVersion
+	err := query.Select("id", "updated_at", "status", "live_revision").Where("started_at IS NOT NULL AND sequence < ?", before).
 		Order("sequence DESC").Take(&turn).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
@@ -167,14 +184,14 @@ func updateFromPage(page run.Transcript, query run.TranscriptUpdateQuery) *run.T
 	if turn := page.EarlierTurn; turn != nil && query.IncludeEarlierTurn {
 		version := run.TurnVersion{ID: turn.ID, UpdatedAt: turn.UpdatedAt, Status: turn.Status}
 		update.EarlierTurn = &version
-		if version.NeedsSync(query.Known, query.SkipRunningID) {
+		if needsTranscriptSync(version, turn.LiveRevision, query) {
 			update.ChangedTurns = append([]run.Run{*turn}, update.ChangedTurns...)
 		}
 	}
 	for _, turn := range page.Turns {
 		version := run.TurnVersion{ID: turn.ID, UpdatedAt: turn.UpdatedAt, Status: turn.Status}
 		update.Versions = append(update.Versions, version)
-		if len(query.Known) > 0 && version.NeedsSync(query.Known, query.SkipRunningID) {
+		if len(query.Known) > 0 && needsTranscriptSync(version, turn.LiveRevision, query) {
 			update.ChangedTurns = append(update.ChangedTurns, turn)
 		}
 	}
@@ -186,7 +203,7 @@ func (r *ConversationStore) readTranscriptUpdate(ctx context.Context, owner, id 
 ) (*run.TranscriptUpdate, error) {
 	var update *run.TranscriptUpdate
 	var changed []transcriptRow
-	var options []byte
+	var latest []byte
 	// Keep the versions, cursor, and required bodies in the same read snapshot.
 	err := r.read.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		state, err := transcriptState(ctx, tx, owner, id)
@@ -195,55 +212,18 @@ func (r *ConversationStore) readTranscriptUpdate(ctx context.Context, owner, id 
 		}
 		update = &run.TranscriptUpdate{Session: state.Session}
 		turns := func() *gorm.DB { return conversationTurns(tx, owner, id) }
-		versions, cursor, err := readTranscriptVersions(turns())
-		if err != nil {
+		changed, err = readChangedTurns(turns, update, query)
+		if err != nil || len(update.Versions) == 0 {
 			return err
 		}
-		if len(versions) == 0 {
-			return nil
-		}
-		update.NextBeforeSequence = cursor
-		update.Versions = make([]run.TurnVersion, 0, len(versions))
-		ids := make([]string, 0, len(versions))
-		if query.IncludeEarlierTurn {
-			earlier, err := readEarlierTurnVersion(turns(), versions, cursor)
-			if err != nil {
-				return err
-			}
-			update.EarlierTurn = earlier
-			if earlier != nil && earlier.NeedsSync(query.Known, query.SkipRunningID) {
-				ids = append(ids, earlier.ID)
-			}
-		}
-		for _, row := range slices.Backward(versions) {
-			update.Versions = append(update.Versions, row.TurnVersion)
-			if row.NeedsSync(query.Known, query.SkipRunningID) {
-				ids = append(ids, row.ID)
-			}
-		}
-		if len(ids) != 0 {
-			if err := transcriptQuery(turns()).Where("id IN ?", ids).Order("sequence ASC").Find(&changed).Error; err != nil {
-				return err
-			}
-		}
 		if len(changed) == 0 || changed[len(changed)-1].Run.ID != state.HeadID {
-			var latest struct{ Payload []byte }
-			if err := turns().Select("payload").Where("id = ?", state.HeadID).Take(&latest).Error; err != nil {
+			var record struct{ Payload []byte }
+			if err := turns().Select("payload").Take(&record, "id = ?", state.HeadID).Error; err != nil {
 				return err
 			}
-			var stored run.Payload
-			if len(latest.Payload) != 0 {
-				if err := json.Unmarshal(latest.Payload, &stored); err != nil {
-					return err
-				}
-			}
-			options, err = json.Marshal(stored.Options)
-			if err != nil {
-				return err
-			}
-			update.LastOptions = new(run.Options)
+			latest, update.LastOptions = record.Payload, new(run.Options)
 		}
-		return nil
+		return hydrateTranscriptSteering(tx, changed, nil)
 	})
 	if err != nil {
 		return nil, err
@@ -251,18 +231,65 @@ func (r *ConversationStore) readTranscriptUpdate(ctx context.Context, owner, id 
 	if update == nil || len(update.Versions) == 0 {
 		return update, nil
 	}
+	if err := decodeTranscriptUpdate(ctx, update, changed, latest); err != nil {
+		return nil, err
+	}
+	return update, nil
+}
+
+func decodeTranscriptUpdate(ctx context.Context, update *run.TranscriptUpdate, changed []transcriptRow, latest []byte) error {
 	if len(changed) != 0 {
-		update.ChangedTurns, err = decodeTranscriptRows(ctx, changed)
+		turns, err := decodeTranscriptRows(ctx, changed)
 		if err != nil {
-			return nil, err
+			return err
 		}
+		update.ChangedTurns = turns
 	}
 	if update.LastOptions == nil {
 		update.LastOptions = &update.ChangedTurns[len(update.ChangedTurns)-1].Payload.Options
-	} else if len(options) != 0 {
-		if err := json.Unmarshal(options, update.LastOptions); err != nil {
+		return nil
+	}
+	if len(latest) == 0 {
+		return nil
+	}
+	var payload run.Payload
+	if err := json.Unmarshal(latest, &payload); err != nil {
+		return err
+	}
+	*update.LastOptions = payload.Options
+	return nil
+}
+
+func readChangedTurns(turns func() *gorm.DB, update *run.TranscriptUpdate, query run.TranscriptUpdateQuery) ([]transcriptRow, error) {
+	versions, cursor, err := readTranscriptVersions(turns())
+	if err != nil || len(versions) == 0 {
+		return nil, err
+	}
+	update.NextBeforeSequence = cursor
+	update.Versions = make([]run.TurnVersion, 0, len(versions))
+	ids := make([]string, 0, len(versions))
+	if query.IncludeEarlierTurn {
+		earlier, err := readEarlierTurnVersion(turns(), versions, cursor)
+		if err != nil {
 			return nil, err
 		}
+		if earlier != nil {
+			update.EarlierTurn = &earlier.TurnVersion
+			if earlier.needsSync(query) {
+				ids = append(ids, earlier.ID)
+			}
+		}
 	}
-	return update, nil
+	for _, row := range slices.Backward(versions) {
+		update.Versions = append(update.Versions, row.TurnVersion)
+		if row.needsSync(query) {
+			ids = append(ids, row.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	var changed []transcriptRow
+	err = transcriptQuery(turns()).Where("id IN ?", ids).Order("sequence ASC").Find(&changed).Error
+	return changed, err
 }

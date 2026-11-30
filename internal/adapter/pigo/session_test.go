@@ -130,7 +130,7 @@ func TestPiDeliversSteeringBatchesAcrossModelRequests(t *testing.T) {
 	steer := func(messages ...string) {
 		t.Helper()
 		for _, text := range messages {
-			if err := service.Steer(owner, session.ID, item.ID, text); err != nil {
+			if err := service.Steer(lifetime, owner, session.ID, item.ID, text); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -175,6 +175,21 @@ type steeringRepository struct {
 func (r steeringRepository) Complete(ctx context.Context, id string, completion run.Completion) error {
 	if err := r.ConversationStore.Complete(ctx, id, completion); err != nil {
 		return err
+	}
+	r.complete <- completion
+	return nil
+}
+
+func (r steeringRepository) CompleteStep(ctx context.Context, id, leaseOwner string, completion run.Completion) error {
+	if err := r.ConversationStore.CompleteStep(ctx, id, leaseOwner, completion); err != nil {
+		return err
+	}
+	if len(completion.Steering) == 0 {
+		steering, err := r.ListSteering(ctx, id)
+		if err != nil {
+			return err
+		}
+		completion.Steering = steering
 	}
 	r.complete <- completion
 	return nil

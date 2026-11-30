@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/OXeu/shinona/internal/keylock"
@@ -38,20 +39,22 @@ type Controls struct {
 	wake         chan struct{}
 	instanceOnce sync.Once
 	instanceID   string
+	claimNumber  atomic.Uint64
 }
 
 type activeTurn struct {
-	item      Run
-	ctx       context.Context
-	cancel    context.CancelFunc
-	steering  Steering
-	parts     []TurnPart
-	finalized int
-	usage     ContextUsage
-	revision  uint64
-	stopping  bool
-	finishing bool
-	workspace *liveWorkspace
+	item          Run
+	ctx           context.Context
+	cancel        context.CancelFunc
+	steering      Steering
+	parts         []TurnPart
+	finalized     int
+	usage         ContextUsage
+	revision      uint64
+	stopping      bool
+	finishing     bool
+	workspace     *liveWorkspace
+	progressWrite sync.Mutex
 }
 
 func (c *Controls) instance() string {
@@ -107,14 +110,22 @@ func (c *Controls) claim(ctx context.Context, repo turnClaimer) (*activeTurn, er
 		return nil, err
 	}
 	defer c.endClaim()
-	item, err := repo.ClaimNext(ctx, time.Now().UTC())
+	now := time.Now().UTC()
+	var item *Run
+	var err error
+	if steps, ok := repo.(StepStore); ok {
+		lease := fmt.Sprintf("%s-%d", c.instance(), c.claimNumber.Add(1))
+		item, err = steps.ClaimStep(ctx, "", lease, now, workerLeaseTTL)
+	} else {
+		item, err = repo.ClaimNext(ctx, now)
+	}
 	if err != nil || item == nil {
 		return nil, err
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	runCtx, cancel := context.WithCancel(ctx)
-	active := &activeTurn{item: *item, ctx: runCtx, cancel: cancel, revision: 1}
+	active := &activeTurn{item: *item, ctx: runCtx, cancel: cancel, revision: 1, parts: slices.Clone(item.Parts), usage: item.LiveContext}
 	key := active.key()
 	active.steering.onDelivery = func() {
 		c.mu.Lock()
@@ -214,11 +225,18 @@ func (c *Controls) cancelActive(key sessionKey, id string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	active := c.active[key]
-	if !active.matches(key.owner, key.id, id) || active.finishing {
+	if !active.matches(key.owner, key.id, id) {
 		return false
 	}
-	active.stopping = true
-	active.cancel()
+	return active.stop()
+}
+
+func (a *activeTurn) stop() bool {
+	if a.finishing {
+		return false
+	}
+	a.stopping = true
+	a.cancel()
 	return true
 }
 
@@ -278,17 +296,18 @@ func (c *Controls) addProgress(turn *Run) string {
 	return progress.Revision
 }
 
-func (c *Controls) reportParts(active *activeTurn, offset int, parts []TurnPart) {
+func (c *Controls) reportParts(active *activeTurn, offset int, parts []TurnPart) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	key := active.key()
 	if c.active[key] != active || offset < active.finalized || offset > len(active.parts) ||
 		slices.Equal(active.parts[offset:], parts) {
-		return
+		return false
 	}
 	clear(active.parts[offset:])
 	active.parts = append(active.parts[:offset], parts...)
 	active.revision++
+	return true
 }
 
 func (c *Controls) finalizeParts(active *activeTurn, count int) {
@@ -300,11 +319,13 @@ func (c *Controls) finalizeParts(active *activeTurn, count int) {
 	}
 }
 
-func (c *Controls) reportContext(active *activeTurn, usage ContextUsage) {
+func (c *Controls) reportContext(active *activeTurn, usage ContextUsage) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.active[active.key()] == active && active.usage != usage {
-		active.usage = usage
-		active.revision++
+	if c.active[active.key()] != active || active.usage == usage {
+		return false
 	}
+	active.usage = usage
+	active.revision++
+	return true
 }

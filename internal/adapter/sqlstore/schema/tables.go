@@ -1,5 +1,16 @@
 package schema
 
+var RunStepColumns = []Column{
+	{Name: "step_index", Kind: KindInteger},
+	{Name: "lease_owner", Kind: KindText, Size: 191},
+	{Name: "lease_expires_at", Kind: KindTime},
+	{Name: "stop_requested_at", Kind: KindTime},
+	{Name: "live_revision", Kind: KindInteger},
+	{Name: "live_context", Kind: KindLongText},
+}
+
+var RunLeaseIndex = []string{"status", "lease_expires_at"}
+
 var Tables = []Table{
 	{
 		Name: "account_avatars",
@@ -137,6 +148,17 @@ var Tables = []Table{
 		ForeignKeys: []ForeignKey{{Columns: []string{"owner_id"}, Table: "users", RefColumns: []string{"id"}, OnDelete: "CASCADE"}},
 	},
 	{
+		Name: "project_locks",
+		Columns: []Column{
+			{Name: "owner_id", Kind: KindText, Size: 191, NotNull: true},
+			{Name: "project_id", Kind: KindText, Size: 191, NotNull: true},
+			{Name: "lock_owner", Kind: KindText, Size: 191, NotNull: true},
+			{Name: "expires_at", Kind: KindTime, NotNull: true},
+		},
+		PrimaryKey:  []string{"owner_id", "project_id"},
+		ForeignKeys: []ForeignKey{{Columns: []string{"owner_id"}, Table: "users", RefColumns: []string{"id"}, OnDelete: "CASCADE"}},
+	},
+	{
 		Name: "projects",
 		Columns: []Column{
 			{Name: "id", Kind: KindText, Size: 191, NotNull: true},
@@ -159,7 +181,7 @@ var Tables = []Table{
 	},
 	{
 		Name: "runs",
-		Columns: []Column{
+		Columns: append([]Column{
 			{Name: "id", Kind: KindText, Size: 191, NotNull: true},
 			{Name: "owner_id", Kind: KindText, Size: 191},
 			{Name: "session_id", Kind: KindText, Size: 191},
@@ -182,10 +204,15 @@ var Tables = []Table{
 			{Name: "started_at", Kind: KindTime},
 			{Name: "updated_at", Kind: KindTime, NotNull: true},
 			{Name: "reverted_at", Kind: KindTime},
+		}, RunStepColumns...),
+		PrimaryKey: []string{"id"},
+		Indexes: [][]string{
+			{"status", "created_at"}, {"session_id", "sequence"}, {"session_id", "status", "sequence"},
+			{"session_id", "owner_id", "sequence", "id"}, {"owner_id", "session_id"}, RunLeaseIndex,
 		},
-		PrimaryKey:  []string{"id"},
-		Indexes:     [][]string{{"status", "created_at"}, {"session_id", "sequence"}, {"session_id", "status", "sequence"}, {"session_id", "owner_id", "sequence", "id"}, {"owner_id", "session_id"}},
-		ForeignKeys: []ForeignKey{{Columns: []string{"owner_id", "session_id"}, Table: "agent_sessions", RefColumns: []string{"owner_id", "id"}, OnDelete: "CASCADE"}},
+		ForeignKeys: []ForeignKey{
+			{Columns: []string{"owner_id", "session_id"}, Table: "agent_sessions", RefColumns: []string{"owner_id", "id"}, OnDelete: "CASCADE"},
+		},
 	},
 	{
 		Name: "run_attachments",
@@ -196,6 +223,22 @@ var Tables = []Table{
 		},
 		PrimaryKey:  []string{"turn_id", "position"},
 		ForeignKeys: []ForeignKey{{Columns: []string{"turn_id"}, Table: "runs", RefColumns: []string{"id"}, OnDelete: "CASCADE"}},
+	},
+	{
+		Name: "run_steering_messages",
+		Columns: []Column{
+			{Name: "id", Kind: KindText, Size: 191, NotNull: true},
+			{Name: "run_id", Kind: KindText, Size: 191, NotNull: true},
+			{Name: "owner_id", Kind: KindText, Size: 191, NotNull: true},
+			{Name: "session_id", Kind: KindText, Size: 191, NotNull: true},
+			{Name: "sequence", Kind: KindInteger, NotNull: true},
+			{Name: "text", Kind: KindLongText, NotNull: true},
+			{Name: "delivered", Kind: KindBool, NotNull: true},
+			{Name: "created_at", Kind: KindTime, NotNull: true},
+		},
+		PrimaryKey:  []string{"id"},
+		Indexes:     [][]string{{"run_id", "sequence"}, {"run_id", "delivered", "sequence"}},
+		ForeignKeys: []ForeignKey{{Columns: []string{"run_id"}, Table: "runs", RefColumns: []string{"id"}, OnDelete: "CASCADE"}},
 	},
 	{
 		Name: "session_list_revisions",

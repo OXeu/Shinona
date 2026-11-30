@@ -163,9 +163,10 @@ type TranscriptSyncQuery struct {
 }
 
 type TranscriptUpdateQuery struct {
-	Known              map[string]TurnVersion
-	IncludeEarlierTurn bool
-	SkipRunningID      string
+	Known               map[string]TurnVersion
+	IncludeEarlierTurn  bool
+	SkipRunningID       string
+	SkipRunningRevision string
 }
 
 type TranscriptUpdate struct {
@@ -201,11 +202,12 @@ type Attachment struct {
 // TranscriptStream reads forward from one durable snapshot. Next is valid
 // for the duration of the repository callback and returns nil at the end.
 type TranscriptStream struct {
-	Session     *Session
-	HeadID      string
-	LastOptions *Options
-	TurnCount   int
-	Next        func() ([]Run, error)
+	RunningRevision string
+	Session         *Session
+	HeadID          string
+	LastOptions     *Options
+	TurnCount       int
+	Next            func() ([]Run, error)
 }
 
 func (t Transcript) LastOptions() *Options {
@@ -247,6 +249,11 @@ type Run struct {
 	StartedAt        *time.Time
 	UpdatedAt        time.Time
 	RevertedAt       *time.Time
+	StepIndex        int        `json:"-"`
+	LeaseOwner       string     `json:"-"`
+	LeaseExpiresAt   *time.Time `json:"-"`
+	StopRequestedAt  *time.Time `json:"-"`
+	LiveRevision     int64      `json:"-"`
 }
 
 type Completion struct {

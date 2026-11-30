@@ -54,7 +54,11 @@ func openPostgres(ctx context.Context, dsn string, storeConfig Config) (*Databas
 	return newDatabase(db, db, storeConfig.TranscriptCacheBytes), nil
 }
 
-var postgresMigrations = []func(*gorm.DB) error{initializePostgresSchema, migratePostgresOIDCOnly, migratePostgresCompactSchema}
+var postgresMigrations = []func(*gorm.DB) error{initializePostgresSchema, migratePostgresOIDCOnly, migratePostgresCompactSchema,
+	func(db *gorm.DB) error {
+		return db.Transaction(func(tx *gorm.DB) error { return migrateStepRuntimeSchema(tx, schema.Postgres{}) })
+	},
+}
 
 func postgresDriverDSN(dsn string) (string, error) {
 	parsed, err := url.Parse(dsn)

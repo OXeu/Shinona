@@ -17,7 +17,7 @@ func (r *handler) takeSteering(ctx context.Context, args struct {
 	RunID      string `uri:"turnId" json:"-"`
 	SteeringID string `uri:"steeringId" json:"-"`
 }) (pendingDraftResponse, error) {
-	draft, err := r.service.TakeSteering(auth.CurrentUser(ctx).ID, args.SessionID, args.RunID, args.SteeringID)
+	draft, err := r.service.TakeSteering(ctx, auth.CurrentUser(ctx).ID, args.SessionID, args.RunID, args.SteeringID)
 	return pendingDraftResponse{Prompt: draft.Prompt, Images: []run.Image{}}, r.apiError(err)
 }
 

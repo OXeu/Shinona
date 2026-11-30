@@ -32,7 +32,7 @@ func TestCompactSchemaMigrationPreservesAllDataAcrossEngines(t *testing.T) {
 
 	migrated, err := Open(ctx, dsn)
 	if err != nil {
-		t.Fatalf("upgrade v2 -> v3: %v", err)
+		t.Fatalf("upgrade v2 -> v4: %v", err)
 	}
 	t.Cleanup(func() { _ = migrated.Close() })
 
@@ -44,9 +44,16 @@ func TestCompactSchemaMigrationPreservesAllDataAcrossEngines(t *testing.T) {
 	}
 	assertCompactDataPreserved(t, migrated)
 
+	for range 2 {
+		if err := migrateStepRuntimeSchema(migrated.db, testSchemaDialect(migrated.db)); err != nil {
+			t.Fatalf("re-run step runtime migration: %v", err)
+		}
+	}
+	assertStepRuntimeSchema(t, migrated.db)
+
 	reopened, err := Open(ctx, dsn)
 	if err != nil {
-		t.Fatalf("reopen v3: %v", err)
+		t.Fatalf("reopen v4: %v", err)
 	}
 	t.Cleanup(func() { _ = reopened.Close() })
 	assertCompactDataPreserved(t, reopened)
@@ -58,6 +65,9 @@ func TestCompactSchemaMigrationPreservesAllDataAcrossEngines(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = fresh.Close() })
 	assertMigratedSchemaMatchesFresh(t, migrated.db, fresh.db)
+	if engineOf(migrated.db) == enginePostgres {
+		assertPostgresStepRuntimeMatchesFresh(t, migrated.db, fresh.db)
+	}
 	assertCompactDeleteAccountCascades(t, reopened)
 }
 

@@ -2,6 +2,7 @@ package sqlstore
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 
 	mysqldriver "github.com/go-sql-driver/mysql"
@@ -70,14 +71,14 @@ func retryableConflict(err error) bool {
 	return false
 }
 
-func (p pools) transaction(ctx context.Context, apply func(*gorm.DB) error) error {
+func (p pools) transaction(ctx context.Context, apply func(*gorm.DB) error, options ...*sql.TxOptions) error {
 	attempts := 1
 	if engineOf(p.db) != engineSQLite {
 		attempts = transactionAttempts
 	}
 	var err error
 	for range attempts {
-		err = p.db.WithContext(ctx).Transaction(apply)
+		err = p.db.WithContext(ctx).Transaction(apply, options...)
 		if !retryableConflict(err) {
 			return err
 		}

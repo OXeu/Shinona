@@ -86,10 +86,6 @@ func serve(ctx context.Context, logger *slog.Logger, environment environment) er
 		}
 	}()
 
-	if err := repository.Conversations.FailInterrupted(ctx, time.Now().UTC()); err != nil {
-		return fmt.Errorf("recover interrupted runs: %w", err)
-	}
-
 	config, err := newRuntime(ctx, repository.Settings, repository.E2B, environment, workspace.Cleanup)
 	if err != nil {
 		return err
@@ -130,7 +126,9 @@ func serve(ctx context.Context, logger *slog.Logger, environment environment) er
 	workerDone := make(chan struct{})
 	go func() {
 		defer close(workerDone)
-		run.NewWorker(repository.Conversations, repository.Projects, config.ResolveForAccount, logger, controls, parallelism, workspace).Serve(lifetime)
+		run.NewWorker(
+			repository.Conversations, repository.Projects, config.ResolveForAccount, logger, controls, parallelism, workspace,
+		).Serve(lifetime)
 	}()
 
 	serverDone := make(chan error, 1)

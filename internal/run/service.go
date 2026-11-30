@@ -30,7 +30,9 @@ type Settings struct {
 	Selected  sandbox.Policy
 }
 
-func NewService(stores ServiceStores, resolve ResolveTarget, newID func() string, controls *Controls, projectTargets ListProjectTargets, workspace WorkspaceTimeouts) *Service {
+func NewService(stores ServiceStores, resolve ResolveTarget, newID func() string, controls *Controls,
+	projectTargets ListProjectTargets, workspace WorkspaceTimeouts,
+) *Service {
 	return &Service{stores: stores, resolve: resolve, newID: newID, controls: controls, projectTargets: projectTargets, workspace: workspace}
 }
 
@@ -131,20 +133,30 @@ func (s *Service) prepareQueued(ctx context.Context, item Run) (Run, error) {
 	return item, nil
 }
 
-func (s *Service) Steer(owner, sessionID, id, prompt string) error {
+func (s *Service) Steer(ctx context.Context, owner, sessionID, id, prompt string) error {
 	prompt, err := validatePrompt(prompt, nil)
 	if err != nil {
 		return err
 	}
+	message := SteeringMessage{ID: s.newID(), Text: prompt}
+	if s.stores.Steering != nil {
+		return s.stores.Steering.EnqueueSteering(ctx, owner, sessionID, id, message, time.Now().UTC())
+	}
 	return s.controls.updateSteering(owner, sessionID, id, func(mailbox *Steering) error {
-		return mailbox.enqueue(func() (SteeringMessage, error) {
-			return SteeringMessage{ID: s.newID(), Text: prompt}, nil
-		})
+		return mailbox.enqueue(func() (SteeringMessage, error) { return message, nil })
 	})
 }
 
 func (s *Service) Stop(ctx context.Context, owner, sessionID, id string) error {
-	return s.controls.stop(ctx, s.stores.Turns, owner, sessionID, id)
+	if s.stores.RunControl == nil {
+		return s.controls.stop(ctx, s.stores.Turns, owner, sessionID, id)
+	}
+	if err := s.stores.RunControl.RequestStop(ctx, owner, sessionID, id, time.Now().UTC()); err != nil {
+		return err
+	}
+	s.controls.cancelActive(sessionKey{owner, sessionID}, id)
+	s.controls.wakeQueue()
+	return nil
 }
 
 // A nil project ID includes all projects. An empty project ID selects the default project.
@@ -162,74 +174,6 @@ func (s *Service) TranscriptState(ctx context.Context, owner, id string) (*Trans
 
 func (s *Service) Transcript(ctx context.Context, owner, id string) (*Transcript, error) {
 	return s.TranscriptPage(ctx, owner, id, 0)
-}
-
-func (s *Service) TranscriptUpdate(ctx context.Context, owner, id string, query TranscriptSyncQuery) (*TranscriptUpdate, error) {
-	activeID, activeRev := s.controls.runningTurn(sessionKey{owner: owner, id: id})
-	var skipRunningID string
-	if activeRev != "" && query.RunningRevision != "" && query.RunningRevision == activeRev {
-		skipRunningID = activeID
-	}
-	update, err := s.stores.Transcripts.TranscriptUpdate(ctx, owner, id, TranscriptUpdateQuery{
-		Known:              query.Known,
-		IncludeEarlierTurn: query.IncludeEarlierTurn,
-		SkipRunningID:      skipRunningID,
-	})
-	if err != nil || update == nil {
-		return update, err
-	}
-	if rev := s.addTranscriptProgress(update.ChangedTurns); rev != "" {
-		update.RunningRevision = rev
-	} else if skipRunningID != "" && update.HasRunningTurn(skipRunningID) {
-		update.RunningRevision = activeRev
-	}
-	return update, nil
-}
-
-func (s *Service) TranscriptPage(ctx context.Context, owner, id string, beforeSequence int) (*Transcript, error) {
-	return s.withTranscriptProgress(s.stores.Transcripts.TranscriptPage(ctx, owner, id, beforeSequence))
-}
-
-func (s *Service) StreamTranscript(ctx context.Context, owner, id string, write func(TranscriptStream) error) error {
-	progress := s.controls.progress(sessionKey{owner, id}, "")
-	return s.stores.Transcripts.StreamTranscript(ctx, owner, id, func(stream TranscriptStream) error {
-		if stream.Next != nil && progress.TurnID != "" {
-			next := stream.Next
-			stream.Next = func() ([]Run, error) {
-				batch, err := next()
-				if err == nil {
-					for i := range batch {
-						turn := &batch[i]
-						if turn.Status == Running && turn.ID == progress.TurnID {
-							turn.Parts, turn.Steering, turn.LiveContext = progress.Parts, progress.Steering, progress.Context
-						}
-					}
-				}
-				return batch, err
-			}
-		}
-		return write(stream)
-	})
-}
-func (s *Service) withTranscriptProgress(transcript *Transcript, err error) (*Transcript, error) {
-	if err != nil || transcript == nil {
-		return transcript, err
-	}
-	transcript.RunningRevision = s.addTranscriptProgress(transcript.Turns)
-	if turn := transcript.EarlierTurn; turn != nil && turn.Status == Running {
-		transcript.RunningRevision = s.controls.addProgress(turn)
-	}
-	return transcript, nil
-}
-
-func (s *Service) addTranscriptProgress(turns []Run) string {
-	for i := range turns {
-		turn := &turns[i]
-		if turn.Status == Running {
-			return s.controls.addProgress(turn)
-		}
-	}
-	return ""
 }
 
 func (s *Service) Attachment(ctx context.Context, owner, sessionID, turnID string, index int) (*Attachment, error) {
@@ -321,4 +265,15 @@ func (s *Service) SetPolicy(ctx context.Context, owner string, choice sandbox.Po
 		return Settings{}, err
 	}
 	return Settings{Available: available, Selected: choice}, nil
+}
+
+func (s *Service) stopAccountRuns(owner string) {
+	if s.stores.RunControl == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), completionWriteTimeout)
+	defer cancel()
+	if err := s.stores.RunControl.StopAccountRuns(ctx, owner, time.Now().UTC()); err != nil {
+		s.log().Warn("stop account runs", "owner", owner, "error", err)
+	}
 }
