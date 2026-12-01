@@ -22,7 +22,7 @@ var RunStoredBytes = Column{Name: "stored_bytes", Kind: KindInteger, Stored: tru
 
 var RunLeaseIndex = []string{"status", "lease_expires_at"}
 
-var Tables = []Table{
+var Tables = append([]Table{
 	{
 		Name: "account_avatars",
 		Columns: []Column{
@@ -294,4 +294,4 @@ var Tables = []Table{
 		},
 		PrimaryKey: []string{"id"},
 	},
-}
+}, PinAgentTables...)

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -19,6 +20,20 @@ const (
 
 func postgresStatements() []string {
 	return schema.Render(schema.Tables, schema.Postgres{})
+}
+
+func migratePinAgentTables(db *gorm.DB, dialect schema.Dialect) error {
+	for _, statement := range schema.Render(schema.PinAgentTables, dialect) {
+		// Network engines can retry a partially applied migration.
+		statement = strings.Replace(statement, "CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ", 1)
+		if !dialect.InlineIndexes() {
+			statement = strings.Replace(statement, "CREATE INDEX ", "CREATE INDEX IF NOT EXISTS ", 1)
+		}
+		if err := db.Exec(statement).Error; err != nil {
+			return fmt.Errorf("%w: %s", err, statement)
+		}
+	}
+	return nil
 }
 
 func migrateVersioned(db *gorm.DB, migrations []func(*gorm.DB) error, createTable string) error {

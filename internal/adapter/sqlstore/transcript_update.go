@@ -171,6 +171,7 @@ func (r *ConversationStore) TranscriptUpdate(ctx context.Context, owner, id stri
 		update.ChangedTurns = cloneTranscriptTurns(update.ChangedTurns)
 		if update.LastOptions != nil {
 			update.LastOptions.MCPServers = slices.Clone(update.LastOptions.MCPServers)
+			update.LastOptions.Tools = slices.Clone(update.LastOptions.Tools)
 		}
 		return update, nil
 	}

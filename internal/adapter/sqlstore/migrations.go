@@ -23,6 +23,7 @@ var migrations = [...]func(*gorm.DB) error{
 		return ensureCompactColumns(db, schema.SQLite{}, "runs", schema.RunCheckpointColumns)
 	},
 	migrateSQLiteStoredBytes,
+	func(db *gorm.DB) error { return migratePinAgentTables(db, schema.SQLite{}) },
 }
 
 func migrateSQLiteStoredBytes(db *gorm.DB) error {

@@ -110,6 +110,7 @@ var mysqlMigrations = []func(*gorm.DB) error{initializeMySQLSchema, migrateMySQL
 		return ensureCompactColumns(db, schema.MySQL{}, "runs", schema.RunCheckpointColumns)
 	},
 	func(db *gorm.DB) error { return migrateNetworkStoredBytes(db, schema.MySQL{}) },
+	func(db *gorm.DB) error { return migratePinAgentTables(db, schema.MySQL{}) },
 }
 
 const mysqlMigrationTable = `CREATE TABLE IF NOT EXISTS schema_migrations (

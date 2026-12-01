@@ -141,6 +141,11 @@ func cloneTranscriptTurns(turns []run.Run) []run.Run {
 func cloneTranscriptTurn(turn run.Run) run.Run {
 	turn.Payload.Images = slices.Clone(turn.Payload.Images)
 	turn.Payload.Options.MCPServers = slices.Clone(turn.Payload.Options.MCPServers)
+	turn.Payload.Options.Tools = slices.Clone(turn.Payload.Options.Tools)
+	if system := turn.Payload.System; system != nil {
+		turn.Payload.System = new(*system)
+		turn.Payload.System.PathHops = slices.Clone(system.PathHops)
+	}
 	turn.Steering = slices.Clone(turn.Steering)
 	turn.Parts = slices.Clone(turn.Parts)
 	turn.AgentMessages = slices.Clone(turn.AgentMessages)
@@ -184,9 +189,19 @@ func transcriptTurnSize(turn run.Run) int {
 		size += int(unsafe.Sizeof(time.Time{}))
 	}
 	options := turn.Payload.Options
-	size += len(options.Model) + len(options.Permission) + len(options.Thinking) + len(options.MCP)
-	for _, server := range options.MCPServers {
-		size += int(unsafe.Sizeof("")) + len(server)
+	size += len(options.Model) + len(options.Permission) + len(options.Thinking) + len(options.MCP) + len(options.SystemPrompt)
+	for _, selection := range [][]string{options.MCPServers, options.Tools} {
+		for _, name := range selection {
+			size += int(unsafe.Sizeof("")) + len(name)
+		}
+	}
+	if system := turn.Payload.System; system != nil {
+		size += int(unsafe.Sizeof(*system)) + len(system.Kind) + len(system.Title) + len(system.Reason) + len(system.Source) +
+			len(system.WebhookID) + len(system.WebhookName) + len(system.Caller) + len(system.CallerAgentID) +
+			len(system.TaskID) + len(system.Method) + len(system.Path) + len(system.ContentType)
+		for _, hop := range system.PathHops {
+			size += int(unsafe.Sizeof("")) + len(hop)
+		}
 	}
 	for _, part := range turn.Parts {
 		size += int(unsafe.Sizeof(run.TurnPart{})) + len(part.Kind) + len(part.Text) + len(part.Tool) + len(part.Input) + len(part.Output) + len(part.Status)

@@ -86,7 +86,8 @@ func describeSession(record sessionRow) run.Session {
 
 func listRecentSessions(db *gorm.DB, ownerID string, projectID *string, limit int) ([]run.Session, error) {
 	var records []sessionRow
-	query := sessionScope(db, ownerID)
+	query := sessionScope(db, ownerID).
+		Where("NOT EXISTS (SELECT 1 FROM pin_agents WHERE pin_agents.session_id = agent_sessions.id)")
 	if projectID != nil {
 		query = query.Where("project_id = ?", *projectID)
 	}
@@ -289,7 +290,8 @@ func (r *ConversationStore) UpdateSession(ctx context.Context, ownerID, sessionI
 func (r *ConversationStore) ArchiveSession(ctx context.Context, ownerID, sessionID string, now time.Time) error {
 	return r.transaction(ctx, func(tx *gorm.DB) error {
 		var record sessionRow
-		err := withActivity(sessionScope(tx, ownerID)).First(&record, "id = ?", sessionID).Error
+		pinAgents := tx.Model(&pinAgentRow{}).Select("1").Where("owner_id = ? AND session_id = ?", ownerID, sessionID)
+		err := withActivity(sessionScope(tx, ownerID)).Where("NOT EXISTS (?)", pinAgents).First(&record, "id = ?", sessionID).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return run.ErrSession
 		}

@@ -32,7 +32,7 @@ func (r *ConversationStore) History(ctx context.Context, turn run.Run, limit int
 		}
 		history[len(records)-1-i] = run.Exchange{
 			Prompt: record.Prompt, Output: record.Output, Steering: record.Steering, Images: record.Payload.Images,
-			AgentMessages: record.AgentMessages, CompactedContext: record.CompactedContext,
+			AgentMessages: record.AgentMessages, CompactedContext: record.CompactedContext, System: record.Payload.System,
 		}
 	}
 	return history, nil
