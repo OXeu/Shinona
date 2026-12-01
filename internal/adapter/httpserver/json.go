@@ -7,6 +7,17 @@ import (
 	"net/http"
 )
 
+// WriteJSON writes a JSON response, honoring an explicit Content-Type.
+func WriteJSON(w http.ResponseWriter, status int, value any) error {
+	header := w.Header()
+	if header.Get("Content-Type") == "" {
+		header.Set("Content-Type", "application/json; charset=utf-8")
+	}
+	header.Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(status)
+	return json.NewEncoder(w).Encode(value)
+}
+
 // DecodeJSON reads exactly one JSON value from a bounded request body.
 func DecodeJSON(w http.ResponseWriter, r *http.Request, limit int64, target any) error {
 	return readJSON(jsonDecoder(w, r, limit), target)
@@ -21,13 +32,7 @@ func DecodeStrictJSON(w http.ResponseWriter, r *http.Request, limit int64, targe
 
 func jsonDecoder(w http.ResponseWriter, r *http.Request, limit int64) *json.Decoder {
 	// Give net/http the original writer so it can close an oversized request's connection.
-	for {
-		wrapper, ok := w.(interface{ Unwrap() http.ResponseWriter })
-		if !ok {
-			return json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
-		}
-		w = wrapper.Unwrap()
-	}
+	return json.NewDecoder(http.MaxBytesReader(UnwrapResponseWriter(w), r.Body, limit))
 }
 
 func readJSON(decoder *json.Decoder, target any) error {

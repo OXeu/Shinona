@@ -4,7 +4,6 @@ package httpauth
 import (
 	"context"
 	"crypto/subtle"
-	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -99,7 +98,7 @@ func (h *Handler) authenticated(w http.ResponseWriter, r *http.Request) *http.Re
 		return nil
 	}
 	if user == nil {
-		authError(w, "AUTH_REQUIRED", "Sign in required.", http.StatusUnauthorized)
+		httpserver.WriteError(w, http.StatusUnauthorized, "AUTH_REQUIRED", "Sign in required.")
 		return nil
 	}
 	httpserver.AllowBusinessTiming(w)
@@ -142,7 +141,7 @@ func (h *Handler) respond(w http.ResponseWriter, user *auth.User) {
 func (h *Handler) writeJSON(w http.ResponseWriter, payload any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	if err := json.NewEncoder(w).Encode(payload); err != nil {
+	if err := httpserver.WriteJSON(w, http.StatusOK, payload); err != nil {
 		h.logger.Debug("write auth response", "error", err)
 	}
 }
@@ -284,7 +283,7 @@ func (h *Handler) cookie(w http.ResponseWriter, name, path, value string, maxAge
 
 func (h *Handler) failure(w http.ResponseWriter, err error) {
 	h.logger.Error("authentication request failed", "error", err)
-	authError(w, "AUTH_UNAVAILABLE", "Authentication is unavailable.", http.StatusInternalServerError)
+	httpserver.WriteError(w, http.StatusInternalServerError, "AUTH_UNAVAILABLE", "Authentication is unavailable.")
 }
 
 func readCookie(r *http.Request, name string) string {
@@ -293,8 +292,4 @@ func readCookie(r *http.Request, name string) string {
 		return ""
 	}
 	return cookie.Value
-}
-
-func authError(w http.ResponseWriter, code, message string, status int) {
-	httpserver.WriteError(w, status, code, message)
 }

@@ -75,13 +75,13 @@ func (h *Handler) accounts(w http.ResponseWriter, r *http.Request) {
 	if raw := query.Get("offset"); raw != "" {
 		parsed, err := strconv.ParseUint(raw, 10, 31)
 		if err != nil {
-			authError(w, "AUTH_INVALID_REQUEST", "Invalid account list offset.", http.StatusBadRequest)
+			httpserver.WriteError(w, http.StatusBadRequest, "AUTH_INVALID_REQUEST", "Invalid account list offset.")
 			return
 		}
 		offset = int(parsed)
 	}
 	if len(search) > 256 {
-		authError(w, "AUTH_INVALID_REQUEST", "Account search is too long.", http.StatusBadRequest)
+		httpserver.WriteError(w, http.StatusBadRequest, "AUTH_INVALID_REQUEST", "Account search is too long.")
 		return
 	}
 	page, err := h.service.ListAccounts(r.Context(), search, offset, adminPageSize)
@@ -106,7 +106,7 @@ func (h *Handler) changeAccess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if (input.Admin == nil) == (input.Disabled == nil) {
-		authError(w, "AUTH_INVALID_REQUEST", "Change one account access setting at a time.", http.StatusBadRequest)
+		httpserver.WriteError(w, http.StatusBadRequest, "AUTH_INVALID_REQUEST", "Change one account access setting at a time.")
 		return
 	}
 	user, err := h.service.SetAccountAccess(r.Context(), r.PathValue("id"), input)
@@ -136,7 +136,7 @@ func accountInput(w http.ResponseWriter, r *http.Request, input any, size int64)
 	if err := httpserver.DecodeStrictJSON(w, r, size, input); err == nil {
 		return true
 	}
-	authError(w, "AUTH_INVALID_REQUEST", "Invalid account request.", http.StatusBadRequest)
+	httpserver.WriteError(w, http.StatusBadRequest, "AUTH_INVALID_REQUEST", "Invalid account request.")
 	return false
 }
 
@@ -158,5 +158,5 @@ func (h *Handler) accountError(w http.ResponseWriter, err error) {
 		h.failure(w, err)
 		return
 	}
-	authError(w, code, err.Error(), status)
+	httpserver.WriteError(w, status, code, err.Error())
 }

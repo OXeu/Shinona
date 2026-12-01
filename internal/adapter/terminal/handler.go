@@ -4,7 +4,6 @@ package terminal
 import (
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -229,8 +228,7 @@ func (h handler) writePoll(w http.ResponseWriter, result run.TerminalPollResult)
 
 func (h handler) writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(value); err != nil {
+	if err := httpserver.WriteJSON(w, status, value); err != nil {
 		h.logger.Debug("write terminal response", "error", err)
 	}
 }

@@ -111,15 +111,10 @@ func (w *timedWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 }
 
 func findTimedWriter(w http.ResponseWriter) *timedWriter {
-	for w != nil {
-		if timed, ok := w.(*timedWriter); ok {
+	for writer := range responseWriters(w) {
+		if timed, ok := writer.(*timedWriter); ok {
 			return timed
 		}
-		wrapper, ok := w.(interface{ Unwrap() http.ResponseWriter })
-		if !ok {
-			return nil
-		}
-		w = wrapper.Unwrap()
 	}
 	return nil
 }

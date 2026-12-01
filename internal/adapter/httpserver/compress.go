@@ -27,14 +27,13 @@ func newZstdEncoder() any {
 	return writer
 }
 
-var zstdWriters = sync.Pool{New: newZstdEncoder}
-var zstdBuffers = sync.Pool{New: newZstdEncoder}
+var zstdEncoders = sync.Pool{New: newZstdEncoder}
 
 // EncodeZstdForCache only retains compressed buffers that fit within the size
 // of the original body.
 func EncodeZstdForCache(body []byte) []byte {
-	encoder := zstdBuffers.Get().(*zstd.Encoder)
-	defer zstdBuffers.Put(encoder)
+	encoder := zstdEncoders.Get().(*zstd.Encoder)
+	defer zstdEncoders.Put(encoder)
 	compressed := encoder.EncodeAll(body, nil)
 	if len(compressed) >= len(body) {
 		return nil
@@ -52,7 +51,7 @@ func EncodeZstdForCache(body []byte) []byte {
 func NewZstdResponse(response http.ResponseWriter, dst io.Writer) (*zstd.Encoder, func(commit bool) error) {
 	response.Header().Del("Content-Length")
 	response.Header().Set("Content-Encoding", ZstdEncoding)
-	writer := zstdWriters.Get().(*zstd.Encoder)
+	writer := zstdEncoders.Get().(*zstd.Encoder)
 	writer.Reset(dst)
 	return writer, func(commit bool) error {
 		var err error
@@ -60,7 +59,7 @@ func NewZstdResponse(response http.ResponseWriter, dst io.Writer) (*zstd.Encoder
 			err = writer.Close()
 		}
 		writer.Reset(io.Discard)
-		zstdWriters.Put(writer)
+		zstdEncoders.Put(writer)
 		return err
 	}
 }
