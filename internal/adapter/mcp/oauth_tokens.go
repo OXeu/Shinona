@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"math"
 	"mime"
 	"net/http"
@@ -13,6 +12,8 @@ import (
 	"time"
 
 	"golang.org/x/oauth2"
+
+	"github.com/OXeu/shinona/internal/adapter/httpclient"
 )
 
 type tokenReply struct {
@@ -74,11 +75,11 @@ func (g oauthGrant) refreshToken(ctx context.Context, client *http.Client) (*oau
 
 func readTokenReply(response *http.Response) (tokenReply, error) {
 	const maxSize = 1 << 20
-	raw, err := io.ReadAll(io.LimitReader(response.Body, maxSize+1))
+	raw, tooLarge, err := httpclient.ReadBounded(response.Body, maxSize)
 	if err != nil {
 		return tokenReply{}, err
 	}
-	if len(raw) > maxSize {
+	if tooLarge {
 		return tokenReply{}, errors.New("MCP OAuth token response is too large")
 	}
 	mediaType, _, _ := mime.ParseMediaType(response.Header.Get("Content-Type"))

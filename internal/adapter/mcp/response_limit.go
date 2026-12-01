@@ -7,6 +7,8 @@ import (
 	"io"
 	"mime"
 	"net/http"
+
+	"github.com/OXeu/shinona/internal/adapter/httpclient"
 )
 
 const (
@@ -50,7 +52,7 @@ func (t responseLimitTransport) RoundTrip(req *http.Request) (*http.Response, er
 		_ = resp.Body.Close()
 		return nil, errMCPResponseTooLarge
 	}
-	body := limitedResponseBody{http.MaxBytesReader(nil, resp.Body, limit)}
+	body := httpclient.MaxBytesBody(resp.Body, limit, errMCPResponseTooLarge)
 	resp.Body = body
 	if req.Method == http.MethodPost && resp.StatusCode == http.StatusOK && mediaType == "application/json" {
 		// A JSON reply is a single bounded message. Read it before handing it
@@ -64,14 +66,4 @@ func (t responseLimitTransport) RoundTrip(req *http.Request) (*http.Response, er
 		resp.Body = io.NopCloser(bytes.NewReader(data))
 	}
 	return resp, nil
-}
-
-type limitedResponseBody struct{ io.ReadCloser }
-
-func (b limitedResponseBody) Read(data []byte) (int, error) {
-	n, err := b.ReadCloser.Read(data)
-	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
-		return n, errMCPResponseTooLarge
-	}
-	return n, err
 }

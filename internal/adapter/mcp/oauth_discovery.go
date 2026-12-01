@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
@@ -66,19 +65,11 @@ func discoverOAuth(ctx context.Context, server settings.MCPServer, redirect, met
 	}, nil
 }
 
-func oauthClient(ctx context.Context, client *http.Client, metadata *oauthex.AuthServerMeta, configured *settings.MCPOAuthConfig, redirect, metadataURL string, local bool) (string, string, oauth2.AuthStyle, error) {
+func oauthClient(ctx context.Context, client *http.Client, metadata *oauthex.AuthServerMeta,
+	configured *settings.MCPOAuthConfig, redirect, metadataURL string, local bool,
+) (string, string, oauth2.AuthStyle, error) {
 	if configured != nil && configured.ClientID != "" {
-		methods := metadata.TokenEndpointAuthMethodsSupported
-		switch {
-		case configured.ClientSecret == "" && (len(methods) == 0 || slices.Contains(methods, "none")):
-			return configured.ClientID, "", oauth2.AuthStyleInParams, nil
-		case configured.ClientSecret != "" && (len(methods) == 0 || slices.Contains(methods, "client_secret_basic")):
-			return configured.ClientID, configured.ClientSecret, oauth2.AuthStyleInHeader, nil
-		case configured.ClientSecret != "" && slices.Contains(methods, "client_secret_post"):
-			return configured.ClientID, configured.ClientSecret, oauth2.AuthStyleInParams, nil
-		default:
-			return "", "", 0, errors.New("the configured MCP OAuth client cannot use an advertised token authentication method")
-		}
+		return configuredOAuthClient(configured, metadata.TokenEndpointAuthMethodsSupported)
 	}
 	if metadataURL != "" && metadata.ClientIDMetadataDocumentSupported {
 		return metadataURL, "", oauth2.AuthStyleInParams, nil
@@ -124,7 +115,21 @@ func oauthClient(ctx context.Context, client *http.Client, metadata *oauthex.Aut
 	return "", "", 0, errors.New("dynamic MCP OAuth registration returned an unusable client authentication method")
 }
 
-func protectedResource(ctx context.Context, client *http.Client, resource *url.URL) (*oauthex.ProtectedResourceMetadata, []string, error) {
+func configuredOAuthClient(configured *settings.MCPOAuthConfig, methods []string) (string, string, oauth2.AuthStyle, error) {
+	switch {
+	case configured.ClientSecret == "" && (len(methods) == 0 || slices.Contains(methods, "none")):
+		return configured.ClientID, "", oauth2.AuthStyleInParams, nil
+	case configured.ClientSecret != "" && (len(methods) == 0 || slices.Contains(methods, "client_secret_basic")):
+		return configured.ClientID, configured.ClientSecret, oauth2.AuthStyleInHeader, nil
+	case configured.ClientSecret != "" && slices.Contains(methods, "client_secret_post"):
+		return configured.ClientID, configured.ClientSecret, oauth2.AuthStyleInParams, nil
+	default:
+		return "", "", 0, errors.New("the configured MCP OAuth client cannot use an advertised token authentication method")
+	}
+}
+
+func protectedResource(ctx context.Context, client *http.Client, resource *url.URL,
+) (*oauthex.ProtectedResourceMetadata, []string, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
@@ -135,32 +140,19 @@ func protectedResource(ctx context.Context, client *http.Client, resource *url.U
 	root := base.JoinPath(".well-known/oauth-protected-resource")
 	type location struct{ metadata, audience string }
 	locations := []location{{path.String(), resource.String()}, {root.String(), resource.String()}, {root.String(), base.String()}}
-	var scopes []string
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, resource.String(), nil)
+	challengeURL, scopes, err := probeProtectedResource(ctx, client, resource.String())
 	if err != nil {
 		return nil, nil, err
 	}
-	req.Header.Set("Accept", "application/json, text/event-stream")
-	if response, err := client.Do(req); err == nil {
-		_ = response.Body.Close()
-		if response.StatusCode == http.StatusUnauthorized {
-			challenges, _ := oauthex.ParseWWWAuthenticate(response.Header.Values("WWW-Authenticate"))
-			for _, challenge := range challenges {
-				if challenge.Scheme == "bearer" {
-					scopes = strings.Fields(challenge.Params["scope"])
-					if metadata := challenge.Params["resource_metadata"]; metadata != "" {
-						locations = append([]location{{metadata, resource.String()}}, locations...)
-					}
-					break
-				}
-			}
-		}
+	if challengeURL != "" {
+		locations = append([]location{{challengeURL, resource.String()}}, locations...)
 	}
+	local := isLoopbackURL(resource.String())
 	for _, location := range locations {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
-		if _, err := checkedOAuthURL(location.metadata, isLoopbackURL(resource.String())); err != nil {
+		if _, err := checkedOAuthURL(location.metadata, local); err != nil {
 			continue
 		}
 		metadata, err := oauthex.GetProtectedResourceMetadata(ctx, location.metadata, location.audience, client)
@@ -178,14 +170,33 @@ func protectedResource(ctx context.Context, client *http.Client, resource *url.U
 	return nil, nil, errors.New("the MCP server did not publish usable protected resource metadata")
 }
 
-func isLoopbackURL(raw string) bool {
-	u, err := url.Parse(raw)
-	return err == nil && loopbackHost(u.Hostname())
+func probeProtectedResource(ctx context.Context, client *http.Client, resource string) (string, []string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, resource, nil)
+	if err != nil {
+		return "", nil, err
+	}
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	response, err := client.Do(req)
+	if err != nil {
+		// Still try the well-known metadata locations if the probe fails.
+		return "", nil, nil
+	}
+	_ = response.Body.Close()
+	if response.StatusCode != http.StatusUnauthorized {
+		return "", nil, nil
+	}
+	challenges, _ := oauthex.ParseWWWAuthenticate(response.Header.Values("WWW-Authenticate"))
+	for _, challenge := range challenges {
+		if challenge.Scheme == "bearer" {
+			return challenge.Params["resource_metadata"], strings.Fields(challenge.Params["scope"]), nil
+		}
+	}
+	return "", nil, nil
 }
 
-func loopbackHost(host string) bool {
-	ip, err := netip.ParseAddr(host)
-	return strings.EqualFold(host, "localhost") || err == nil && ip.Unmap().IsLoopback()
+func isLoopbackURL(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && httpclient.IsLoopbackHost(u.Hostname())
 }
 
 func checkedOAuthURL(raw string, local bool) (*url.URL, error) {
@@ -193,7 +204,7 @@ func checkedOAuthURL(raw string, local bool) (*url.URL, error) {
 	if err != nil || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
 		return nil, errors.New("invalid MCP OAuth URL")
 	}
-	loopback := loopbackHost(u.Hostname())
+	loopback := httpclient.IsLoopbackHost(u.Hostname())
 	localHTTP := u.Scheme == "http" && local && loopback
 	if (u.Scheme != "https" && !localHTTP) || (!local && loopback) {
 		return nil, errors.New("MCP OAuth requires HTTPS or a loopback endpoint for local development")
@@ -204,6 +215,5 @@ func checkedOAuthURL(raw string, local bool) (*url.URL, error) {
 func oauthHTTP(resource string) *http.Client {
 	transport := httpclient.PublicTransport(5*time.Second, isLoopbackURL(resource))
 	transport.DisableKeepAlives = true
-	return &http.Client{Transport: transport, Timeout: 7 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return httpclient.NoRedirectClient(&http.Client{Transport: transport, Timeout: 7 * time.Second})
 }
