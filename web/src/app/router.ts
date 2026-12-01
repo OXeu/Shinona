@@ -5,7 +5,7 @@ import { usePinAgentStore } from '../features/pin-agents/pinAgentStore'
 import { defaultProject } from '../features/sessions/projectScope'
 import { useSessionStore } from '../features/sessions/sessionStore'
 
-const agent = () => import('../features/sessions/AgentPage.vue')
+const agent = () => import('../features/workbench/AgentPage.vue')
 const pinAgents = () => import('../features/pin-agents/PinAgentPage.vue')
 
 export const router = createRouter({
@@ -23,10 +23,10 @@ export const router = createRouter({
         const id = params.projectId
         return { project: typeof id === 'string' && id && id !== 'default' ? { kind: 'project', id } : defaultProject }
       },
-      component: () => import('../features/sessions/ProjectSandboxView.vue'),
+      component: () => import('../features/settings/ProjectSandboxView.vue'),
     },
     { path: '/pinned/:id', redirect: (to) => ({ name: 'session', params: { id: to.params.id } }) },
-    { path: '/settings', name: 'settings', component: () => import('../features/sessions/SettingsView.vue') },
+    { path: '/settings', name: 'settings', component: () => import('../features/settings/SettingsView.vue') },
     { path: '/account', name: 'account', component: () => import('../features/auth/AccountView.vue') },
     { path: '/admin/users', name: 'admin-users', meta: { admin: true }, component: () => import('../features/auth/AdminUsersView.vue') },
     { path: '/:pathMatch(.*)*', redirect: { name: 'sessions' } },

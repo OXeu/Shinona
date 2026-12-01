@@ -5,24 +5,32 @@ import { useRoute, useRouter } from 'vue-router'
 import { languageTag, t } from '../../shared/i18n'
 import UiSplitPanel from '../../shared/ui/UiSplitPanel.vue'
 import { UiBox } from '../../shared/ui/elements'
-import type { PinAgent, PinAgentPatch } from '../pin-agents/pinAgentApi'
-import ChattingPanel from './ChattingPanel.vue'
-import RevertMessageDialog from './RevertMessageDialog.vue'
+import type { ManagedComposerSettings, ManagedComposerPatch } from '../sessions/useManagedComposer'
+import ChattingPanel from '../sessions/ChattingPanel.vue'
+import RevertMessageDialog from '../sessions/RevertMessageDialog.vue'
 import RightSidePanel from './RightSidePanel.vue'
-import SessionActionDialog from './SessionActionDialog.vue'
-import SessionNavPanel from './SessionNavPanel.vue'
-import { sessionTitle } from './presentation'
-import { projectTargetFromId } from './projectScope'
-import { useSessionStore } from './sessionStore'
-import { useComposerCatalog } from './useComposerCatalog'
-import { usePacedTranscript } from './usePacedTranscript'
-import { useSessionTranscript } from './useSessionTranscript'
-import { useTurnActions } from './useTurnActions'
-import type { TurnActionError } from './useTurnActions'
+import SessionActionDialog from '../sessions/SessionActionDialog.vue'
+import SessionNavPanel from '../sessions/SessionNavPanel.vue'
+import { sessionTitle } from '../sessions/presentation'
+import { projectTargetFromId } from '../sessions/projectScope'
+import { useSessionStore } from '../sessions/sessionStore'
+import { useComposerCatalog } from '../sessions/useComposerCatalog'
+import { usePacedTranscript } from '../sessions/usePacedTranscript'
+import { useSessionTranscript } from '../sessions/useSessionTranscript'
+import { useTurnActions } from '../sessions/useTurnActions'
+import type { TurnActionError } from '../sessions/useTurnActions'
 import { useWorkbench } from './workbench'
 
-const props = defineProps<{ id?: string; pinAgent?: PinAgent | null; pinAgentSaving?: boolean }>()
-const emit = defineEmits<{ updatePinAgent: [patch: PinAgentPatch] }>()
+interface ManagedSession extends ManagedComposerSettings {
+  projectId: string | null
+  name: string
+  active: boolean
+  turnCount: number
+  updatedAt: string
+}
+
+const props = defineProps<{ id?: string; pinAgent?: ManagedSession | null; pinAgentSaving?: boolean }>()
+const emit = defineEmits<{ updatePinAgent: [patch: ManagedComposerPatch] }>()
 const pinAgentMode = computed(() => props.pinAgent !== undefined)
 const sessionId = () => props.id
 const store = useSessionStore()
@@ -225,6 +233,7 @@ onUnmounted(() => {
           <RightSidePanel
             :key="id"
             :session-id="id"
+            :account-id="store.account"
             :project-id="activeSessionProjectId"
             :active="!!pinAgent?.active || (session?.active ?? summary?.active ?? false)"
             :running-turn-id="runningTurnId"

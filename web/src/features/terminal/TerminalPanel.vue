@@ -8,15 +8,13 @@ import { notify } from '../../shared/notifications'
 import UiIcon from '../../shared/ui/UiIcon.vue'
 import UiIconButton from '../../shared/ui/UiIconButton.vue'
 import { UiBox, UiButton, UiHeader, UiSection } from '../../shared/ui/elements'
-import { useAuthStore } from '../auth/authStore'
 import TerminalSurface from './TerminalSurface.vue'
 import { terminalApi } from './terminalApi'
 import type { TerminalTab } from './terminalApi'
 import { activeTerminalTab, rememberTerminalTab } from './terminalPreferences'
 
-const props = defineProps<{ sessionId: string; visible: boolean }>()
+const props = defineProps<{ sessionId: string; accountId?: string; visible: boolean }>()
 const emit = defineEmits<{ empty: []; unauthorized: [] }>()
-const auth = useAuthStore()
 const request = new AbortController()
 const tabList = shallowRef<HTMLElement | null>(null)
 const surfaces = useTemplateRef<InstanceType<typeof TerminalSurface>[]>('surfaces')
@@ -39,7 +37,7 @@ function select(id: string | null) {
   if (settledTab.value && settledTab.value !== id) discard(settledTab.value)
   if (id) visited.value.add(id)
   active.value = id
-  rememberTerminalTab(auth.user?.id, props.sessionId, id)
+  rememberTerminalTab(props.accountId, props.sessionId, id)
 }
 
 function discard(id: string) {
@@ -82,7 +80,7 @@ async function load() {
     const entries = await terminalApi.list(props.sessionId, request.signal)
     if (request.signal.aborted) return
     tabs.value = entries
-    const saved = activeTerminalTab(auth.user?.id, props.sessionId)
+    const saved = activeTerminalTab(props.accountId, props.sessionId)
     select(tabs.value.find(({ id }) => id === saved)?.id ?? tabs.value[0]?.id ?? null)
   } catch (error) {
     report(error, 'terminal.unavailable')

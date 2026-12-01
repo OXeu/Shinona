@@ -4,7 +4,7 @@ import { computed } from 'vue'
 import { t } from '../../shared/i18n'
 import UiDropdown from '../../shared/ui/UiDropdown.vue'
 import UiIcon from '../../shared/ui/UiIcon.vue'
-import AgentCapabilitySwitches from '../pin-agents/AgentCapabilitySwitches.vue'
+import AgentCapabilitySwitches from './AgentCapabilitySwitches.vue'
 import { UiBox } from '../../shared/ui/elements'
 
 const props = defineProps<{

@@ -4,7 +4,7 @@ import type { InjectionKey, Ref } from 'vue'
 import breakpoints from '../../shared/ui/styles/breakpoints.module.less'
 import { useMediaQuery } from '../../shared/ui/useMediaQuery'
 
-export type RepositoryView = 'changes' | 'files' | 'history'
+import type { RepositoryView } from '../workspace/workspaceApi'
 export type WorkspaceView = RepositoryView | 'terminal'
 
 interface HeaderContext {

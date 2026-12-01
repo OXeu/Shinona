@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
 import { readFileSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
 import { test } from 'node:test'
 import { fileURLToPath, URL } from 'node:url'
 import { build } from 'esbuild'
 import { compileScript, parse } from 'vue/compiler-sfc'
 
-const rightPanelPath = fileURLToPath(new URL('../src/features/sessions/RightSidePanel.vue', import.meta.url))
-const repoPanelPath = fileURLToPath(new URL('../src/features/sessions/WorkspaceRepository.vue', import.meta.url))
-const sessionsDir = fileURLToPath(new URL('../src/features/sessions', import.meta.url))
+const rightPanelPath = fileURLToPath(new URL('../src/features/workbench/RightSidePanel.vue', import.meta.url))
+const repoPanelPath = fileURLToPath(new URL('../src/features/workspace/WorkspaceRepository.vue', import.meta.url))
 
 const realVueFiles = new Map([
   ['RightSidePanel.vue', rightPanelPath],
@@ -18,8 +18,8 @@ const realVueFiles = new Map([
 
 const { outputFiles } = await build({
   stdin: {
-    contents: `export { default as RightSidePanel } from './src/features/sessions/RightSidePanel.vue'
-      export { provideWorkbench } from './src/features/sessions/workbench'
+    contents: `export { default as RightSidePanel } from './src/features/workbench/RightSidePanel.vue'
+      export { provideWorkbench } from './src/features/workbench/workbench'
       export { useMediaQuery } from './src/shared/ui/useMediaQuery'
       export { createRenderer, getCurrentInstance, h, nextTick, ref } from 'vue'`,
     resolveDir: fileURLToPath(new URL('../', import.meta.url)),
@@ -58,7 +58,7 @@ const { outputFiles } = await build({
         return {
           contents: compiled.content,
           loader: 'ts',
-          resolveDir: sessionsDir,
+          resolveDir: dirname(path),
         }
       })
     },

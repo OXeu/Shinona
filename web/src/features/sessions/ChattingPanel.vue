@@ -10,7 +10,7 @@ import UiDialog from '../../shared/ui/UiDialog.vue'
 import UiIconButton from '../../shared/ui/UiIconButton.vue'
 import UiVirtualColumn from '../../shared/ui/UiVirtualColumn.vue'
 import { UiBox, UiButton, UiImage, UiPre, UiSection, UiSubheading } from '../../shared/ui/elements'
-import type { PinAgent, PinAgentPatch } from '../pin-agents/pinAgentApi'
+import type { ManagedComposerSettings, ManagedComposerPatch } from './useManagedComposer'
 import AgentComposer from './AgentComposer.vue'
 import AgentMessage from './AgentMessage.vue'
 import ChatSystemMessage from './ChatSystemMessage.vue'
@@ -37,7 +37,7 @@ const props = defineProps<{
   hasOlder: boolean
   loadingOlder: boolean
   refreshPaused: boolean
-  pinAgent?: PinAgent | null
+  pinAgent?: ManagedComposerSettings | null
   pinAgentSaving?: boolean
   turnReveals?: ReadonlyMap<string, TurnRevealState>
   errors: Readonly<Partial<Record<string, string>>>
@@ -52,7 +52,7 @@ const emit = defineEmits<{
   loadOlder: []
   refresh: []
   error: [source: 'copy' | 'attachment', message: string]
-  updatePinAgent: [patch: PinAgentPatch]
+  updatePinAgent: [patch: ManagedComposerPatch]
   action: [action: SessionAction, entry: SessionSummary]
 }>()
 const prompt = defineModel<string>({ required: true })

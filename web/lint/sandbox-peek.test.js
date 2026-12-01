@@ -9,10 +9,10 @@ const { outputFiles } = await build({
   stdin: {
     contents: `export { HttpError } from './src/shared/http'
       export { apiPeekJSON } from './src/shared/sandboxPeek'
-      export { workspaceApi } from './src/features/sessions/workspaceApi'
-      export { projectSandboxApi } from './src/features/sessions/projectSandboxApi'
+      export { workspaceApi } from './src/features/workspace/workspaceApi'
+      export { projectSandboxApi } from './src/features/settings/projectSandboxApi'
       export { sessionApi } from './src/features/sessions/sessionApi'
-      export { settingsApi } from './src/features/sessions/settingsApi'`,
+      export { settingsApi } from './src/features/settings/settingsApi'`,
     resolveDir: fileURLToPath(new URL('../', import.meta.url)),
   },
   platform: 'node',

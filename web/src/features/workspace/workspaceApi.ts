@@ -1,6 +1,8 @@
 import { apiJSON } from '../../shared/http'
 import { apiPeekJSON } from '../../shared/sandboxPeek'
 
+export type RepositoryView = 'changes' | 'files' | 'history'
+
 interface ChangedFile {
   path: string
   status: string

@@ -8,8 +8,8 @@ import UiIconButton from '../../shared/ui/UiIconButton.vue'
 import UiImagePicker from '../../shared/ui/UiImagePicker.vue'
 import UiTextarea from '../../shared/ui/UiTextarea.vue'
 import { UiBox, UiButton, UiForm, UiImage, UiInline } from '../../shared/ui/elements'
-import type { PinAgent, PinAgentPatch } from '../pin-agents/pinAgentApi'
-import { usePinAgentComposer } from '../pin-agents/usePinAgentComposer'
+import type { ManagedComposerSettings, ManagedComposerPatch } from './useManagedComposer'
+import { useManagedComposer } from './useManagedComposer'
 import ComposerConfigOptions from './ComposerConfigOptions.vue'
 import ComposerPluginSelector from './ComposerPluginSelector.vue'
 import PendingMessages from './PendingMessages.vue'
@@ -30,7 +30,7 @@ const props = defineProps<{
   draft?: boolean
   draftLocked?: boolean
   savingDefaults: boolean
-  pinAgent?: PinAgent | null
+  pinAgent?: ManagedComposerSettings | null
   pinAgentSaving?: boolean
 }>()
 const emit = defineEmits<{
@@ -40,7 +40,7 @@ const emit = defineEmits<{
   copy: [prompt: string, attachments?: string[]]
   error: [message: string]
   saveDefaults: [options: ComposerDefaults]
-  updatePinAgent: [patch: PinAgentPatch]
+  updatePinAgent: [patch: ManagedComposerPatch]
 }>()
 const prompt = defineModel<string>({ required: true })
 const images = defineModel<ImageAttachment[]>('images', { required: true })
@@ -48,7 +48,7 @@ const store = useSessionStore()
 const sessionId = computed(() => props.session?.id ?? null)
 const selection = computed(() => store.composerSelection(sessionId.value))
 const lastOptions = computed(() => props.session?.lastOptions)
-const pinned = usePinAgentComposer(() => props.pinAgent, (patch) => emit('updatePinAgent', patch))
+const pinned = useManagedComposer(() => props.pinAgent, (patch) => emit('updatePinAgent', patch))
 const { enabledTools, a2a, webhook } = pinned
 const mcp = computed({
   get: () => props.pinAgent ? props.pinAgent.mcpServers ?? [] : selection.value.mcpServers ?? lastOptions.value?.mcpServers ?? [],

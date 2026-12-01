@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { workspacePatchFiles } from '../src/features/sessions/workspaceInspection.ts'
+import { workspacePatchFiles } from '../src/features/workspace/workspaceInspection.ts'
 
 const diff = [
   'diff --git a/example b/example',

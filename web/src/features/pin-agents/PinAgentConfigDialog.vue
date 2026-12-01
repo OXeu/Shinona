@@ -11,8 +11,8 @@ import UiInput from '../../shared/ui/UiInput.vue'
 import UiTextarea from '../../shared/ui/UiTextarea.vue'
 import { UiBox, UiButton, UiForm, UiInline, UiSubheading } from '../../shared/ui/elements'
 import type { ComposerOptions, Project } from '../sessions/sessionApi'
-import AgentCapabilitySwitches from './AgentCapabilitySwitches.vue'
-import { setCapability, thinkingChoices } from './agentCapabilities'
+import AgentCapabilitySwitches from '../sessions/AgentCapabilitySwitches.vue'
+import { thinkingChoices, useCapabilitySwitches } from '../sessions/agentCapabilities'
 import type { PinAgent } from './pinAgentApi'
 import { usePinAgentStore } from './pinAgentStore'
 import { usePinAgentDialog } from './usePinAgentDialog'
@@ -50,15 +50,10 @@ const thinking = computed(() => [
   ...thinkingChoices.map(({ value, label }) => ({ value, label: t(label) })),
 ])
 
-function plugin(name: string) {
-  return computed({
-    get: () => draft.enabledPlugins.includes(name),
-    set: (enabled: boolean) => { draft.enabledPlugins = setCapability(draft.enabledPlugins, name, enabled) },
-  })
-}
-const arrowJs = plugin('arrow_js')
-const a2a = plugin('a2a')
-const webhook = plugin('webhook')
+const { arrowJs, a2a, webhook } = useCapabilitySwitches(
+  () => draft.enabledPlugins,
+  (enabledPlugins) => { draft.enabledPlugins = enabledPlugins },
+)
 
 function save() {
   const name = draft.name.trim()

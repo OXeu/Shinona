@@ -1,7 +1,7 @@
 <script lang="ts">
 import { defineAsyncComponent } from 'vue'
 
-const TerminalPanel = defineAsyncComponent(() => import('./TerminalPanel.vue'))
+const TerminalPanel = defineAsyncComponent(() => import('../terminal/TerminalPanel.vue'))
 </script>
 
 <script setup lang="ts">
@@ -11,11 +11,11 @@ import { t } from '../../shared/i18n'
 import UiIcon from '../../shared/ui/UiIcon.vue'
 import { UiBox, UiButton, UiInline, UiSection } from '../../shared/ui/elements'
 import type { IconName } from '../../shared/ui/icons'
-import WorkspaceRepository from './WorkspaceRepository.vue'
+import WorkspaceRepository from '../workspace/WorkspaceRepository.vue'
 import { useWorkbench } from './workbench'
 import type { WorkspaceView } from './workbench'
 
-defineProps<{ sessionId?: string; projectId?: string | null; active: boolean; runningTurnId?: string }>()
+defineProps<{ sessionId?: string; accountId?: string; projectId?: string | null; active: boolean; runningTurnId?: string }>()
 const emit = defineEmits<{ unauthorized: [] }>()
 const { workspaceId, workspaceOpen, terminalOpen, view, repositoryView, selectView, leaveTerminal } = useWorkbench()
 const repository = useTemplateRef('repository')
@@ -88,6 +88,7 @@ function terminalEmpty() {
       v-show="view === 'terminal'"
       class="workspace-terminal"
       :session-id="sessionId"
+      :account-id="accountId"
       :visible="terminalOpen"
       @empty="terminalEmpty"
       @unauthorized="emit('unauthorized')"
@@ -95,4 +96,4 @@ function terminalEmpty() {
   </UiSection>
 </template>
 
-<style src="./styles/workspace-panel.less" lang="less"></style>
+<style src="../workspace/styles/workspace-panel.less" lang="less"></style>

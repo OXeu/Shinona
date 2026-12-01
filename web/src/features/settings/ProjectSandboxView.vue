@@ -15,8 +15,8 @@ import UiTooltip from '../../shared/ui/UiTooltip.vue'
 import { UiBox, UiButton, UiForm, UiHeading, UiInline, UiSection, UiSubheading } from '../../shared/ui/elements'
 import { projectSandboxApi } from './projectSandboxApi'
 import type { ProjectSandbox, ProjectSandboxConfig } from './projectSandboxApi'
-import { projectScopeKey } from './projectScope'
-import type { ProjectTarget } from './projectScope'
+import { projectScopeKey } from '../sessions/projectScope'
+import type { ProjectTarget } from '../sessions/projectScope'
 
 const props = defineProps<{ project: ProjectTarget }>()
 type Action = 'save' | 'destroy' | 'recreate' | 'create'

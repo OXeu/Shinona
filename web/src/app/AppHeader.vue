@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import { useAuthStore } from '../features/auth/authStore'
-import { useWorkbench } from '../features/sessions/workbench'
+import { useWorkbench } from '../features/workbench/workbench'
 import { t } from '../shared/i18n'
 import UiAvatar from '../shared/ui/UiAvatar.vue'
 import UiDropdown from '../shared/ui/UiDropdown.vue'

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
 import { readFileSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { test } from 'node:test'
 import { setImmediate, setTimeout } from 'node:timers/promises'
 import { fileURLToPath, URL } from 'node:url'
@@ -8,11 +9,11 @@ import { build } from 'esbuild'
 import { compileScript, parse } from 'vue/compiler-sfc'
 
 const modules = [
-  new URL('../src/features/sessions/terminalStream.ts', import.meta.url),
-  new URL('../src/features/sessions/terminalApi.ts', import.meta.url),
+  new URL('../src/features/terminal/terminalStream.ts', import.meta.url),
+  new URL('../src/features/terminal/terminalApi.ts', import.meta.url),
   new URL('../src/shared/http.ts', import.meta.url),
 ]
-const surfacePath = fileURLToPath(new URL('../src/features/sessions/TerminalSurface.vue', import.meta.url))
+const surfacePath = fileURLToPath(new URL('../src/features/terminal/TerminalSurface.vue', import.meta.url))
 const surfaceStubs = {
   '@xterm/xterm': `export class Terminal {
     static current
@@ -70,7 +71,7 @@ const { outputFiles } = await build({
       plugin.onLoad({ filter: /\/TerminalSurface\.vue$/ }, ({ path }) => {
         const { descriptor } = parse(readFileSync(path, 'utf8'), { filename: path })
         const { content } = compileScript(descriptor, { id: 'terminal-surface', inlineTemplate: true })
-        return { contents: content, loader: 'ts', resolveDir: fileURLToPath(new URL('../src/features/sessions', import.meta.url)) }
+        return { contents: content, loader: 'ts', resolveDir: dirname(surfacePath) }
       })
     },
   }],

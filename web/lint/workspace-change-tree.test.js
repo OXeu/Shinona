@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { buildWorkspaceChangeTree, flattenWorkspaceChangeTree } from '../src/features/sessions/workspaceChangeTree.ts'
+import { buildWorkspaceChangeTree, flattenWorkspaceChangeTree } from '../src/features/workspace/workspaceChangeTree.ts'
 
 test('empty changes produce an empty tree and no visible rows', () => {
   const tree = buildWorkspaceChangeTree([])

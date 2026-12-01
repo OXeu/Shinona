@@ -12,7 +12,7 @@ import { sessionApi } from './sessionApi'
 import type { Project, SessionSummary } from './sessionApi'
 import type { SessionListSnapshot } from './sessionListApi'
 import { SessionListPolling } from './sessionListPolling'
-import { rememberTerminalTab } from './terminalPreferences'
+import { rememberTerminalTab } from '../terminal/terminalPreferences'
 
 export const useSessionStore = defineStore('sessions', () => {
   const recent = ref<SessionSummary[]>([])
@@ -22,7 +22,7 @@ export const useSessionStore = defineStore('sessions', () => {
   const selectedProject = shallowRef<ProjectScope>(allProjects)
   const draftProjectState = shallowRef<DraftProjectState>(emptyDraftProjectState)
   const draftProject = computed(() => resolveDraftProject(draftProjectState.value))
-  let account: string | undefined
+  const account = ref<string>()
   let version = 0
   let projectVersion = 0
   let refreshID = 0
@@ -41,8 +41,8 @@ export const useSessionStore = defineStore('sessions', () => {
   }
 
   function useAccount(owner: string | undefined) {
-    if (owner === account) return
-    account = owner
+    if (owner === account.value) return
+    account.value = owner
     version++
     projectVersion++
     resetPolling()
@@ -54,13 +54,13 @@ export const useSessionStore = defineStore('sessions', () => {
   }
 
   function composerSelection(session: string | null): ComposerSelection {
-    return composerSelections.value.get(session) ?? (account && session ? readComposerSelection(account, session) : {})
+    return composerSelections.value.get(session) ?? (account.value && session ? readComposerSelection(account.value, session) : {})
   }
 
   function chooseComposerOptions(session: string | null, patch: ComposerSelection) {
     const selection = { ...composerSelection(session), ...patch }
     composerSelections.value.set(session, selection)
-    if (account && session) writeComposerSelection(account, session, selection)
+    if (account.value && session) writeComposerSelection(account.value, session, selection)
   }
 
   function moveDraftComposerOptions(session: string) {
@@ -99,9 +99,9 @@ export const useSessionStore = defineStore('sessions', () => {
   }
 
   async function createProject(name: string, signal: AbortSignal, filterSidebar = true) {
-    const requestedFor = account
+    const requestedFor = account.value
     const project = await sessionApi.createProject(name, signal)
-    if (signal.aborted || requestedFor !== account) return false
+    if (signal.aborted || requestedFor !== account.value) return false
     projectVersion++
     polling?.changed()
     projects.value = [...projects.value.filter(({ id }) => id !== project.id), project]
@@ -112,9 +112,9 @@ export const useSessionStore = defineStore('sessions', () => {
   }
 
   async function renameProject(id: string, name: string, signal: AbortSignal) {
-    const requestedFor = account
+    const requestedFor = account.value
     const project = await sessionApi.renameProject(id, name, signal)
-    if (signal.aborted || requestedFor !== account) return false
+    if (signal.aborted || requestedFor !== account.value) return false
     projectVersion++
     polling?.changed()
     projects.value = projects.value.map((entry) => entry.id === id ? project : entry)
@@ -122,9 +122,9 @@ export const useSessionStore = defineStore('sessions', () => {
   }
 
   async function removeProject(id: string, signal: AbortSignal) {
-    const requestedFor = account
+    const requestedFor = account.value
     await sessionApi.removeProject(id, signal)
-    if (signal.aborted || requestedFor !== account) return false
+    if (signal.aborted || requestedFor !== account.value) return false
     projectVersion++
     version++
     polling?.changed()
@@ -137,7 +137,7 @@ export const useSessionStore = defineStore('sessions', () => {
   }
 
   async function refresh(signal: AbortSignal) {
-    const owner = account
+    const owner = account.value
     if (!owner) return
     const request = ++refreshID
     const requestedAt = version
@@ -173,8 +173,8 @@ export const useSessionStore = defineStore('sessions', () => {
     polling?.changed()
     recent.value = recent.value.filter((entry) => entry.id !== id)
     composerSelections.value.delete(id)
-    if (account) writeComposerSelection(account, id)
-    rememberTerminalTab(account, id, null)
+    if (account.value) writeComposerSelection(account.value, id)
+    rememberTerminalTab(account.value, id, null)
   }
 
   function markRead(id: string, through: number) {
@@ -187,7 +187,7 @@ export const useSessionStore = defineStore('sessions', () => {
   }
 
   return {
-    recent, projects, projectNames, selectedProject, draftProject,
+    account, recent, projects, projectNames, selectedProject, draftProject,
     composerSelection, chooseComposerOptions, moveDraftComposerOptions,
     useAccount, refresh, closePolling, selectProject, selectDraftProject,
     openSession, resolveSessionProject, leaveSession,
