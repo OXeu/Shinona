@@ -33,8 +33,10 @@ type instanceSettings struct {
 	validateAgent func(context.Context, string) error
 	current       atomic.Pointer[runtimeConfig]
 	checkedAt     atomic.Int64
-	refreshing    sync.Mutex
-	closed        bool // guarded by refreshing
+	refreshing    atomic.Bool
+	refreshMu     sync.Mutex
+	refreshes     sync.WaitGroup
+	closed        bool // guarded by refreshMu
 }
 
 type runtimeConfig struct {
@@ -138,27 +140,30 @@ const settingsRefreshTTL = 5 * time.Second
 func (r *instanceSettings) ensureFresh() *runtimeConfig {
 	current := r.current.Load()
 	now := time.Now()
-	if now.Sub(time.Unix(0, r.checkedAt.Load())) < settingsRefreshTTL || !r.refreshing.TryLock() {
+	if now.Sub(time.Unix(0, r.checkedAt.Load())) < settingsRefreshTTL || !r.refreshing.CompareAndSwap(false, true) {
 		return current
 	}
+	r.refreshMu.Lock()
+	defer r.refreshMu.Unlock()
 	if r.closed || now.Sub(time.Unix(0, r.checkedAt.Load())) < settingsRefreshTTL {
-		r.refreshing.Unlock()
+		r.refreshing.Store(false)
 		return current
 	}
 	r.checkedAt.Store(now.UnixNano())
-	go func() {
-		defer r.refreshing.Unlock()
+	r.refreshes.Go(func() {
+		defer r.refreshing.Store(false)
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		_, _ = r.reload(ctx, current)
-	}()
+	})
 	return current
 }
 
 func (r *instanceSettings) stopRefresh() {
-	r.refreshing.Lock()
+	r.refreshMu.Lock()
 	r.closed = true
-	r.refreshing.Unlock()
+	r.refreshMu.Unlock()
+	r.refreshes.Wait()
 }
 
 func (r *instanceSettings) Resolve(name string) run.Target {

@@ -16,6 +16,7 @@ import (
 	"github.com/OXeu/shinona/internal/adapter/a2a"
 	"github.com/OXeu/shinona/internal/adapter/demo"
 	"github.com/OXeu/shinona/internal/adapter/httpauth"
+	"github.com/OXeu/shinona/internal/adapter/httpserver"
 	"github.com/OXeu/shinona/internal/adapter/rest"
 	"github.com/OXeu/shinona/internal/adapter/webhook"
 	"github.com/OXeu/shinona/internal/auth"
@@ -42,7 +43,7 @@ func TestPinAgentPluginToolSourceWiring(t *testing.T) {
 		t.Fatal("webhook origin did not fall back to the web origin")
 	}
 	pins := app.pinAgentServices(t.Context(), db.PinAgents, nil, slog.New(slog.DiscardHandler))
-	row, err := pins.Store.CreatePinAgent(t.Context(), pinagent.Agent{
+	row, err := pins.Agents.Store.CreatePinAgent(t.Context(), pinagent.Agent{
 		ID: "agent", OwnerID: "alice", SessionID: "pin-session", Name: "Automation",
 		EnabledPlugins: []string{run.PluginA2A, run.PluginWebhook},
 	})
@@ -170,8 +171,8 @@ func TestPinAgentMachineRoutesAndWebhookOrigin(t *testing.T) {
 	}
 	authHandler := httpauth.NewWithConfig(auth.New(db.Accounts, uuid.NewString),
 		func() httpauth.Config { return httpauth.Config{} }, httpauth.DefaultLimits(), logger)
-	router := newAPIRouter(t.Context(), service, app, authHandler, logger, config)
-	handler := allowedHost(router, app.Host, app.webhookOrigin.Host)
+	router := newAPIRouter(t.Context(), service, app.restSettings(), authHandler, logger, config)
+	handler := httpserver.AllowedHost(router, app.Host, app.webhookOrigin.Host)
 	card, endpoint := config.PinAgents.A2A.AccessURLs(agent.ID)
 	for _, tc := range []struct {
 		method, target, auth, body string

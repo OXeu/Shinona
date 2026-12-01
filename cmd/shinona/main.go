@@ -5,14 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"mime"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"runtime/debug"
-	"slices"
-	"strings"
 	"syscall"
 	"time"
 
@@ -96,29 +93,14 @@ func serveHTTP(ctx context.Context, logger *slog.Logger, environment environment
 	defer stop()
 	controls := &run.Controls{}
 	stores := app.database.RunStores()
-	pluginsReady := make(chan struct{})
-	// Recovered turns can start as soon as the dispatcher is created.
-	resolve := func(ctx context.Context, owner, project string) (run.Target, error) {
-		select {
-		case <-pluginsReady:
-			return config.ResolveForAccount(ctx, owner, project)
-		case <-ctx.Done():
-			return run.Target{}, ctx.Err()
-		}
-	}
 	workers := run.NewLocalStepDispatcher(lifetime, run.StepRunner{
-		Stores: stores, Resolve: resolve, Controls: controls, Workspace: workspace,
+		Stores: stores, Resolve: config.ResolveForAccount, Controls: controls, Workspace: workspace,
 		LeaseTTL: steps.leaseTTL, StepBudget: steps.budget, Logger: logger,
 	}, parallelism)
 	defer workers.Close()
-	workerDone := make(chan struct{})
-	go func() {
-		defer close(workerDone)
-		<-lifetime.Done()
-		workers.Close()
-	}()
 	stores.Dispatcher = workers
 	service := run.NewService(stores, config.ResolveForAccount, uuid.NewString, controls, config.ProjectTargets, workspace)
+	defer service.CloseStepSweeps()
 	service.SetSandboxPolicyResolver(config.ResolveSandboxPolicies)
 	service.SetAdmissionTargetResolver(config.ResolveForAdmission)
 	service.SetLogger(logger)
@@ -131,13 +113,19 @@ func serveHTTP(ctx context.Context, logger *slog.Logger, environment environment
 		return current
 	}
 	authHandler := httpauth.NewWithConfig(auth.New(app.database.Accounts, uuid.NewString), authConfig, authenticationLimits, logger)
-	router := newAPIRouter(lifetime, service, config, authHandler, logger, routesConfig)
+	router := newAPIRouter(lifetime, service, config.restSettings(), authHandler, logger, routesConfig)
 	config.registerOAuth(httpserver.GinRoutes{IRoutes: router}, authHandler.RequireUser,
 		config.origin.Scheme == "https", logger)
 	if err := httpserver.RegisterSPA(router, web.Assets()); err != nil {
 		return fmt.Errorf("register embedded frontend: %w", err)
 	}
-	close(pluginsReady)
+	workers.Start()
+	workerDone := make(chan struct{})
+	go func() {
+		defer close(workerDone)
+		<-lifetime.Done()
+		workers.Close()
+	}()
 	if err := routesConfig.PinAgents.A2A.Recover(lifetime); err != nil {
 		stop()
 		routesConfig.PinAgents.A2A.Wait()
@@ -151,7 +139,7 @@ func serveHTTP(ctx context.Context, logger *slog.Logger, environment environment
 	// Keep other routes' write deadline when workspace limits are lowered.
 	writeWindow := max(run.DefaultWorkspaceTimeouts().Lifecycle, max(workspace.Operation, workspace.Lifecycle)+workspace.Cleanup)
 	server := &http.Server{
-		Handler:           httpserver.AuthenticatedServerTiming(allowedHost(router, config.Host, config.webhookOrigin.Host)),
+		Handler:           httpserver.AuthenticatedServerTiming(httpserver.AllowedHost(router, config.Host, config.webhookOrigin.Host)),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      writeWindow + 15*time.Second,
@@ -225,7 +213,7 @@ func waitForWorker(ctx context.Context, done <-chan struct{}) error {
 	}
 }
 
-func newAPIRouter(ctx context.Context, service *run.Service, app rest.Application,
+func newAPIRouter(ctx context.Context, service *run.Service, settings rest.Settings,
 	authHandler *httpauth.Handler, logger *slog.Logger, routesConfig rest.Config,
 ) *gin.Engine {
 	router := gin.New()
@@ -237,8 +225,8 @@ func newAPIRouter(ctx context.Context, service *run.Service, app rest.Applicatio
 	}))
 	routes := httpserver.GinRoutes{IRoutes: router}
 
-	authHandler.Routes(routes, sameOriginJSON)
-	terminal.Routes(routes, service, authHandler.RequireUser, sameOriginJSON, logger)
+	authHandler.Routes(routes, httpserver.SameOriginJSON)
+	terminal.Routes(routes, service, authHandler.RequireUser, httpserver.SameOriginJSON, logger)
 	routes.Handle("GET "+sessiontransfer.AttachmentPath, authHandler.RequireUser(sessiontransfer.Attachment(service, logger)))
 	if pins := routesConfig.PinAgents; pins != nil {
 		if pins.A2A != nil {
@@ -251,35 +239,8 @@ func newAPIRouter(ctx context.Context, service *run.Service, app rest.Applicatio
 
 	api := router.Group(rest.Prefix, authHandler.RequireGinUser)
 	routesConfig.Lifetime = ctx
-	rest.Register(api, service, app, logger, routesConfig)
+	rest.Register(api, service, settings, logger, routesConfig)
 	return router
-}
-
-func allowedHost(next http.Handler, configuredHost func() string, additionalHosts ...string) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		host, _, err := net.SplitHostPort(r.Host)
-		if err != nil {
-			host = strings.Trim(r.Host, "[]")
-		}
-		if !isLoopback(host) && !strings.EqualFold(r.Host, configuredHost()) &&
-			!slices.ContainsFunc(additionalHosts, func(allowed string) bool { return strings.EqualFold(r.Host, allowed) }) {
-			http.Error(w, "Request host is unavailable.", http.StatusForbidden)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
-}
-
-func sameOriginJSON(next http.Handler) http.Handler {
-	protected := http.NewCrossOriginProtection().Handler(next)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		contentType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-		if err != nil || contentType != "application/json" {
-			http.Error(w, "An application/json body is required.", http.StatusUnsupportedMediaType)
-			return
-		}
-		protected.ServeHTTP(w, r)
-	})
 }
 
 func ignoreServerClosed(err error) error {
