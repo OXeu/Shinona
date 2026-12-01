@@ -44,7 +44,7 @@ type TerminalPollResult struct {
 
 func (s *Service) Terminals(ctx context.Context, owner, sessionID string) ([]TerminalTab, error) {
 	var tabs []TerminalTab
-	err := s.withExistingTerminalWorkspace(ctx, owner, sessionID, true, func(ctx context.Context, ws sandbox.Workspace) error {
+	err := s.withExistingTerminalWorkspace(ctx, owner, sessionID, true, func(ctx context.Context, _ string, ws sandbox.Workspace) error {
 		info, err := sandbox.ListSandboxTerminals(ctx, ws, sessionID)
 		if err != nil {
 			return err
@@ -66,6 +66,9 @@ func (s *Service) StartTerminal(ctx context.Context, owner, sessionID string, si
 	if !valid {
 		return TerminalTab{}, errors.New("invalid terminal size")
 	}
+	cache := &s.terminalCache
+	revision := cache.beginLookup(owner)
+	defer cache.endLookup(owner)
 	ctx, cancel := context.WithTimeout(ctx, s.workspace.Operation)
 	defer cancel()
 	spec, release, err := lockSessionProject(ctx, s.stores.Sessions, owner, sessionID, s.lockTerminalProject)
@@ -96,6 +99,15 @@ func (s *Service) StartTerminal(ctx context.Context, owner, sessionID string, si
 	if err := s.checkTerminalSession(ctx, ws, spec); err != nil {
 		return TerminalTab{}, err
 	}
+	cache.mu.Lock()
+	if !cache.closed && cache.revisions[owner].generation == revision {
+		entry := cache.findOrCreate(terminalKey{owner, sessionID, info.ID}, spec.ProjectID, 0)
+		if !entry.synced {
+			entry.state = info.State
+		}
+		s.startTerminalWorker(entry)
+	}
+	cache.mu.Unlock()
 	return TerminalTab{ID: info.ID, Number: info.Number}, nil
 }
 
@@ -118,45 +130,101 @@ func (s *Service) checkTerminalSession(ctx context.Context, ws sandbox.Workspace
 	return err
 }
 
-func (s *Service) PollTerminal(ctx context.Context, owner, sessionID, terminalID string, offset uint64) (TerminalPollResult, error) {
+func (s *Service) pollSandboxTerminal(ctx context.Context, entry *cachedTerminal, offset uint64) (TerminalPollResult, error) {
 	var result sandbox.TerminalPollResult
-	err := s.withExistingTerminalWorkspace(ctx, owner, sessionID, true, func(ctx context.Context, ws sandbox.Workspace) error {
-		var err error
-		result, err = sandbox.PollSandboxTerminal(ctx, ws, sessionID, terminalID, offset, sandbox.TerminalPollChunkSize)
-		return err
-	})
+	err := s.withExistingTerminalWorkspace(ctx, entry.owner, entry.sessionID, true,
+		func(ctx context.Context, projectID string, ws sandbox.Workspace) error {
+			if projectID != entry.projectID {
+				return ErrTerminalNotFound
+			}
+			var err error
+			result, err = sandbox.PollSandboxTerminal(ctx, ws, entry.sessionID, entry.terminalID, offset, sandbox.TerminalPollChunkSize)
+			return err
+		})
 	return TerminalPollResult(result), terminalError(err)
 }
 
 func (s *Service) TerminalInput(
 	ctx context.Context, owner, sessionID, terminalID string, data []byte, offset *uint64,
 ) (TerminalPollResult, error) {
+	revision := s.terminalCache.beginLookup(owner)
+	defer s.terminalCache.endLookup(owner)
 	var result sandbox.TerminalPollResult
-	err := s.withExistingTerminalWorkspace(ctx, owner, sessionID, false, func(ctx context.Context, ws sandbox.Workspace) error {
-		var err error
-		result, err = sandbox.InputSandboxTerminal(ctx, ws, sessionID, terminalID, data, offset, terminalInputWait,
-			sandbox.TerminalPollChunkSize)
-		return err
-	})
+	var projectID string
+	err := s.withExistingTerminalWorkspace(ctx, owner, sessionID, false,
+		func(ctx context.Context, project string, ws sandbox.Workspace) error {
+			projectID = project
+			var err error
+			result, err = sandbox.InputSandboxTerminal(ctx, ws, sessionID, terminalID, data, offset, terminalInputWait,
+				sandbox.TerminalPollChunkSize)
+			return err
+		})
+	if err == nil {
+		s.cacheTerminalInput(terminalKey{owner, sessionID, terminalID}, projectID, offset, TerminalPollResult(result), revision)
+	}
 	return TerminalPollResult(result), terminalError(err)
 }
 
+func (s *Service) cacheTerminalInput(key terminalKey, projectID string, offset *uint64, result TerminalPollResult, revision uint64) {
+	cache := &s.terminalCache
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	if cache.closed || cache.revisions[key.owner].generation != revision {
+		return
+	}
+	entry := cache.entries[key]
+	if entry != nil && entry.projectID != projectID {
+		cache.evict(key, entry)
+		entry = nil
+	}
+	if offset != nil {
+		entry = cache.findOrCreate(key, projectID, *offset)
+		if !entry.synced || result.Offset >= entry.endOffset() {
+			entry.inputRevision++
+			entry.err = nil
+			entry.merge(result)
+			if !entry.settledAt.IsZero() && entry.cancel != nil {
+				entry.cancel()
+			}
+		}
+	}
+	if entry != nil {
+		entry.lastPoll = time.Now()
+		if entry.cancel == nil {
+			s.startTerminalWorker(entry)
+		} else {
+			entry.signal()
+		}
+	}
+}
+
 func (s *Service) ResizeTerminal(ctx context.Context, owner, sessionID, terminalID string, size sandbox.TerminalSize) error {
-	err := s.withExistingTerminalWorkspace(ctx, owner, sessionID, false, func(ctx context.Context, ws sandbox.Workspace) error {
-		return sandbox.ResizeSandboxTerminal(ctx, ws, sessionID, terminalID, size)
-	})
+	err := s.withExistingTerminalWorkspace(ctx, owner, sessionID, false,
+		func(ctx context.Context, _ string, ws sandbox.Workspace) error {
+			return sandbox.ResizeSandboxTerminal(ctx, ws, sessionID, terminalID, size)
+		})
+	if err == nil {
+		cache := &s.terminalCache
+		cache.mu.Lock()
+		if entry := cache.entries[terminalKey{owner, sessionID, terminalID}]; entry != nil {
+			entry.signal()
+		}
+		cache.mu.Unlock()
+	}
 	return terminalError(err)
 }
 
 func (s *Service) StopTerminal(ctx context.Context, owner, sessionID, terminalID string) error {
-	err := s.withExistingTerminalWorkspace(ctx, owner, sessionID, false, func(ctx context.Context, ws sandbox.Workspace) error {
-		return sandbox.CloseSandboxTerminal(ctx, ws, sessionID, terminalID)
-	})
+	key := terminalKey{owner, sessionID, terminalID}
+	match := func(entry *cachedTerminal) bool { return entry.terminalKey == key }
+	s.terminalCache.evictMatching(owner, match)
+	defer s.terminalCache.evictMatching(owner, match)
+	err := s.withExistingTerminalWorkspace(ctx, owner, sessionID, false,
+		func(ctx context.Context, _ string, ws sandbox.Workspace) error {
+			return sandbox.CloseSandboxTerminal(ctx, ws, sessionID, terminalID)
+		})
 	return terminalError(err)
 }
-
-// CloseTerminals keeps shutdown callers compatible while sandbox terminals persist.
-func (s *Service) CloseTerminals(context.Context) error { return nil }
 
 func (s *Service) lockTerminalProject(key sandbox.ProjectKey) (func(), error) {
 	if release, ok := s.projectChanges.TryAcquire(key, true); ok {
@@ -166,7 +234,7 @@ func (s *Service) lockTerminalProject(key sandbox.ProjectKey) (func(), error) {
 }
 
 func (s *Service) withExistingTerminalWorkspace(ctx context.Context, owner, sessionID string, readOnly bool,
-	use func(context.Context, sandbox.Workspace) error,
+	use func(context.Context, string, sandbox.Workspace) error,
 ) error {
 	ctx, cancel := context.WithTimeout(ctx, s.workspace.Operation)
 	defer cancel()
@@ -175,7 +243,9 @@ func (s *Service) withExistingTerminalWorkspace(ctx context.Context, owner, sess
 		return err
 	}
 	defer release()
-	return s.useTerminalWorkspace(ctx, spec, readOnly, use)
+	return s.useTerminalWorkspace(ctx, spec, readOnly, func(ctx context.Context, ws sandbox.Workspace) error {
+		return use(ctx, spec.ProjectID, ws)
+	})
 }
 
 func (s *Service) useTerminalWorkspace(ctx context.Context, spec sandbox.Spec, readOnly bool,
@@ -207,6 +277,7 @@ func (s *Service) releaseTerminalWorkspace(ctx context.Context, ws sandbox.Works
 }
 
 func (s *Service) closeSessionTerminals(ctx context.Context, owner, projectID, sessionID string) error {
+	s.evictSessionTerminals(owner, sessionID)
 	spec := sandbox.Spec{OwnerID: owner, ProjectID: projectID, SessionID: sessionID, Policy: sandbox.Shared}
 	release, err := s.lockTerminalProject(spec.ProjectKey())
 	if err != nil {
@@ -218,8 +289,17 @@ func (s *Service) closeSessionTerminals(ctx context.Context, owner, projectID, s
 	})
 }
 
+func (s *Service) evictSessionTerminals(owner, sessionID string) {
+	s.terminalCache.evictMatching(owner, func(entry *cachedTerminal) bool {
+		return entry.sessionID == sessionID
+	})
+}
+
 // The sandbox change already holds the exclusive project lock.
 func (s *Service) closeProjectTerminals(ctx context.Context, owner, projectID string) {
+	s.terminalCache.evictMatching(owner, func(entry *cachedTerminal) bool {
+		return entry.projectID == projectID
+	})
 	ctx, cancel := context.WithTimeout(ctx, s.workspace.Cleanup)
 	defer cancel()
 	spec := sandbox.Spec{OwnerID: owner, ProjectID: projectID, Policy: sandbox.Shared}

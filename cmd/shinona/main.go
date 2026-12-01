@@ -147,7 +147,7 @@ func serveHTTP(ctx context.Context, logger *slog.Logger, environment environment
 	stop()
 	return shutdownAll(ctx, logger, shutdownTargets{
 		server: server, serverDone: serverDone, serving: serving, serveErr: serveErr,
-		workerDone: workerDone, workspace: workspace,
+		workerDone: workerDone, workspace: workspace, service: service,
 	})
 }
 
@@ -158,6 +158,7 @@ type shutdownTargets struct {
 	serveErr   error
 	workerDone chan struct{}
 	workspace  run.WorkspaceTimeouts
+	service    *run.Service
 }
 
 // shutdownAll drains HTTP requests and waits for worker cleanup before resources close.
@@ -177,8 +178,9 @@ func shutdownAll(ctx context.Context, logger *slog.Logger, targets shutdownTarge
 			serveErr = fmt.Errorf("stop HTTP listener: %w", shutdown.Err())
 		}
 	}
+	terminalErr := targets.service.CloseTerminals(shutdown)
 	workerErr := closeWorkers(shutdown, targets.workerDone, logger)
-	return errors.Join(ignoreServerClosed(serveErr), httpErr, workerErr)
+	return errors.Join(ignoreServerClosed(serveErr), httpErr, terminalErr, workerErr)
 }
 
 func waitForWorker(ctx context.Context, done <-chan struct{}) error {

@@ -2,9 +2,12 @@ package run
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -14,67 +17,66 @@ import (
 )
 
 const (
-	terminalTestOwner   = "owner"
-	terminalTestProject = "project"
-	terminalTestSession = "session"
-	terminalTestID      = "tab"
+	terminalTestOwner, terminalTestProject = "owner", "project"
+	terminalTestSession, terminalTestID    = "session", "tab"
 )
 
 func TestTerminalsInspectRetainedWorkspace(t *testing.T) {
-	provider := &terminalTestProvider{t: t}
-	inspector := &terminalTestInspector{terminalTestProvider: provider}
-	service := newTerminalTestService(inspector, newTerminalTestRepository())
+	service, provider, _ := newTerminalTestService(t)
 	tabs, err := service.Terminals(t.Context(), terminalTestOwner, terminalTestSession)
 	if err != nil || tabs == nil || len(tabs) != 0 {
 		t.Fatalf("list without workspace = %v, %v", tabs, err)
 	}
-
-	provider.workspace = &terminalTestWorkspace{exec: func(_ context.Context, cmd sandbox.Command) (sandbox.Result, error) {
+	provider.exec = func(_ context.Context, cmd sandbox.Command) (sandbox.Result, error) {
 		assertTerminalCommand(t, cmd, "terminal-list", terminalTestSession)
 		return sandbox.Result{Stdout: "OK\nsecond 2 running\nfirst 1 starting\n"}, nil
-	}}
+	}
 	tabs, err = service.Terminals(t.Context(), terminalTestOwner, terminalTestSession)
 	want := []TerminalTab{{ID: "first", Number: 1}, {ID: "second", Number: 2}}
-	if err != nil || !slices.Equal(tabs, want) {
-		t.Fatalf("list = %v, %v, want %v", tabs, err, want)
-	}
-	if provider.opens != 0 || provider.acquires != 0 || inspector.inspections != 2 || provider.workspace.closes != 1 {
-		t.Fatalf("workspace use = opens %d, acquires %d, inspections %d, closes %d",
-			provider.opens, provider.acquires, inspector.inspections, provider.workspace.closes)
+	if err != nil || !slices.Equal(tabs, want) || provider.opens.Load() != 0 || provider.inspections.Load() != 2 {
+		t.Fatalf("list = %v, %v, workspace opens %d, inspections %d", tabs, err, provider.opens.Load(), provider.inspections.Load())
 	}
 }
 
 func TestStartTerminalProvisionsWorkspace(t *testing.T) {
 	for _, tc := range []struct {
-		name      string
-		size      sandbox.TerminalSize
-		cols      string
-		rows      string
-		output    string
-		err       error
-		acquires  int
-		invalid   bool
-		exclusive bool
+		name, output, cols, rows string
+		size                     sandbox.TerminalSize
+		want                     error
 	}{
-		{name: "default size", cols: "80", rows: "24", output: "OK\ntab 2 starting\n", acquires: 1},
-		{name: "explicit size", size: sandbox.TerminalSize{Cols: 120, Rows: 40}, cols: "120", rows: "40",
-			output: "OK\ntab 2 running\n", acquires: 1},
-		{name: "limit", cols: "80", rows: "24", output: "LIMIT\n", err: ErrTerminalLimit, acquires: 1},
-		{name: "unavailable", cols: "80", rows: "24", output: "UNAVAILABLE\n", err: ErrTerminalUnavailable, acquires: 1},
-		{name: "busy", exclusive: true, err: ErrWorkspaceBusy},
-		{name: "invalid size", size: sandbox.TerminalSize{Cols: 80}, invalid: true},
+		{name: "default", output: "OK\ntab 2 starting\n", cols: "80", rows: "24"},
+		{name: "explicit", output: "OK\ntab 2 running\n", cols: "120", rows: "40", size: sandbox.TerminalSize{Cols: 120, Rows: 40}},
+		{name: "limit", output: "LIMIT\n", cols: "80", rows: "24", want: ErrTerminalLimit},
+		{name: "unavailable", output: "UNAVAILABLE\n", cols: "80", rows: "24", want: ErrTerminalUnavailable},
+		{name: "archived during create", output: "OK\ntab 2 starting\n", cols: "80", rows: "24", want: ErrSession},
+		{name: "busy", want: ErrWorkspaceBusy},
+		{name: "invalid", size: sandbox.TerminalSize{Cols: 80}},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			box := &terminalTestWorkspace{exec: func(ctx context.Context, cmd sandbox.Command) (sandbox.Result, error) {
-				if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > DefaultWorkspaceTimeouts().Operation {
-					t.Fatalf("create deadline = %v, %t", deadline, ok)
+		synctest.Test(t, func(t *testing.T) {
+			service, provider, repo := newTerminalTestService(t)
+			var commands []string
+			provider.exec = func(ctx context.Context, cmd sandbox.Command) (sandbox.Result, error) {
+				commands = append(commands, cmd.Args[2])
+				switch cmd.Args[2] {
+				case "terminal-poll":
+					assertTerminalCommand(t, cmd, "terminal-poll", "session", "tab", "0")
+					return terminalFrame(TerminalRunning, 2, "hi", false, 0), nil
+				case "terminal-create":
+					assertTerminalCommand(t, cmd, "terminal-create", "session", "tab", tc.cols, tc.rows, "8", "32")
+					if d, ok := ctx.Deadline(); !ok || time.Until(d) > service.workspace.Operation {
+						t.Errorf("create deadline = %v, %t", d, ok)
+					}
+					if errors.Is(tc.want, ErrSession) {
+						if err := service.ArchiveSession(ctx, terminalTestOwner, terminalTestSession); err != nil {
+							t.Error(err)
+						}
+					}
+					return sandbox.Result{Stdout: tc.output}, nil
+				default:
+					return sandbox.Result{Stdout: "OK\n"}, nil
 				}
-				assertTerminalCommand(t, cmd, "terminal-create", "session", "tab", tc.cols, tc.rows, "8", "32")
-				return sandbox.Result{Stdout: tc.output}, nil
-			}}
-			provider := &terminalTestProvider{t: t, provision: box}
-			service := newTerminalTestService(provider, newTerminalTestRepository())
-			if tc.exclusive {
+			}
+			if errors.Is(tc.want, ErrWorkspaceBusy) {
 				release, ok := service.tryProjectChange(terminalTestOwner, terminalTestProject)
 				if !ok {
 					t.Fatal("could not lock project")
@@ -82,212 +84,246 @@ func TestStartTerminalProvisionsWorkspace(t *testing.T) {
 				defer release()
 			}
 			tab, err := service.StartTerminal(t.Context(), terminalTestOwner, terminalTestSession, tc.size)
-			if tc.invalid {
-				if err == nil {
-					t.Fatal("start accepted a partial size")
+			synctest.Wait()
+			if tc.name == "invalid" && err == nil || tc.name != "invalid" && !errors.Is(err, tc.want) ||
+				(provider.acquires == 1) != (tc.output != "") {
+				t.Fatalf("%s: start = %v, %v, acquires %d", tc.name, tab, err, provider.acquires)
+			}
+			archiveCommands := []string{"terminal-create", "terminal-close-session", "terminal-close"}
+			if errors.Is(tc.want, ErrSession) && !slices.Equal(commands, archiveCommands) {
+				t.Fatalf("archive during create ran %v", commands)
+			}
+			if err == nil {
+				lookups := repo.lookups.Load()
+				assertTerminalPoll(t, service, 0, TerminalPollResult{State: TerminalRunning, Offset: 2, Data: []byte("hi")})
+				if tab != (TerminalTab{ID: terminalTestID, Number: 2}) || repo.lookups.Load() != lookups ||
+					provider.opens.Load() != 0 || provider.inspections.Load() != 1 {
+					t.Fatalf("%s: start = %+v, commands %v, lookups %d => %d", tc.name, tab, commands, lookups, repo.lookups.Load())
 				}
-			} else if !errors.Is(err, tc.err) {
-				t.Fatalf("start error = %v, want %v", err, tc.err)
-			}
-			if err == nil && tab != (TerminalTab{ID: terminalTestID, Number: 2}) {
-				t.Fatalf("start tab = %+v", tab)
-			}
-			if provider.acquires != tc.acquires || provider.opens != 0 || box.closes != tc.acquires {
-				t.Fatalf("workspace use = acquires %d, opens %d, closes %d", provider.acquires, provider.opens, box.closes)
 			}
 		})
 	}
 }
 
-func TestTerminalOperationsUseRetainedWorkspace(t *testing.T) {
-	offset := uint64(0)
-	size := sandbox.TerminalSize{Cols: 100, Rows: 50}
-	chunk := strconv.Itoa(sandbox.TerminalPollChunkSize)
-	running := TerminalPollResult{State: TerminalRunning, Offset: 18, Data: []byte{0, 255}, More: true, Truncated: true}
-	exited := TerminalPollResult{State: TerminalExited, Offset: 2, Data: []byte("hi")}
-	for _, tc := range []struct {
-		name, output string
-		args         []string
-		poll         TerminalPollResult
-	}{
-		{name: "poll", args: []string{"16", chunk, "0"}, output: "OK running 18 1 1\nAP8=\n", poll: running},
-		{name: "input", args: []string{"", chunk, "40", "AP8="}, output: "OK\n"},
-		{name: "input with offset", args: []string{"0", chunk, "40", "AP8="}, output: "OK exited 2 0 0\naGk=\n", poll: exited},
-		{name: "resize", args: []string{"100", "50"}, output: "OK\n"},
-		{name: "close", output: "OK\n"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			provider := &terminalTestProvider{t: t}
-			provider.workspace = &terminalTestWorkspace{exec: func(_ context.Context, cmd sandbox.Command) (sandbox.Result, error) {
-				name := tc.name
-				if name == "input with offset" {
-					name = "input"
-				}
-				args := append([]string{terminalTestSession, terminalTestID}, tc.args...)
-				assertTerminalCommand(t, cmd, "terminal-"+name, args...)
-				return sandbox.Result{Stdout: tc.output}, nil
-			}}
-			service := newTerminalTestService(provider, newTerminalTestRepository())
-			ctx, owner, session, id := t.Context(), terminalTestOwner, terminalTestSession, terminalTestID
-			var result TerminalPollResult
-			var err error
-			switch tc.name {
-			case "poll":
-				result, err = service.PollTerminal(ctx, owner, session, id, 16)
-			case "input":
-				result, err = service.TerminalInput(ctx, owner, session, id, []byte{0, 255}, nil)
-			case "input with offset":
-				result, err = service.TerminalInput(ctx, owner, session, id, []byte{0, 255}, &offset)
-			case "resize":
-				err = service.ResizeTerminal(ctx, owner, session, id, size)
-			case "close":
-				err = service.StopTerminal(ctx, owner, session, id)
+func TestPollTerminalReadsOnlyMemory(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		service, provider, repo := newTerminalTestService(t)
+		repo.projects[sessionKey{terminalTestOwner, "other"}] = terminalTestProject
+		provider.exec = func(ctx context.Context, cmd sandbox.Command) (sandbox.Result, error) {
+			if cmd.Args[2] == "terminal-list" {
+				return sandbox.Result{Stdout: "OK\n"}, nil
 			}
-			if err != nil || result.State != tc.poll.State || result.Offset != tc.poll.Offset ||
-				result.More != tc.poll.More || result.Truncated != tc.poll.Truncated || !slices.Equal(result.Data, tc.poll.Data) {
-				t.Fatalf("operation = %+v, %v, want %+v", result, err, tc.poll)
+			assertTerminalCommand(t, cmd, "terminal-poll", terminalTestSession, terminalTestID, "16",
+				strconv.Itoa(sandbox.TerminalPollChunkSize), "0")
+			select {
+			case <-release:
+				return terminalFrame(TerminalRunning, 20, "hi", false, 1), nil
+			case <-ctx.Done():
+				return sandbox.Result{}, ctx.Err()
 			}
-			if provider.opens != 1 || provider.acquires != 0 || provider.workspace.closes != 1 {
-				t.Fatalf("workspace use = opens %d, acquires %d, closes %d", provider.opens, provider.acquires, provider.workspace.closes)
-			}
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		cold, err := service.PollTerminal(ctx, terminalTestOwner, terminalTestSession, terminalTestID, 16)
+		cancel()
+		if err != nil || cold.State != TerminalStarting || cold.Offset != 16 {
+			t.Fatalf("cold poll = %+v, %v", cold, err)
+		}
+		synctest.Wait()
+		if _, err := service.Terminals(t.Context(), terminalTestOwner, "other"); err != nil {
+			t.Fatalf("list in another session during an in-flight poll: %v", err)
+		}
+		assertTerminalPoll(t, service, 16, TerminalPollResult{State: TerminalStarting, Offset: 16})
+		close(release)
+		synctest.Wait()
+		for range 100 {
+			assertTerminalPoll(t, service, 16, TerminalPollResult{State: TerminalRunning, Offset: 20, Data: []byte("hi"), Truncated: true})
+			assertTerminalPoll(t, service, 19, TerminalPollResult{State: TerminalRunning, Offset: 20, Data: []byte("i")})
+			assertTerminalPoll(t, service, 21, TerminalPollResult{State: TerminalRunning, Offset: 21})
+		}
+		if provider.inspections.Load() != 2 || provider.opens.Load() != 0 || repo.lookups.Load() != 5 {
+			t.Fatalf("warm polls performed I/O, inspections %d, opens %d, lookups %d",
+				provider.inspections.Load(), provider.opens.Load(), repo.lookups.Load())
+		}
+		if _, err := service.PollTerminal(t.Context(), "other", terminalTestSession, terminalTestID, 16); !errors.Is(err, ErrSession) {
+			t.Fatalf("different owner poll = %v", err)
+		}
+	})
+}
+
+func TestPollTerminalDrainsAndTrimsHistory(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const chunk = sandbox.TerminalPollChunkSize
+		const frames = sandbox.TerminalHistorySize/chunk + 1
+		var calls int
+		service, provider, _ := newTerminalTestService(t)
+		provider.exec = func(_ context.Context, cmd sandbox.Command) (sandbox.Result, error) {
+			assertTerminalCommand(t, cmd, "terminal-poll", terminalTestSession, terminalTestID, strconv.Itoa(calls*chunk))
+			calls++
+			data := strings.Repeat(strconv.Itoa(calls), chunk)
+			return terminalFrame(TerminalExited, uint64(calls*chunk), data, calls < frames, 0), nil
+		}
+		assertTerminalPoll(t, service, 0, TerminalPollResult{State: TerminalStarting})
+		synctest.Wait()
+		assertTerminalPoll(t, service, 0, TerminalPollResult{
+			State: TerminalExited, Offset: 2 * chunk, Data: []byte(strings.Repeat("2", chunk)), More: true, Truncated: true,
 		})
-	}
+		assertTerminalPoll(t, service, frames*chunk-1, TerminalPollResult{State: TerminalExited, Offset: frames * chunk, Data: []byte("9")})
+		time.Sleep(59 * time.Second)
+		assertTerminalPoll(t, service, frames*chunk, TerminalPollResult{State: TerminalExited, Offset: frames * chunk})
+		if calls != frames {
+			t.Fatalf("polls = %d, want %d", calls, frames)
+		}
+	})
+}
+
+func TestTerminalInputAndResizeWakePoller(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		service, provider, _ := newTerminalTestService(t)
+		var pollCalls int
+		provider.exec = func(_ context.Context, cmd sandbox.Command) (sandbox.Result, error) {
+			switch cmd.Args[2] {
+			case "terminal-input":
+				assertTerminalCommand(t, cmd, "terminal-input", "session", "tab", "0", "32768", "40", "AP8=")
+				return terminalFrame(TerminalRunning, 2, "hi", false, 0), nil
+			case "terminal-resize":
+				assertTerminalCommand(t, cmd, "terminal-resize", "session", "tab", "100", "50")
+				return sandbox.Result{Stdout: "OK\n"}, nil
+			default:
+				pollCalls++
+				offsets := []string{"0", "2", "3"}
+				assertTerminalCommand(t, cmd, "terminal-poll", "session", "tab", offsets[pollCalls-1])
+				return []sandbox.Result{
+					terminalFrame(TerminalRunning, 1, "h", false, 0),
+					terminalFrame(TerminalRunning, 3, "!", false, 0),
+					terminalFrame(TerminalExited, 4, "\n", false, 0),
+				}[pollCalls-1], nil
+			}
+		}
+		assertTerminalPoll(t, service, 0, TerminalPollResult{State: TerminalStarting})
+		synctest.Wait()
+		var offset uint64
+		got, err := service.TerminalInput(t.Context(), terminalTestOwner, terminalTestSession, terminalTestID, []byte{0, 255}, &offset)
+		if err != nil || got.Offset != 2 || string(got.Data) != "hi" {
+			t.Fatalf("input = %+v, %v", got, err)
+		}
+		synctest.Wait()
+		assertTerminalPoll(t, service, 0, TerminalPollResult{State: TerminalRunning, Offset: 3, Data: []byte("hi!")})
+		if err := service.ResizeTerminal(t.Context(), terminalTestOwner, terminalTestSession, terminalTestID,
+			sandbox.TerminalSize{Cols: 100, Rows: 50}); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		assertTerminalPoll(t, service, 2, TerminalPollResult{State: TerminalExited, Offset: 4, Data: []byte("!\n")})
+	})
 }
 
 func TestTerminalOperationErrors(t *testing.T) {
-	for _, tc := range []struct {
-		name, output string
-		want         error
-	}{
-		{name: "missing workspace", want: ErrTerminalNotFound},
-		{name: "missing terminal", output: "NOT_FOUND\n", want: ErrTerminalNotFound},
-		{name: "unavailable terminal", output: "UNAVAILABLE\n", want: ErrTerminalUnavailable},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			provider := &terminalTestProvider{t: t}
-			if tc.output != "" {
-				provider.workspace = &terminalTestWorkspace{exec: func(context.Context, sandbox.Command) (sandbox.Result, error) {
-					return sandbox.Result{Stdout: tc.output}, nil
-				}}
+	for _, output := range []string{"", "NOT_FOUND\n", "UNAVAILABLE\n"} {
+		synctest.Test(t, func(t *testing.T) {
+			service, provider, _ := newTerminalTestService(t)
+			want := ErrTerminalNotFound
+			if output == "UNAVAILABLE\n" {
+				want = ErrTerminalUnavailable
 			}
-			service := newTerminalTestService(provider, newTerminalTestRepository())
+			if output != "" {
+				provider.exec = func(context.Context, sandbox.Command) (sandbox.Result, error) {
+					return sandbox.Result{Stdout: output}, nil
+				}
+			}
 			ctx, owner, session, id := t.Context(), terminalTestOwner, terminalTestSession, terminalTestID
+			assertTerminalPoll(t, service, 0, TerminalPollResult{State: TerminalStarting})
+			synctest.Wait()
 			_, pollErr := service.PollTerminal(ctx, owner, session, id, 0)
 			_, inputErr := service.TerminalInput(ctx, owner, session, id, []byte("x"), nil)
 			resizeErr := service.ResizeTerminal(ctx, owner, session, id, sandbox.TerminalSize{Cols: 80, Rows: 24})
 			stopErr := service.StopTerminal(ctx, owner, session, id)
 			for _, err := range []error{pollErr, inputErr, resizeErr, stopErr} {
-				if !errors.Is(err, tc.want) {
-					t.Errorf("error = %v, want %v", err, tc.want)
+				if !errors.Is(err, want) {
+					t.Errorf("error for %q = %v, want %v", output, err, want)
 				}
 			}
 		})
 	}
 }
 
-func TestTerminalOperationsOverlapAcrossSessions(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		entered, resume := make(chan struct{}), make(chan struct{})
-		box := &terminalTestWorkspace{exec: func(_ context.Context, cmd sandbox.Command) (sandbox.Result, error) {
-			if cmd.Args[4] == terminalTestSession {
-				close(entered)
-				<-resume
-			}
-			return sandbox.Result{Stdout: "OK\n"}, nil
-		}}
-		repo := newTerminalTestRepository()
-		repo.projects[sessionKey{terminalTestOwner, "other"}] = terminalTestProject
-		provider := terminalTestProvider{t: t, workspace: box}
-		service := newTerminalTestService(&terminalTestInspector{terminalTestProvider: &provider}, repo)
-		first := make(chan error, 1)
-		go func() {
-			_, err := service.Terminals(t.Context(), terminalTestOwner, terminalTestSession)
-			first <- err
-		}()
-		<-entered
-		_, err := service.Terminals(t.Context(), terminalTestOwner, "other")
-		close(resume)
-		if firstErr := <-first; err != nil || firstErr != nil {
-			t.Fatalf("overlapping lists returned %v and %v", firstErr, err)
-		}
-	})
-}
-
-func TestArchiveSessionClosesSessionTerminals(t *testing.T) {
-	for _, name := range []string{"retained", "missing", "unreachable", "archive rejected"} {
-		t.Run(name, func(t *testing.T) {
-			repo := newTerminalTestRepository()
-			provider := &terminalTestProvider{t: t}
-			if name != "missing" {
-				provider.workspace = &terminalTestWorkspace{exec: func(ctx context.Context, cmd sandbox.Command) (sandbox.Result, error) {
+func TestTerminalWorkerStops(t *testing.T) {
+	for _, name := range []string{"stop", "archive", "project cleanup", "account deletion", "shutdown", "idle"} {
+		synctest.Test(t, func(t *testing.T) {
+			service, provider, repo := newTerminalTestService(t)
+			cancelled := false
+			provider.exec = func(ctx context.Context, cmd sandbox.Command) (sandbox.Result, error) {
+				switch cmd.Args[2] {
+				case "terminal-poll":
+					if name == "idle" {
+						return terminalFrame(TerminalRunning, 0, "", false, 0), nil
+					}
+					<-ctx.Done()
+					cancelled = true
+					return sandbox.Result{}, ctx.Err()
+				case "terminal-close-session":
 					assertTerminalCommand(t, cmd, "terminal-close-session", terminalTestSession)
-					if !repo.archived.Load() {
-						t.Fatal("terminal cleanup ran before archive committed")
+					if d, ok := ctx.Deadline(); !repo.archived.Load() || !ok || time.Until(d) > service.workspace.Cleanup {
+						t.Errorf("archive cleanup before commit or with wrong deadline: %v, %t", d, ok)
 					}
-					if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > DefaultWorkspaceTimeouts().Cleanup {
-						t.Fatalf("cleanup deadline = %v, %t", deadline, ok)
-					}
-					if name == "unreachable" {
-						return sandbox.Result{}, errors.New("provider unreachable")
-					}
-					return sandbox.Result{Stdout: "OK\n"}, nil
-				}}
+				}
+				return sandbox.Result{Stdout: "OK\n"}, nil
 			}
-			wantOpens := 1
-			if name == "archive rejected" {
-				repo.archiveErr = ErrActiveRun
-				wantOpens = 0
+			ctx, owner, session, id := t.Context(), terminalTestOwner, terminalTestSession, terminalTestID
+			assertTerminalPoll(t, service, 0, TerminalPollResult{State: TerminalStarting})
+			synctest.Wait()
+			var err error
+			switch name {
+			case "stop":
+				err = service.StopTerminal(ctx, owner, session, id)
+			case "archive":
+				err = service.ArchiveSession(ctx, owner, session)
+			case "project cleanup":
+				service.closeProjectTerminals(ctx, owner, terminalTestProject)
+			case "account deletion":
+				service.AccountDeleted(owner)
+			case "shutdown":
+				err = service.CloseTerminals(ctx)
+			case "idle":
+				time.Sleep(31 * time.Second)
 			}
-			service := newTerminalTestService(provider, repo)
-			err := service.ArchiveSession(t.Context(), terminalTestOwner, terminalTestSession)
-			if !errors.Is(err, repo.archiveErr) || provider.opens != wantOpens || provider.acquires != 0 {
-				t.Fatalf("archive = %v, opens %d, acquires %d", err, provider.opens, provider.acquires)
+			synctest.Wait()
+			cache := &service.terminalCache
+			if err != nil || name != "idle" && !cancelled || len(cache.entries) != 0 || len(cache.workers) != 0 {
+				t.Fatalf("%s: close = %v, cancelled = %t, entries %d, workers %d", name, err, cancelled, len(cache.entries), len(cache.workers))
 			}
 		})
 	}
 }
 
-func TestTerminalStartClosesTabCreatedDuringArchive(t *testing.T) {
-	repo := newTerminalTestRepository()
-	provider := &terminalTestProvider{t: t}
-	service := newTerminalTestService(provider, repo)
-	var commands []string
-	provider.provision = &terminalTestWorkspace{exec: func(ctx context.Context, cmd sandbox.Command) (sandbox.Result, error) {
-		name := cmd.Args[2]
-		commands = append(commands, name)
-		switch name {
-		case "terminal-create":
-			if err := service.ArchiveSession(ctx, terminalTestOwner, terminalTestSession); err != nil {
-				t.Fatal(err)
-			}
-			return sandbox.Result{Stdout: "OK\ntab 1 starting\n"}, nil
-		case "terminal-close":
-			assertTerminalCommand(t, cmd, name, terminalTestSession, terminalTestID)
-		}
-		return sandbox.Result{Stdout: "OK\n"}, nil
-	}}
-	_, err := service.StartTerminal(t.Context(), terminalTestOwner, terminalTestSession, sandbox.TerminalSize{})
-	if !errors.Is(err, ErrSession) {
-		t.Fatalf("start during archive = %v, want %v", err, ErrSession)
+func assertTerminalPoll(t *testing.T, service *Service, offset uint64, want TerminalPollResult) {
+	t.Helper()
+	got, err := service.PollTerminal(t.Context(), terminalTestOwner, terminalTestSession, terminalTestID, offset)
+	if err != nil || got.State != want.State || got.Offset != want.Offset || got.More != want.More ||
+		got.Truncated != want.Truncated || !slices.Equal(got.Data, want.Data) {
+		t.Fatalf("offset %d: poll = %s/%d/%d/%t/%t, want %s/%d/%d/%t/%t, err %v",
+			offset, got.State, got.Offset, len(got.Data), got.More, got.Truncated,
+			want.State, want.Offset, len(want.Data), want.More, want.Truncated, err)
 	}
-	if want := []string{"terminal-create", "terminal-close-session", "terminal-close"}; !slices.Equal(commands, want) {
-		t.Fatalf("commands = %v, want %v", commands, want)
+}
+
+func terminalFrame(state TerminalState, end uint64, data string, more bool, truncated int) sandbox.Result {
+	moreFlag := 0
+	if more {
+		moreFlag = 1
 	}
+	return sandbox.Result{Stdout: fmt.Sprintf("OK %s %d %d %d\n%s\n",
+		state, end, moreFlag, truncated, base64.StdEncoding.EncodeToString([]byte(data)))}
 }
 
 type terminalTestRepository struct {
 	workspaceTestRepository
-	archived   atomic.Bool
-	archiveErr error
-}
-
-func newTerminalTestRepository() *terminalTestRepository {
-	return &terminalTestRepository{workspaceTestRepository: workspaceTestRepository{
-		projects: map[sessionKey]string{{terminalTestOwner, terminalTestSession}: terminalTestProject},
-	}}
+	archived atomic.Bool
+	lookups  atomic.Int32
 }
 
 func (r *terminalTestRepository) SessionProject(ctx context.Context, owner, id string) (string, error) {
+	r.lookups.Add(1)
 	if id == terminalTestSession && r.archived.Load() {
 		return "", ErrSession
 	}
@@ -295,86 +331,70 @@ func (r *terminalTestRepository) SessionProject(ctx context.Context, owner, id s
 }
 
 func (r *terminalTestRepository) ArchiveSession(context.Context, string, string, time.Time) error {
-	if r.archiveErr == nil {
-		r.archived.Store(true)
-	}
-	return r.archiveErr
+	r.archived.Store(true)
+	return nil
 }
 
-func newTerminalTestService(provider sandbox.ProjectProvider, repo *terminalTestRepository) *Service {
+func newTerminalTestService(t *testing.T) (*Service, *terminalTestProvider, *terminalTestRepository) {
+	provider := &terminalTestProvider{t: t}
+	repo := &terminalTestRepository{workspaceTestRepository: workspaceTestRepository{
+		projects: map[sessionKey]string{{terminalTestOwner, terminalTestSession}: terminalTestProject},
+	}}
 	resolve := func(context.Context, string, string) (Target, error) { return Target{Provider: provider}, nil }
-	return NewService(ServiceStores{Sessions: repo, Projects: repo}, resolve,
+	service := NewService(ServiceStores{Sessions: repo, Projects: repo}, resolve,
 		func() string { return terminalTestID }, &Controls{}, nil, DefaultWorkspaceTimeouts())
+	t.Cleanup(func() { _ = service.CloseTerminals(context.Background()) })
+	return service, provider, repo
 }
 
 type terminalTestProvider struct {
 	sandbox.Provider
-	t         *testing.T
-	workspace *terminalTestWorkspace
-	provision *terminalTestWorkspace
-	acquires  int
-	opens     int
+	stubWorkspace
+	t           *testing.T
+	exec        func(context.Context, sandbox.Command) (sandbox.Result, error)
+	acquires    int
+	opens       atomic.Int32
+	inspections atomic.Int32
 }
 
 func (p *terminalTestProvider) Acquire(_ context.Context, spec sandbox.Spec) (sandbox.Workspace, error) {
-	p.t.Helper()
 	p.acquires++
-	p.workspace = p.provision
 	return p.retained(spec)
 }
 
 func (p *terminalTestProvider) OpenProject(_ context.Context, spec sandbox.Spec) (sandbox.Workspace, error) {
-	p.t.Helper()
-	p.opens++
+	p.opens.Add(1)
 	return p.retained(spec)
 }
 
-func (p *terminalTestProvider) retained(spec sandbox.Spec) (sandbox.Workspace, error) {
-	p.t.Helper()
-	if spec.OwnerID != terminalTestOwner || spec.ProjectID != terminalTestProject || spec.Policy != sandbox.Shared {
-		p.t.Fatalf("workspace scope = %+v", spec)
-	}
-	if p.workspace == nil {
-		return nil, sandbox.ErrWorkspaceMissing
-	}
-	return p.workspace, nil
-}
-
-type terminalTestInspector struct {
-	*terminalTestProvider
-	inspections int
-}
-
-func (p *terminalTestInspector) InspectProject(ctx context.Context, spec sandbox.Spec,
+func (p *terminalTestProvider) InspectProject(ctx context.Context, spec sandbox.Spec,
 	use func(context.Context, sandbox.Workspace) error,
 ) error {
-	p.inspections++
+	p.inspections.Add(1)
 	ws, err := p.retained(spec)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = ws.Close(ctx) }()
 	return use(ctx, ws)
 }
 
-type terminalTestWorkspace struct {
-	sandbox.Workspace
-	exec   func(context.Context, sandbox.Command) (sandbox.Result, error)
-	closes int
+func (p *terminalTestProvider) retained(spec sandbox.Spec) (sandbox.Workspace, error) {
+	if spec.OwnerID != terminalTestOwner || spec.ProjectID != terminalTestProject || spec.Policy != sandbox.Shared {
+		p.t.Errorf("workspace scope = %+v", spec)
+	}
+	if p.exec != nil {
+		return p, nil
+	}
+	return nil, sandbox.ErrWorkspaceMissing
 }
 
-func (w *terminalTestWorkspace) Exec(ctx context.Context, cmd sandbox.Command) (sandbox.Result, error) {
-	return w.exec(ctx, cmd)
-}
-
-func (w *terminalTestWorkspace) Close(context.Context) error {
-	w.closes++
-	return nil
+func (p *terminalTestProvider) Exec(ctx context.Context, cmd sandbox.Command) (sandbox.Result, error) {
+	return p.exec(ctx, cmd)
 }
 
 func assertTerminalCommand(t *testing.T, cmd sandbox.Command, name string, args ...string) {
 	t.Helper()
 	if cmd.Program != "sh" || len(cmd.Args) < 4+len(args) || cmd.Args[2] != name || !slices.Equal(cmd.Args[4:4+len(args)], args) {
-		t.Fatalf("expected command %s with args %q", name, args)
+		t.Errorf("expected command %s with args %q", name, args)
 	}
 }

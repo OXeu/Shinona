@@ -25,6 +25,7 @@ type Service struct {
 	controls         *Controls
 	workspace        WorkspaceTimeouts
 	projectChanges   keylock.Locks[sandbox.ProjectKey]
+	terminalCache    terminalCache
 }
 
 type Settings struct {
@@ -220,6 +221,8 @@ func (s *Service) ArchiveSession(ctx context.Context, owner, id string) error {
 	err := lookupErr
 	if err == nil {
 		err = s.closeSessionTerminals(cleanup, owner, projectID, id)
+	} else {
+		s.evictSessionTerminals(owner, id)
 	}
 	if err != nil && !errors.Is(err, sandbox.ErrWorkspaceMissing) {
 		s.log().Debug("close session terminals", "session", id, "error", err)
@@ -228,6 +231,7 @@ func (s *Service) ArchiveSession(ctx context.Context, owner, id string) error {
 }
 
 func (s *Service) AccountDeleted(owner string) {
+	s.terminalCache.evictMatching(owner, func(*cachedTerminal) bool { return true })
 	s.controls.stopAccount(owner)
 	defer s.stopAccountRuns(owner)
 }
