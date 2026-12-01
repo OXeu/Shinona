@@ -77,13 +77,7 @@ func postgresDriverDSN(dsn string) (string, error) {
 }
 
 func initializePostgresSchema(db *gorm.DB) error {
-	for _, statement := range postgresStatements() {
-		if err := db.Exec(statement).Error; err != nil {
-			return fmt.Errorf("%w: %s", err, statement)
-		}
-	}
-	if err := db.Exec(`INSERT INTO instance_state (id, settings_revision, oidc_claimed) VALUES (1, 0, FALSE)
-		ON CONFLICT (id) DO NOTHING`).Error; err != nil {
+	if err := initializeSchemaTables(db, schema.Postgres{}); err != nil {
 		return err
 	}
 	return installPostgresRevisionTriggers(db)

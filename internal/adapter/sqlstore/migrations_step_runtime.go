@@ -16,7 +16,7 @@ func migrateStepRuntimeSchema(db *gorm.DB, dialect schema.Dialect) error {
 		return err
 	}
 	for _, table := range []string{"run_steering_messages", "project_locks"} {
-		if err := createSchemaTable(db, dialect, table, true); err != nil {
+		if err := ensureSchemaTable(db, dialect, table); err != nil {
 			return err
 		}
 	}

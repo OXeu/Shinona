@@ -45,7 +45,7 @@ func migrateCompactCommon(db *gorm.DB, dialect schema.Dialect) error {
 }
 
 func migrateInstanceState(db *gorm.DB, dialect schema.Dialect) error {
-	if err := createSchemaTable(db, dialect, "instance_state", true); err != nil {
+	if err := ensureSchemaTable(db, dialect, "instance_state"); err != nil {
 		return err
 	}
 	var exists bool
@@ -110,7 +110,7 @@ func readLegacyClaimed(db *gorm.DB) (bool, error) {
 func migrateKeyValueSettings(db *gorm.DB, dialect schema.Dialect, target, valuesTable, secretsTable string,
 	columns, keyColumns []string,
 ) error {
-	if err := createSchemaTable(db, dialect, target, true); err != nil {
+	if err := ensureSchemaTable(db, dialect, target); err != nil {
 		return err
 	}
 	quotedTarget := dialect.Quote(target)
@@ -272,7 +272,7 @@ func backfillAndDropProjectExtensions(db *gorm.DB, dialect schema.Dialect) error
 }
 
 func ensureCompactColumns(db *gorm.DB, dialect schema.Dialect, table string, columns []schema.Column) error {
-	existing, err := oidcMigrationColumns(db, table)
+	existing, err := tableColumns(db, table)
 	if err != nil {
 		return err
 	}

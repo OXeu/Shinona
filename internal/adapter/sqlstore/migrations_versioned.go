@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -18,30 +17,12 @@ const (
 	postgresMigrationLock  = int64(7349182746192837)
 )
 
-func postgresStatements() []string {
-	return schema.Render(schema.Tables, schema.Postgres{})
-}
-
 func migratePinAgentTables(db *gorm.DB, dialect schema.Dialect) error {
 	return migrateTables(db, dialect, schema.PinAgentTables)
 }
 
 func migratePinAgentTargetTables(db *gorm.DB, dialect schema.Dialect) error {
 	return migrateTables(db, dialect, schema.PinAgentTargetTables)
-}
-
-func migrateTables(db *gorm.DB, dialect schema.Dialect, tables []schema.Table) error {
-	for _, statement := range schema.Render(tables, dialect) {
-		// Network engines can retry a partially applied migration.
-		statement = strings.Replace(statement, "CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ", 1)
-		if !dialect.InlineIndexes() {
-			statement = strings.Replace(statement, "CREATE INDEX ", "CREATE INDEX IF NOT EXISTS ", 1)
-		}
-		if err := db.Exec(statement).Error; err != nil {
-			return fmt.Errorf("%w: %s", err, statement)
-		}
-	}
-	return nil
 }
 
 func migrateVersioned(db *gorm.DB, migrations []func(*gorm.DB) error, createTable string) error {
@@ -81,45 +62,52 @@ func migrateVersioned(db *gorm.DB, migrations []func(*gorm.DB) error, createTabl
 }
 
 func acquireMigrationLock(conn *gorm.DB) (func() error, error) {
-	cleanup := func() error { return nil }
 	switch engineOf(conn) {
 	case engineMySQL:
-		var acquired sql.NullInt64
-		if err := conn.Raw("SELECT GET_LOCK(?, 60)", mysqlMigrationLockName).Row().Scan(&acquired); err != nil {
-			return nil, err
-		}
-		if !acquired.Valid || acquired.Int64 != 1 {
-			return nil, fmt.Errorf("timed out waiting for MySQL migration lock %q", mysqlMigrationLockName)
-		}
-		return func() error {
-			var released sql.NullInt64
-			restore := withoutCancelDB(conn)
-			if err := restore.Raw("SELECT RELEASE_LOCK(?)", mysqlMigrationLockName).Row().Scan(&released); err != nil {
-				return err
-			}
-			if !released.Valid || released.Int64 != 1 {
-				return fmt.Errorf("failed to release MySQL migration lock %q: status=%v", mysqlMigrationLockName, released)
-			}
-			return nil
-		}, nil
+		return acquireMySQLMigrationLock(conn)
 	case enginePostgres:
-		if err := conn.Exec("SELECT pg_advisory_lock(?)", postgresMigrationLock).Error; err != nil {
-			return nil, err
-		}
-		return func() error {
-			var unlocked bool
-			restore := withoutCancelDB(conn)
-			if err := restore.Raw("SELECT pg_advisory_unlock(?)", postgresMigrationLock).Row().Scan(&unlocked); err != nil {
-				return err
-			}
-			if !unlocked {
-				return fmt.Errorf("PostgreSQL migration lock %d was not held on unlock", postgresMigrationLock)
-			}
-			return nil
-		}, nil
+		return acquirePostgresMigrationLock(conn)
 	default:
-		return cleanup, nil
+		return func() error { return nil }, nil
 	}
+}
+
+func acquireMySQLMigrationLock(conn *gorm.DB) (func() error, error) {
+	var acquired sql.NullInt64
+	if err := conn.Raw("SELECT GET_LOCK(?, 60)", mysqlMigrationLockName).Row().Scan(&acquired); err != nil {
+		return nil, err
+	}
+	if !acquired.Valid || acquired.Int64 != 1 {
+		return nil, fmt.Errorf("timed out waiting for MySQL migration lock %q", mysqlMigrationLockName)
+	}
+	return func() error {
+		var released sql.NullInt64
+		restore := withoutCancelDB(conn)
+		if err := restore.Raw("SELECT RELEASE_LOCK(?)", mysqlMigrationLockName).Row().Scan(&released); err != nil {
+			return err
+		}
+		if !released.Valid || released.Int64 != 1 {
+			return fmt.Errorf("failed to release MySQL migration lock %q: status=%v", mysqlMigrationLockName, released)
+		}
+		return nil
+	}, nil
+}
+
+func acquirePostgresMigrationLock(conn *gorm.DB) (func() error, error) {
+	if err := conn.Exec("SELECT pg_advisory_lock(?)", postgresMigrationLock).Error; err != nil {
+		return nil, err
+	}
+	return func() error {
+		var unlocked bool
+		restore := withoutCancelDB(conn)
+		if err := restore.Raw("SELECT pg_advisory_unlock(?)", postgresMigrationLock).Row().Scan(&unlocked); err != nil {
+			return err
+		}
+		if !unlocked {
+			return fmt.Errorf("PostgreSQL migration lock %d was not held on unlock", postgresMigrationLock)
+		}
+		return nil
+	}, nil
 }
 
 func withoutCancelDB(db *gorm.DB) *gorm.DB {

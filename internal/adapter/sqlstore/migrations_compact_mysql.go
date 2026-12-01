@@ -87,7 +87,7 @@ func ensureMySQLProjectsSSHConstraint(db *gorm.DB, dialect schema.Dialect) error
 }
 
 func dropMySQLProjectRef(db *gorm.DB, dialect schema.Dialect, table string) error {
-	cols, err := oidcMigrationColumns(db, table)
+	cols, err := tableColumns(db, table)
 	if err != nil {
 		return err
 	}

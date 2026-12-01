@@ -1,9 +1,7 @@
 package sqlstore
 
 import (
-	"fmt"
 	"slices"
-	"strings"
 
 	"gorm.io/gorm"
 
@@ -50,13 +48,13 @@ func migrateOIDCOnly(db *gorm.DB, dialect schema.Dialect) error {
 			return err
 		}
 	}
-	if err := createSchemaTable(db, dialect, "oauth_flows", false); err != nil {
+	if err := createSchemaTable(db, dialect, "oauth_flows"); err != nil {
 		return err
 	}
 	if err := removePasswordColumns(db, dialect); err != nil {
 		return err
 	}
-	if err := createSchemaTable(db, dialect, "oidc_bootstrap", true); err != nil {
+	if err := migrateTables(db, dialect, []schema.Table{oidcBootstrapSchemaTable}); err != nil {
 		return err
 	}
 	// Existing deployments retain their original administrator assignments.
@@ -67,7 +65,7 @@ func migrateOIDCOnly(db *gorm.DB, dialect schema.Dialect) error {
 }
 
 func removePasswordColumns(db *gorm.DB, dialect schema.Dialect) error {
-	userColumns, err := oidcMigrationColumns(db, "users")
+	userColumns, err := tableColumns(db, "users")
 	if err != nil {
 		return err
 	}
@@ -85,47 +83,11 @@ func removePasswordColumns(db *gorm.DB, dialect schema.Dialect) error {
 			return err
 		}
 	}
-	sessionColumns, err := oidcMigrationColumns(db, "login_sessions")
+	sessionColumns, err := tableColumns(db, "login_sessions")
 	if err != nil || !slices.Contains(sessionColumns, "authenticated_at") {
 		return err
 	}
 	return dropOIDCLegacyColumn(db, dialect, "login_sessions", "authenticated_at")
-}
-
-func tableExists(db *gorm.DB, table string) (bool, error) {
-	var exists bool
-	var err error
-	switch engineOf(db) {
-	case engineMySQL:
-		err = db.Raw(`SELECT EXISTS (SELECT 1 FROM information_schema.TABLES
-			WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?)`, table).Row().Scan(&exists)
-	case enginePostgres:
-		err = db.Raw(`SELECT to_regclass(?) IS NOT NULL`, table).Row().Scan(&exists)
-	default:
-		err = db.Raw(`SELECT EXISTS (SELECT 1 FROM sqlite_master
-			WHERE type = 'table' AND name = ?)`, table).Row().Scan(&exists)
-	}
-	return exists, err
-}
-
-func oidcMigrationColumns(db *gorm.DB, table string) ([]string, error) {
-	var columns []string
-	var err error
-	switch engineOf(db) {
-	case engineMySQL:
-		err = db.Raw(`SELECT COLUMN_NAME FROM information_schema.COLUMNS
-			WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION`, table).
-			Scan(&columns).Error
-	case enginePostgres:
-		err = db.Raw(`SELECT a.attname FROM pg_attribute a
-			WHERE a.attrelid = to_regclass(?) AND a.attnum > 0 AND NOT a.attisdropped
-			ORDER BY a.attnum`, table).
-			Scan(&columns).Error
-	default:
-		err = db.Raw(`SELECT name FROM pragma_table_xinfo(?) ORDER BY cid`, table).
-			Scan(&columns).Error
-	}
-	return columns, err
 }
 
 func rebuildSQLiteUsers(db *gorm.DB, dialect schema.Dialect) error {
@@ -135,7 +97,7 @@ func rebuildSQLiteUsers(db *gorm.DB, dialect schema.Dialect) error {
 	if err := db.Exec("ALTER TABLE users RENAME TO users_before_oidc").Error; err != nil {
 		return err
 	}
-	if err := createSchemaTable(db, dialect, "users", false); err != nil {
+	if err := createSchemaTable(db, dialect, "users"); err != nil {
 		return err
 	}
 	if err := db.Exec("INSERT INTO users (id, email, name, avatar_url, avatar_version, admin, disabled) " +
@@ -147,32 +109,4 @@ func rebuildSQLiteUsers(db *gorm.DB, dialect schema.Dialect) error {
 
 func dropOIDCLegacyColumn(db *gorm.DB, dialect schema.Dialect, table, column string) error {
 	return db.Exec("ALTER TABLE " + dialect.Quote(table) + " DROP COLUMN " + dialect.Quote(column)).Error
-}
-
-func createSchemaTable(db *gorm.DB, dialect schema.Dialect, name string, ifNotExists bool) error {
-	if name == oidcBootstrapSchemaTable.Name {
-		return execSchemaTable(db, oidcBootstrapSchemaTable, dialect, ifNotExists)
-	}
-	for _, table := range schema.Tables {
-		if table.Name == name {
-			return execSchemaTable(db, table, dialect, ifNotExists)
-		}
-	}
-	return fmt.Errorf("missing schema definition for %s", name)
-}
-
-func execSchemaTable(db *gorm.DB, table schema.Table, dialect schema.Dialect, ifNotExists bool) error {
-	for _, statement := range schema.Render([]schema.Table{table}, dialect) {
-		if ifNotExists {
-			if strings.HasPrefix(statement, "CREATE TABLE ") {
-				statement = strings.Replace(statement, "CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ", 1)
-			} else if strings.HasPrefix(statement, "CREATE INDEX ") {
-				statement = strings.Replace(statement, "CREATE INDEX ", "CREATE INDEX IF NOT EXISTS ", 1)
-			}
-		}
-		if err := db.Exec(statement).Error; err != nil {
-			return err
-		}
-	}
-	return nil
 }

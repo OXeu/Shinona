@@ -97,7 +97,7 @@ func ensurePostgresProjectsSSHConstraint(db *gorm.DB, dialect schema.Dialect) er
 }
 
 func dropPostgresProjectRef(db *gorm.DB, dialect schema.Dialect, table string) error {
-	cols, err := oidcMigrationColumns(db, table)
+	cols, err := tableColumns(db, table)
 	if err != nil {
 		return err
 	}

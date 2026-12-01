@@ -9,7 +9,7 @@ import (
 )
 
 func migrateNetworkStoredBytes(db *gorm.DB, dialect schema.Dialect) error {
-	columns, err := oidcMigrationColumns(db, "runs")
+	columns, err := tableColumns(db, "runs")
 	if err != nil || slices.Contains(columns, schema.RunStoredBytes.Name) {
 		return err
 	}

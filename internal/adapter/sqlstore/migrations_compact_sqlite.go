@@ -3,7 +3,6 @@
 package sqlstore
 
 import (
-	"fmt"
 	"slices"
 
 	"gorm.io/gorm"
@@ -16,15 +15,15 @@ func migrateSQLiteCompactSchema(db *gorm.DB) error {
 	if err := migrateCompactCommon(db, dialect); err != nil {
 		return err
 	}
-	projectCols, err := oidcMigrationColumns(db, "projects")
+	projectCols, err := tableColumns(db, "projects")
 	if err != nil {
 		return err
 	}
-	sessionCols, err := oidcMigrationColumns(db, "agent_sessions")
+	sessionCols, err := tableColumns(db, "agent_sessions")
 	if err != nil {
 		return err
 	}
-	e2bCols, err := oidcMigrationColumns(db, "e2b_project_workspaces")
+	e2bCols, err := tableColumns(db, "e2b_project_workspaces")
 	if err != nil {
 		return err
 	}
@@ -76,17 +75,11 @@ func migrateSQLiteCompactSchema(db *gorm.DB) error {
 
 func rebuildSQLiteTable(db *gorm.DB, name, copySQL string) error {
 	dialect := schema.SQLite{}
-	var target *schema.Table
-	for i := range schema.Tables {
-		if schema.Tables[i].Name == name {
-			target = &schema.Tables[i]
-			break
-		}
+	target, err := lookupSchemaTable(name)
+	if err != nil {
+		return err
 	}
-	if target == nil {
-		return fmt.Errorf("missing schema definition for %s", name)
-	}
-	statements := schema.Render([]schema.Table{*target}, dialect)
+	statements := schema.Render([]schema.Table{target}, dialect)
 	backup := name + "_before_compact"
 	if err := db.Exec("ALTER TABLE " + dialect.Quote(name) + " RENAME TO " + dialect.Quote(backup)).Error; err != nil {
 		return err

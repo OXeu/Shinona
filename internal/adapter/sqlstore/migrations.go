@@ -28,7 +28,7 @@ var migrations = [...]func(*gorm.DB) error{
 }
 
 func migrateSQLiteStoredBytes(db *gorm.DB) error {
-	columns, err := oidcMigrationColumns(db, "runs")
+	columns, err := tableColumns(db, "runs")
 	if err != nil || slices.Contains(columns, schema.RunStoredBytes.Name) {
 		return err
 	}
@@ -55,12 +55,7 @@ func migrateSQLiteStoredBytes(db *gorm.DB) error {
 }
 
 func initializeSchema(db *gorm.DB) error {
-	for _, statement := range schema.Render(schema.Tables, schema.SQLite{}) {
-		if err := db.Exec(statement).Error; err != nil {
-			return fmt.Errorf("%w: %s", err, statement)
-		}
-	}
-	if err := db.Exec("INSERT INTO instance_state (id, settings_revision, oidc_claimed) VALUES (?, ?, ?)", 1, 0, false).Error; err != nil {
+	if err := initializeSchemaTables(db, schema.SQLite{}); err != nil {
 		return err
 	}
 	return installSessionListRevisionTriggers(db)
@@ -83,30 +78,35 @@ func migrateTo(db *gorm.DB, target int) error {
 			return err
 		}
 		return conn.Transaction(func(tx *gorm.DB) error {
-			version, err := schemaVersion(tx)
-			if err != nil {
+			if err := migrateSQLiteVersions(tx, target); err != nil {
 				return err
-			}
-			if version == 0 && target == len(migrations) {
-				if err := migrations[0](tx); err != nil {
-					return fmt.Errorf("SQLite migration 1: %w", err)
-				}
-				if err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", target)).Error; err != nil {
-					return err
-				}
-				return checkForeignKeys(tx)
-			}
-			for index := version; index < target; index++ {
-				if err := migrations[index](tx); err != nil {
-					return fmt.Errorf("SQLite migration %d: %w", index+1, err)
-				}
-				if err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", index+1)).Error; err != nil {
-					return err
-				}
 			}
 			return checkForeignKeys(tx)
 		})
 	})
+}
+
+func migrateSQLiteVersions(tx *gorm.DB, target int) error {
+	version, err := schemaVersion(tx)
+	if err != nil {
+		return err
+	}
+	if version == 0 && target == len(migrations) {
+		return applySQLiteMigration(tx, 0, target)
+	}
+	for index := version; index < target; index++ {
+		if err := applySQLiteMigration(tx, index, index+1); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func applySQLiteMigration(tx *gorm.DB, index, version int) error {
+	if err := migrations[index](tx); err != nil {
+		return fmt.Errorf("SQLite migration %d: %w", index+1, err)
+	}
+	return tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", version)).Error
 }
 
 func checkForeignKeys(db *gorm.DB) error {
