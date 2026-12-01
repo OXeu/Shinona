@@ -100,3 +100,29 @@ var PinAgentTables = []Table{
 		},
 	},
 }
+
+var PinAgentA2ATargetTable = Table{
+	Name: "pin_agent_a2a_targets",
+	Columns: []Column{
+		{Name: "owner_id", Kind: KindText, Size: 191, NotNull: true},
+		{Name: "source_agent_id", Kind: KindText, Size: 191, NotNull: true},
+		{Name: "target_agent_id", Kind: KindText, Size: 191, NotNull: true},
+		{Name: "created_at", Kind: KindTime, NotNull: true},
+	},
+	PrimaryKey: []string{"owner_id", "source_agent_id", "target_agent_id"},
+	Indexes:    [][]string{{"owner_id", "target_agent_id"}},
+	ForeignKeys: []ForeignKey{
+		{Columns: []string{"owner_id"}, Table: "users", RefColumns: []string{"id"}, OnDelete: "CASCADE"},
+		{
+			Columns: []string{"owner_id", "source_agent_id"}, Table: "pin_agents",
+			RefColumns: []string{"owner_id", "id"}, OnDelete: "CASCADE",
+		},
+		{
+			Columns: []string{"owner_id", "target_agent_id"}, Table: "pin_agents",
+			RefColumns: []string{"owner_id", "id"}, OnDelete: "CASCADE",
+		},
+	},
+}
+
+// PinAgentTargetTables is shared by the fresh schema and the version 8 migrations.
+var PinAgentTargetTables = []Table{PinAgentA2ATargetTable}

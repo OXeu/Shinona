@@ -55,6 +55,7 @@ func TestSynchronousOutboundStaysSubmitted(t *testing.T) {
 			}
 			targetID := "target"
 			if kind == "agent" {
+				setTestTarget(t, service, true)
 				runner.wait = func(ctx context.Context, _, _, id string) (run.Run, error) {
 					checkSubmitted(ctx)
 					return run.Run{ID: id, Status: run.Succeeded, Output: "sync reply"}, nil

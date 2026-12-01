@@ -24,6 +24,7 @@ var migrations = [...]func(*gorm.DB) error{
 	},
 	migrateSQLiteStoredBytes,
 	func(db *gorm.DB) error { return migratePinAgentTables(db, schema.SQLite{}) },
+	func(db *gorm.DB) error { return migratePinAgentTargetTables(db, schema.SQLite{}) },
 }
 
 func migrateSQLiteStoredBytes(db *gorm.DB) error {

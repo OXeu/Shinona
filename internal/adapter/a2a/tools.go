@@ -13,7 +13,7 @@ func (s *Service) Tools(owner, pinAgentID string) []run.Tool {
 	return []run.Tool{
 		{
 			Name: "a2a_peers", Label: "Discover A2A targets",
-			Description: "List A2A-enabled Pin Agents and enabled external A2A peers in this account.",
+			Description: "List Pin Agents enabled as targets for this agent and enabled external A2A peers in this account.",
 			Schema:      json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`),
 			Execute: func(ctx context.Context, _ map[string]any) (run.ToolResult, error) {
 				caller, err := s.Agents.GetPinAgent(ctx, owner, pinAgentID)
@@ -70,7 +70,7 @@ func toolResult(value any, err error) (run.ToolResult, error) {
 }
 
 func PromptSection() string {
-	return "Use a2a_peers to discover other Pin Agents and enabled external peers. " +
+	return "Use a2a_peers to discover enabled Pin Agent targets and enabled external peers. " +
 		"Use a2a_send with target_kind agent or peer and the target_id, " +
 		"or use target_kind card_url with an external Agent Card URL. " +
 		"By default a2a_send waits for the reply. Set wait to false to receive a pending result in a later A2A system turn."

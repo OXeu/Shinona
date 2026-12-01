@@ -18,6 +18,7 @@ import (
 
 func TestLifetimeLeavesOutboundTaskForRecovery(t *testing.T) {
 	service, store, runner := newTestService(t)
+	setTestTarget(t, service, true)
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
 	service.Lifetime = ctx

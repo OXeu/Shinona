@@ -15,6 +15,11 @@ type AgentStore interface {
 	DeletePinAgent(ctx context.Context, ownerID, id string) error
 }
 
+type TargetStore interface {
+	ListA2ATargetAgentIDs(ctx context.Context, ownerID, sourceAgentID string) ([]string, error)
+	SetA2ATargetAgent(ctx context.Context, ownerID, sourceAgentID, targetAgentID string, enabled bool) error
+}
+
 type PeerStore interface {
 	ListA2APeers(ctx context.Context, ownerID string) ([]A2APeer, error)
 	GetA2APeer(ctx context.Context, ownerID, id string) (A2APeer, error)

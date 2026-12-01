@@ -237,11 +237,22 @@ func TestA2APeerRESTLifecycle(t *testing.T) {
 	}
 	path := "/pin-agents/" + agent.ID + "/a2a/targets"
 	targets := decode[a2aTargetsResponse](t, f.request(t, "alice", http.MethodGet, path, nil, http.StatusOK)).Targets
-	if len(targets) != 2 || targets[0].Kind != "agent" || targets[0].ID != local.ID ||
-		targets[1].Kind != "peer" || targets[1].ID != peer.ID {
+	if len(targets) != 2 || targets[0].Kind != "agent" || targets[0].ID != local.ID || targets[0].Enabled ||
+		targets[1].Kind != "peer" || targets[1].ID != peer.ID || !targets[1].Enabled {
 		t.Fatalf("unexpected targets: %+v", targets)
 	}
 	checkCode(t, f.request(t, "bob", http.MethodGet, path, nil, http.StatusNotFound), "PIN_AGENT_NOT_FOUND")
+	for _, enabled := range []bool{true, false} {
+		res := f.request(t, "alice", http.MethodPut, path+"/"+local.ID, map[string]bool{"enabled": enabled}, http.StatusOK)
+		targets = decode[a2aTargetsResponse](t, res).Targets
+		if len(targets) != 2 || targets[0].ID != local.ID || targets[0].Enabled != enabled || !targets[1].Enabled {
+			t.Fatalf("targets after toggling local target to %v: %+v", enabled, targets)
+		}
+	}
+	enable := map[string]bool{"enabled": true}
+	checkCode(t, f.request(t, "alice", http.MethodPut, path+"/"+agent.ID, enable, http.StatusBadRequest), "PIN_AGENT_INVALID")
+	checkCode(t, f.request(t, "alice", http.MethodPut, path+"/missing", enable, http.StatusNotFound), "PIN_AGENT_NOT_FOUND")
+	checkCode(t, f.request(t, "alice", http.MethodPut, path+"/"+local.ID, struct{}{}, http.StatusBadRequest), "PIN_AGENT_INVALID")
 	peerPath := "/a2a/peers/" + peer.ID
 	updated := decode[a2aPeerResponse](t, f.request(t, "alice", http.MethodPatch, peerPath, map[string]any{
 		"name": "Renamed", "enabled": false, "authToken": "second-peer-token", "refresh": true,
@@ -251,8 +262,8 @@ func TestA2APeerRESTLifecycle(t *testing.T) {
 		t.Fatalf("unexpected refreshed peer: %+v (%d card requests)", updated, len(requests))
 	}
 	targets = decode[a2aTargetsResponse](t, f.request(t, "alice", http.MethodGet, path, nil, http.StatusOK)).Targets
-	if len(targets) != 1 || targets[0].ID != local.ID {
-		t.Fatalf("disabled peer appeared in targets: %+v", targets)
+	if len(targets) != 2 || targets[0].ID != local.ID || targets[0].Enabled || targets[1].ID != peer.ID || targets[1].Enabled {
+		t.Fatalf("expected both disabled targets: %+v", targets)
 	}
 	f.request(t, "alice", http.MethodDelete, peerPath, nil, http.StatusNoContent)
 	peers = decode[a2aPeersResponse](t, f.request(t, "alice", http.MethodGet, "/a2a/peers", nil, http.StatusOK)).Peers

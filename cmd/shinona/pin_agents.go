@@ -52,7 +52,7 @@ func (r *runtime) pinAgentServices(ctx context.Context, store *sqlstore.PinAgent
 	runs *run.Service, logger *slog.Logger,
 ) *rest.PinAgentServices {
 	agents := &a2a.Service{
-		Agents: store, Peers: store, Tasks: store, Runner: runs,
+		Agents: store, Peers: store, Tasks: store, Targets: store, Runner: runs,
 		Origin: r.origin.String, Lifetime: ctx, Logger: logger,
 	}
 	hooks := &webhook.Service{

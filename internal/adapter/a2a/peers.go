@@ -11,18 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/OXeu/shinona/internal/pinagent"
-	"github.com/OXeu/shinona/internal/run"
 )
-
-type Target struct {
-	Kind        string `json:"kind"`
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	CardURL     string `json:"cardUrl"`
-	Endpoint    string `json:"endpoint"`
-	Enabled     bool   `json:"enabled"`
-}
 
 func (s *Service) AddPeerFromCardURL(ctx context.Context, owner, cardURL, authToken, customName string) (pinagent.A2APeer, error) {
 	peer := pinagent.A2APeer{
@@ -98,34 +87,4 @@ func (s *Service) DeletePeer(ctx context.Context, owner, peerID string) error {
 
 func (s *Service) ListPeers(ctx context.Context, owner string) ([]pinagent.A2APeer, error) {
 	return s.Peers.ListA2APeers(ctx, owner)
-}
-
-func (s *Service) DiscoverTargets(ctx context.Context, owner, pinAgentID string) ([]Target, error) {
-	agents, err := s.Agents.ListPinAgents(ctx, owner)
-	if err != nil {
-		return nil, err
-	}
-	peers, err := s.ListPeers(ctx, owner)
-	if err != nil {
-		return nil, err
-	}
-	targets := make([]Target, 0, len(agents)+len(peers))
-	for _, agent := range agents {
-		if agent.ID != pinAgentID && agent.HasPlugin(run.PluginA2A) {
-			cardURL, endpoint := s.AccessURLs(agent.ID)
-			targets = append(targets, Target{
-				Kind: "agent", ID: agent.ID, Name: agent.Name, Description: agent.Description,
-				CardURL: cardURL, Endpoint: endpoint, Enabled: true,
-			})
-		}
-	}
-	for _, peer := range peers {
-		if peer.Enabled {
-			targets = append(targets, Target{
-				Kind: "peer", ID: peer.ID, Name: peer.Name, Description: peer.Description,
-				CardURL: peer.CardURL, Endpoint: peer.Endpoint, Enabled: true,
-			})
-		}
-	}
-	return targets, nil
 }

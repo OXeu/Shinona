@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -53,9 +54,39 @@ func (m agentMemory) GetPinAgentByA2ATokenHash(_ context.Context, id, hash strin
 }
 
 type memory struct {
-	mu    sync.Mutex
-	peers map[string]pinagent.A2APeer
-	tasks map[string]pinagent.A2ATask
+	mu      sync.Mutex
+	peers   map[string]pinagent.A2APeer
+	tasks   map[string]pinagent.A2ATask
+	targets map[targetLink]bool
+}
+
+type targetLink struct {
+	owner, source, target string
+}
+
+func (m *memory) ListA2ATargetAgentIDs(_ context.Context, owner, source string) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var ids []string
+	for link := range m.targets {
+		if link.owner == owner && link.source == source {
+			ids = append(ids, link.target)
+		}
+	}
+	slices.Sort(ids)
+	return ids, nil
+}
+
+func (m *memory) SetA2ATargetAgent(_ context.Context, owner, source, target string, enabled bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	link := targetLink{owner: owner, source: source, target: target}
+	if enabled {
+		m.targets[link] = true
+	} else {
+		delete(m.targets, link)
+	}
+	return nil
 }
 
 func (m *memory) ListA2APeers(_ context.Context, owner string) ([]pinagent.A2APeer, error) {
@@ -215,7 +246,9 @@ func (r *runnerStub) Stop(ctx context.Context, owner, session, id string) error 
 func newTestService(t *testing.T) (*Service, *memory, *runnerStub) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
-	store := &memory{peers: make(map[string]pinagent.A2APeer), tasks: make(map[string]pinagent.A2ATask)}
+	store := &memory{
+		peers: make(map[string]pinagent.A2APeer), tasks: make(map[string]pinagent.A2ATask), targets: make(map[targetLink]bool),
+	}
 	runner := &runnerStub{submitted: make(chan submission, 10)}
 	hash := pinagent.HashToken(bearer)
 	service := &Service{
@@ -231,7 +264,7 @@ func newTestService(t *testing.T) (*Service, *memory, *runnerStub) {
 			{ID: "disabled", OwnerID: account, SessionID: "session-c", Name: "Disabled", A2ATokenHash: hash},
 			{ID: "other", OwnerID: "other-account", SessionID: "session-d", EnabledPlugins: []string{run.PluginA2A}},
 		}},
-		Peers: store, Tasks: store, Runner: runner, AllowPrivateEndpoints: true,
+		Peers: store, Tasks: store, Targets: store, Runner: runner, AllowPrivateEndpoints: true,
 		Origin: func() string { return "https://shinona.example" }, Lifetime: ctx,
 		Timeout: 4 * time.Second, AsyncTimeout: 4 * time.Second,
 	}
@@ -240,6 +273,13 @@ func newTestService(t *testing.T) (*Service, *memory, *runnerStub) {
 		service.Wait()
 	})
 	return service, store, runner
+}
+
+func setTestTarget(t *testing.T, service *Service, enabled bool) {
+	t.Helper()
+	if err := service.SetTargetAgent(t.Context(), account, "caller", "target", enabled); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func nextSubmission(t *testing.T, runner *runnerStub) submission {

@@ -205,6 +205,7 @@ func TestInboundRPCValidation(t *testing.T) {
 
 func TestDiscoveryAndLocalSendTools(t *testing.T) {
 	service, store, runner := newTestService(t)
+	setTestTarget(t, service, true)
 	for _, peer := range []pinagent.A2APeer{
 		{ID: "allowed", OwnerID: account, Endpoint: "https://remote.example/rpc", Enabled: true},
 		{ID: "disabled-peer", OwnerID: account}, {ID: "other-peer", OwnerID: "other-account", Enabled: true},
@@ -268,6 +269,7 @@ func TestDiscoverToolRejectsPluginDisabledAfterToolCreation(t *testing.T) {
 
 func TestRejectLoopsAndDisabledAgents(t *testing.T) {
 	service, _, runner := newTestService(t)
+	setTestTarget(t, service, true)
 	for _, tc := range []struct {
 		caller string
 		target string

@@ -40,10 +40,11 @@ type AgentByTokenLookup interface {
 }
 
 type Service struct {
-	Agents pinagent.AgentStore
-	Peers  pinagent.PeerStore
-	Tasks  pinagent.TaskStore
-	Runner TurnRunner
+	Agents  pinagent.AgentStore
+	Peers   pinagent.PeerStore
+	Tasks   pinagent.TaskStore
+	Runner  TurnRunner
+	Targets pinagent.TargetStore // Defaults to the target store implemented by Agents.
 
 	// AgentLookup defaults to the token lookup implemented by Agents.
 	AgentLookup           AgentByTokenLookup

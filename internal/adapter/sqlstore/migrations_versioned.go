@@ -23,7 +23,15 @@ func postgresStatements() []string {
 }
 
 func migratePinAgentTables(db *gorm.DB, dialect schema.Dialect) error {
-	for _, statement := range schema.Render(schema.PinAgentTables, dialect) {
+	return migrateTables(db, dialect, schema.PinAgentTables)
+}
+
+func migratePinAgentTargetTables(db *gorm.DB, dialect schema.Dialect) error {
+	return migrateTables(db, dialect, schema.PinAgentTargetTables)
+}
+
+func migrateTables(db *gorm.DB, dialect schema.Dialect, tables []schema.Table) error {
+	for _, statement := range schema.Render(tables, dialect) {
 		// Network engines can retry a partially applied migration.
 		statement = strings.Replace(statement, "CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ", 1)
 		if !dialect.InlineIndexes() {

@@ -76,6 +76,17 @@ func (s *Service) sendLocal(
 	if !target.HasPlugin(run.PluginA2A) {
 		return SendReceipt{}, pinagent.ErrDisabled
 	}
+	store, err := s.targetStore()
+	if err != nil {
+		return SendReceipt{}, err
+	}
+	enabledIDs, err := store.ListA2ATargetAgentIDs(ctx, task.OwnerID, caller.ID)
+	if err != nil {
+		return SendReceipt{}, err
+	}
+	if !slices.Contains(enabledIDs, target.ID) {
+		return SendReceipt{}, pinagent.ErrDisabled
+	}
 	task.TargetName = target.Name
 	task, err = s.Tasks.CreateA2ATask(ctx, task)
 	if err != nil {

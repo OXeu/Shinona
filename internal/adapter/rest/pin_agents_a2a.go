@@ -14,6 +14,7 @@ import (
 func (r *handler) registerA2ARoutes(api *gin.RouterGroup) {
 	api.POST("/pin-agents/:id/a2a/rotate-token", endpoint(http.StatusOK, false, r.rotatePinAgentToken))
 	api.GET("/pin-agents/:id/a2a/targets", endpoint(http.StatusOK, false, r.pinAgentTargets))
+	api.PUT("/pin-agents/:id/a2a/targets/:targetId", endpoint(http.StatusOK, true, r.setPinAgentTarget))
 	api.GET("/a2a/peers", read(r.listA2APeers))
 	api.POST("/a2a/peers", endpoint(http.StatusCreated, true, r.addA2APeer))
 	api.PATCH("/a2a/peers/:peerId", endpoint(http.StatusOK, true, r.updateA2APeer))
@@ -41,12 +42,23 @@ type a2aTargetsResponse struct {
 }
 
 func (r *handler) pinAgentTargets(ctx context.Context, args resourceID) (a2aTargetsResponse, error) {
+	targets, err := r.pinAgents.A2A.ListTargets(ctx, auth.CurrentUser(ctx).ID, args.ID)
+	return a2aTargetsResponse{Targets: nonNil(targets)}, r.apiError(err)
+}
+
+func (r *handler) setPinAgentTarget(ctx context.Context, args struct {
+	resourceID
+	TargetID string `uri:"targetId" json:"-"`
+	Enabled  *bool  `json:"enabled"`
+}) (a2aTargetsResponse, error) {
+	if args.Enabled == nil {
+		return a2aTargetsResponse{}, r.apiError(pinagent.ErrInvalid)
+	}
 	owner := auth.CurrentUser(ctx).ID
-	if _, err := r.pinAgents.Store.GetPinAgent(ctx, owner, args.ID); err != nil {
+	if err := r.pinAgents.A2A.SetTargetAgent(ctx, owner, args.ID, args.TargetID, *args.Enabled); err != nil {
 		return a2aTargetsResponse{}, r.apiError(err)
 	}
-	targets, err := r.pinAgents.A2A.DiscoverTargets(ctx, owner, args.ID)
-	return a2aTargetsResponse{Targets: nonNil(targets)}, r.apiError(err)
+	return r.pinAgentTargets(ctx, args.resourceID)
 }
 
 type a2aPeersResponse struct {
