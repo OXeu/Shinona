@@ -2,8 +2,8 @@ package run
 
 import (
 	"context"
-	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -80,6 +80,67 @@ func (s *Service) Submit(ctx context.Context, owner, sessionID, prompt string, p
 		}
 	}
 	return s.enqueue(ctx, Run{OwnerID: owner, SessionID: sessionID, Prompt: prompt, Payload: payload}, string(title), queue, nil)
+}
+
+// SubmitSystem queues a system event with its original body and structured metadata.
+func (s *Service) SubmitSystem(ctx context.Context, owner, sessionID, text string, system SystemMessage, options Options) (Run, error) {
+	text = truncateRunes(text, MaxPromptCharacters)
+	if strings.TrimSpace(text) == "" && strings.TrimSpace(system.Title) == "" && strings.TrimSpace(system.Reason) == "" {
+		return Run{}, ErrInvalidPrompt
+	}
+	if !validOptions(options) {
+		return Run{}, ErrOptions
+	}
+	title := strings.Join(strings.Fields(system.Title), " ")
+	if title == "" {
+		title = strings.Join(strings.Fields(system.Reason), " ")
+	}
+	if title == "" {
+		title = strings.Join(strings.Fields(text), " ")
+	}
+	system.PathHops = slices.Clone(system.PathHops)
+	payload := Payload{Options: options, System: &system}
+	s.sweepSteps(ctx)
+	return s.enqueue(ctx, Run{OwnerID: owner, SessionID: sessionID, Prompt: text, Payload: payload}, truncateRunes(title, 64), true, nil)
+}
+
+func truncateRunes(text string, limit int) string {
+	for offset := range text {
+		if limit == 0 {
+			return text[:offset]
+		}
+		limit--
+	}
+	return text
+}
+
+// WaitRun polls durable turn state without holding a session or project lock.
+func (s *Service) WaitRun(ctx context.Context, owner, sessionID, runID string) (Run, error) {
+	ticker := time.NewTicker(150 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if err := ctx.Err(); err != nil {
+			return Run{}, err
+		}
+		turn, err := s.stores.Turns.FindTurn(ctx, owner, sessionID, runID)
+		if err != nil || turn.Status.Completed() {
+			return turn, err
+		}
+		select {
+		case <-ctx.Done():
+			return Run{}, ctx.Err()
+		case <-ticker.C:
+		}
+	}
+}
+
+// ActiveTurnPathHops returns the call chain of the session's running turn.
+func (s *Service) ActiveTurnPathHops(ctx context.Context, owner, sessionID string) ([]string, error) {
+	system, err := s.stores.Turns.RunningTurnSystem(ctx, owner, sessionID)
+	if err != nil || system == nil {
+		return nil, err
+	}
+	return slices.Clone(system.PathHops), nil
 }
 
 func (s *Service) RetryTurn(ctx context.Context, owner, sessionID, turnID string, retry RetryOptions) (Run, error) {
@@ -216,16 +277,11 @@ func (s *Service) ArchiveSession(ctx context.Context, owner, id string) error {
 	if err := s.stores.Sessions.ArchiveSession(ctx, owner, id, time.Now().UTC()); err != nil {
 		return err
 	}
-	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.workspace.Cleanup)
-	defer cancel()
-	err := lookupErr
-	if err == nil {
-		err = s.closeSessionTerminals(cleanup, owner, projectID, id)
+	if lookupErr == nil {
+		s.CloseSessionTerminals(ctx, owner, projectID, id)
 	} else {
 		s.evictSessionTerminals(owner, id)
-	}
-	if err != nil && !errors.Is(err, sandbox.ErrWorkspaceMissing) {
-		s.log().Debug("close session terminals", "session", id, "error", err)
+		s.log().Debug("resolve session project for terminal cleanup", "session", id, "error", lookupErr)
 	}
 	return nil
 }

@@ -2,6 +2,7 @@ package run
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -12,11 +13,18 @@ import (
 const (
 	MaxImageBytes = 4 << 20
 	MaxImages     = 4
+	MaxModelBytes = 256
 	ReadOnly      = "READ_ONLY"
 	Workspace     = "WORKSPACE"
+	PluginArrowJS = "arrow_js"
+	PluginA2A     = "a2a"
+	PluginWebhook = "webhook"
 )
 
 var (
+	BuiltinTools   = []string{"read", "write", "bash"}
+	BuiltinPlugins = []string{PluginArrowJS, PluginA2A, PluginWebhook}
+
 	ErrImages     = errors.New("attach up to four PNG, JPEG, or WebP images totaling at most 4 MiB")
 	ErrOptions    = errors.New("invalid composer options")
 	ErrNotRunning = errors.New("the run is no longer accepting this action")
@@ -36,6 +44,37 @@ type Options struct {
 	MCP        string   `json:",omitempty"` // Read selections saved by older versions.
 	MCPServers []string `json:",omitempty"`
 	ArrowJS    bool     `json:",omitempty"`
+
+	SystemPrompt string   `json:"systemPrompt,omitempty"`
+	Tools        []string `json:"tools,omitempty"`
+	CustomTools  bool     `json:"customTools,omitempty"`
+	A2A          bool     `json:"a2a,omitempty"`
+	Webhook      bool     `json:"webhook,omitempty"`
+}
+
+// NormalizeTools keeps supported tools in selection order, once per name.
+func NormalizeTools(tools []string) []string {
+	var normalized []string
+	for _, tool := range tools {
+		if slices.Contains(BuiltinTools, tool) && !slices.Contains(normalized, tool) {
+			normalized = append(normalized, tool)
+		}
+	}
+	return normalized
+}
+
+func ValidBuiltinTools(tools []string) bool {
+	return len(NormalizeTools(tools)) == len(tools)
+}
+
+// ValidThinking reports whether the composer supports the given thinking level.
+func ValidThinking(thinking string) bool {
+	switch thinking {
+	case "", "off", "minimal", "low", "medium", "high", "xhigh":
+		return true
+	default:
+		return false
+	}
 }
 
 func (o Options) SelectedMCPServers() []string {
@@ -52,8 +91,9 @@ type ComposerDefaults struct {
 }
 
 type Payload struct {
-	Images  []Image `json:"images,omitempty"`
-	Options Options `json:"options"`
+	Images  []Image        `json:"images,omitempty"`
+	Options Options        `json:"options"`
+	System  *SystemMessage `json:"system,omitempty"`
 }
 
 type RetryOptions struct {
@@ -120,13 +160,14 @@ func validOptions(option Options) bool {
 	default:
 		return false
 	}
-	switch option.Thinking {
-	case "", "off", "minimal", "low", "medium", "high", "xhigh":
-	default:
+	if !ValidThinking(option.Thinking) {
 		return false
 	}
 	servers := option.SelectedMCPServers()
-	if len(option.Model) > 256 || (option.Permission == ReadOnly && len(servers) > 0) {
+	if len(option.Model) > MaxModelBytes || (!option.CustomTools && option.Permission == ReadOnly && len(servers) > 0) {
+		return false
+	}
+	if option.CustomTools && (!ValidBuiltinTools(option.Tools) || utf8.RuneCountInString(option.SystemPrompt) > 16_000) {
 		return false
 	}
 	return mcpconfig.ValidSelection(servers)

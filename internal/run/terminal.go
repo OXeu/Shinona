@@ -276,17 +276,24 @@ func (s *Service) releaseTerminalWorkspace(ctx context.Context, ws sandbox.Works
 	_ = s.workspace.closeResource(context.WithoutCancel(ctx), s.log(), ws.Close)
 }
 
-func (s *Service) closeSessionTerminals(ctx context.Context, owner, projectID, sessionID string) error {
+// CloseSessionTerminals cleans up an archived or deleted session using its former project.
+func (s *Service) CloseSessionTerminals(ctx context.Context, owner, projectID, sessionID string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.workspace.Cleanup)
+	defer cancel()
 	s.evictSessionTerminals(owner, sessionID)
 	spec := sandbox.Spec{OwnerID: owner, ProjectID: projectID, SessionID: sessionID, Policy: sandbox.Shared}
 	release, err := s.lockTerminalProject(spec.ProjectKey())
 	if err != nil {
-		return err
+		s.log().Debug("close session terminals", "session", sessionID, "error", err)
+		return
 	}
 	defer release()
-	return s.useTerminalWorkspace(ctx, spec, false, func(ctx context.Context, ws sandbox.Workspace) error {
+	err = s.useTerminalWorkspace(ctx, spec, false, func(ctx context.Context, ws sandbox.Workspace) error {
 		return sandbox.CloseSessionTerminals(ctx, ws, sessionID)
 	})
+	if err != nil && !errors.Is(err, sandbox.ErrWorkspaceMissing) {
+		s.log().Debug("close session terminals", "session", sessionID, "error", err)
+	}
 }
 
 func (s *Service) evictSessionTerminals(owner, sessionID string) {

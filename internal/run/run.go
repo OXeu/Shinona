@@ -297,6 +297,7 @@ type Completion struct {
 type Exchange struct {
 	Images           []Image
 	Prompt           string
+	System           *SystemMessage
 	Output           string
 	Steering         []SteeringMessage
 	AgentMessages    []byte

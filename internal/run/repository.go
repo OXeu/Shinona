@@ -56,6 +56,8 @@ type TranscriptRepository interface {
 
 type TurnRepository interface {
 	queuedTurnStopper
+	FindTurn(ctx context.Context, ownerID, sessionID, id string) (Run, error)
+	RunningTurnSystem(ctx context.Context, ownerID, sessionID string) (*SystemMessage, error)
 	// Enqueue checks ownership, project membership, and the per-session queue bound atomically.
 	Enqueue(ctx context.Context, item Run, firstTitle string, queue bool) (Run, error)
 	// EnqueueRetry also verifies that the retry target is still the latest failed turn.
