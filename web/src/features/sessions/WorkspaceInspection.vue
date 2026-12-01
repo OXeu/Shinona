@@ -6,7 +6,7 @@ import { HttpError } from '../../shared/http'
 import { t } from '../../shared/i18n'
 import UiCodePreview from '../../shared/ui/UiCodePreview.vue'
 import UiIconButton from '../../shared/ui/UiIconButton.vue'
-import { UiBox, UiInline, UiSection, UiSubheading } from '../../shared/ui/elements'
+import { UiBox, UiHeader, UiInline, UiSection, UiSubheading } from '../../shared/ui/elements'
 import { workspaceApi } from './workspaceApi'
 import type { WorkspacePreview } from './workspaceApi'
 import { workspacePatchFiles } from './workspaceInspection'
@@ -55,15 +55,22 @@ onUnmounted(() => reading?.abort())
 <template>
   <UiSection
     :element-ref="setPanel"
-    class="workspace-view"
+    class="workspace-card"
     :aria-label="inspection.title"
     :aria-busy="loading"
     tabindex="-1"
     @keydown.esc.stop="emit('back')"
   >
-    <UiBox class="workspace-controls">
-      <UiIconButton icon="arrow-left-line" :label="t('repository.closePreview')" @click="emit('back')" />
-      <UiSubheading class="workspace-ellipsis" :title="inspection.title">{{ inspection.title }}</UiSubheading>
+    <UiHeader class="workspace-card-header">
+      <UiIconButton
+        class="workspace-card-icon-btn"
+        icon="arrow-left-line"
+        :label="t('repository.closePreview')"
+        @click="emit('back')"
+      />
+      <UiSubheading class="workspace-card-title workspace-ellipsis" :title="inspection.title">
+        {{ inspection.title }}
+      </UiSubheading>
       <UiInline
         v-if="inspection.status"
         class="workspace-status"
@@ -72,27 +79,26 @@ onUnmounted(() => reading?.abort())
       >
         {{ inspection.status }}
       </UiInline>
-      <UiIconButton
-        icon="text-wrap"
-        :label="t('repository.wrapLines')"
-        :aria-pressed="wrap"
-        @click="wrap = !wrap"
-      />
-      <UiIconButton
-        icon="refresh-line"
-        :label="t('repository.refreshPreview')"
-        :aria-disabled="loading"
-        @click="refresh"
-      />
-    </UiBox>
-    <UiInline v-if="error || (loading && !preview)" class="workspace-note">{{ error || t('repository.loading') }}</UiInline>
+      <UiBox class="workspace-card-end">
+        <UiIconButton
+          class="workspace-card-icon-btn"
+          icon="text-wrap"
+          :label="t('repository.wrapLines')"
+          :aria-pressed="wrap"
+          @click="wrap = !wrap"
+        />
+        <UiIconButton
+          class="workspace-card-icon-btn"
+          icon="refresh-line"
+          :label="t('repository.refreshPreview')"
+          :aria-disabled="loading"
+          @click="refresh"
+        />
+      </UiBox>
+    </UiHeader>
+    <UiInline v-if="error && preview?.text" class="workspace-note">{{ error }}</UiInline>
     <UiInline v-if="preview?.truncated" class="workspace-note">{{ t('repository.truncated') }}</UiInline>
-    <UiInline v-if="preview && !preview.text" class="workspace-note">{{ t('repository.emptyPreview') }}</UiInline>
-    <UiBox
-      v-if="preview?.text"
-      class="workspace-code-scroll"
-      tabindex="0"
-    >
+    <UiBox v-if="preview?.text" class="workspace-code-scroll" tabindex="0">
       <UiCodePreview
         :name="inspection.path || inspection.title"
         :text="preview.text"
@@ -100,6 +106,9 @@ onUnmounted(() => reading?.abort())
         :plain="inspection.diff && !patchFiles.length"
         :wrap="wrap"
       />
+    </UiBox>
+    <UiBox v-else-if="error || loading || preview" class="workspace-empty-state">
+      {{ error || t(loading ? 'repository.loading' : 'repository.emptyPreview') }}
     </UiBox>
   </UiSection>
 </template>

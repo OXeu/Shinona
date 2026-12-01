@@ -6,7 +6,8 @@ import { HttpError } from '../../shared/http'
 import { t } from '../../shared/i18n'
 import { notify } from '../../shared/notifications'
 import { RetryBackoff } from '../../shared/retryBackoff'
-import { UiBox } from '../../shared/ui/elements'
+import UiIconButton from '../../shared/ui/UiIconButton.vue'
+import { UiBox, UiHeader, UiSubheading } from '../../shared/ui/elements'
 import WorkspaceChangesPanel from './WorkspaceChanges.vue'
 import WorkspaceFiles from './WorkspaceFiles.vue'
 import WorkspaceHistory from './WorkspaceHistory.vue'
@@ -235,7 +236,21 @@ onUnmounted(() => {
       @back="closeInspection(true)"
       @unauthorized="emit('unauthorized')"
     />
-    <UiBox v-else-if="state" class="workspace-empty">{{ state }}</UiBox>
+    <UiBox v-else-if="state" class="workspace-card workspace-empty-card" :aria-busy="loading">
+      <UiHeader class="workspace-card-header">
+        <UiSubheading class="workspace-card-title">{{ t(`repository.${view}`) }}</UiSubheading>
+        <UiBox class="workspace-card-end">
+          <UiIconButton
+            class="workspace-card-icon-btn"
+            icon="refresh-line"
+            :label="t('repository.refresh')"
+            :disabled="refreshDisabled"
+            @click="restart"
+          />
+        </UiBox>
+      </UiHeader>
+      <UiBox class="workspace-empty-state">{{ state }}</UiBox>
+    </UiBox>
     <UiBox v-else-if="loadMessage" class="workspace-note">{{ loadMessage }}</UiBox>
     <WorkspaceChangesPanel
       v-show="view === 'changes' && !inspection && !state"
@@ -243,8 +258,10 @@ onUnmounted(() => {
       :changes="changes"
       :busy="mutating"
       :commit-blocked="active || loading || !changes?.selection"
+      :refreshing="refreshDisabled"
       @preview="inspectChange"
       @commit="commit"
+      @refresh="restart"
     />
     <WorkspaceFiles
       v-show="view === 'files' && !inspection && !state"
@@ -252,14 +269,18 @@ onUnmounted(() => {
       :folder="folder"
       :root="root"
       :busy="loading || mutating"
+      :refreshing="refreshDisabled"
       @browse="browse"
       @preview="inspectFile"
       @set-root="setRoot"
+      @refresh="restart"
     />
     <WorkspaceHistory
       v-show="view === 'history' && !inspection && !state"
       :history="history"
+      :refreshing="refreshDisabled"
       @preview="inspectCommit"
+      @refresh="restart"
     />
   </UiBox>
 </template>

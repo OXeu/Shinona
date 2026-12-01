@@ -23,12 +23,18 @@
   --link: @sky-600;
   --success: @leaf-600;
   --warning: @amber-600;
+  --folder: #d97706;
+  --git-modified: color-mix(in srgb, var(--link) 82%, var(--foreground));
   --danger: @rose-600;
   --overlay: fade(black, 44%);
   --focus-ring: color-mix(in srgb, var(--accent) 32%, transparent);
 
   --terminal-background: #151515;
   --terminal-foreground: #e7e7e7;
+  --terminal-chrome: #1c1c1c;
+  --terminal-raised: #272727;
+  --terminal-border: #2e2e2e;
+  --terminal-muted: #929292;
   --composer-bg: color-mix(in srgb, var(--elevated) 88%, transparent);
   --shadow-md: 0 8px 24px fade(black, 12%);
   --shadow-lg: 0 16px 36px fade(black, 19%);
@@ -71,6 +77,7 @@
     --link: @sky-300;
     --success: @leaf-300;
     --warning: @amber-300;
+    --folder: #f59e0b;
     --danger: @rose-300;
     --shadow-composer: none;
     --shadow-composer-focus: none;

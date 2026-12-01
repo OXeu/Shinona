@@ -8,8 +8,8 @@ const TerminalPanel = defineAsyncComponent(() => import('./TerminalPanel.vue'))
 import { computed, ref, useTemplateRef, watch } from 'vue'
 
 import { t } from '../../shared/i18n'
-import UiIconButton from '../../shared/ui/UiIconButton.vue'
-import { UiBox, UiButton, UiSection } from '../../shared/ui/elements'
+import UiIcon from '../../shared/ui/UiIcon.vue'
+import { UiBox, UiButton, UiInline, UiSection } from '../../shared/ui/elements'
 import WorkspaceRepository from './WorkspaceRepository.vue'
 import { useWorkbench } from './workbench'
 import type { WorkspaceView } from './workbench'
@@ -21,11 +21,11 @@ const repository = useTemplateRef('repository')
 const repositoryMounted = ref(false)
 const terminalMounted = ref(false)
 const repositoryOpen = computed(() => workspaceOpen.value && view.value !== 'terminal')
-const tabs = computed<{ id: WorkspaceView; label: string }[]>(() => [
-  { id: 'changes', label: t('repository.changes') },
-  { id: 'files', label: t('repository.files') },
-  { id: 'history', label: t('repository.history') },
-  { id: 'terminal', label: t('terminal.heading') },
+const tabs = computed<{ id: WorkspaceView; label: string; icon: string }[]>(() => [
+  { id: 'changes', label: t('repository.changes'), icon: 'git-branch-line' },
+  { id: 'files', label: t('repository.files'), icon: 'folder-line' },
+  { id: 'history', label: t('repository.history'), icon: 'history-line' },
+  { id: 'terminal', label: t('terminal.heading'), icon: 'terminal-box-line' },
 ])
 
 watch(repositoryOpen, (open) => {
@@ -59,19 +59,17 @@ function terminalEmpty() {
           :disabled="!sessionId"
           @click="selectTab(item.id)"
         >
-          {{ item.label }}
+          <UiIcon :name="item.icon" />
+          <UiInline>{{ item.label }}</UiInline>
         </UiButton>
       </UiBox>
-      <UiIconButton
-        v-if="view !== 'terminal' && !repository?.inspection"
-        icon="refresh-line"
-        :label="t('repository.refresh')"
-        :disabled="!sessionId || repository?.refreshDisabled"
-        @click="repository?.refresh()"
-      />
     </UiBox>
 
-    <UiBox v-if="!sessionId" class="workspace-empty">{{ t('repository.selectSession') }}</UiBox>
+    <UiBox v-if="!sessionId" class="workspace-content">
+      <UiBox class="workspace-card workspace-empty-card">
+        <UiBox class="workspace-empty-state">{{ t('repository.selectSession') }}</UiBox>
+      </UiBox>
+    </UiBox>
     <WorkspaceRepository
       v-if="repositoryMounted && sessionId"
       v-show="view !== 'terminal'"
