@@ -119,7 +119,7 @@ func (x TranscriptExportEnd_Failure) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use TranscriptExportEnd_Failure.Descriptor instead.
 func (TranscriptExportEnd_Failure) EnumDescriptor() ([]byte, []int) {
-	return file_session_transfer_proto_rawDescGZIP(), []int{11, 0}
+	return file_session_transfer_proto_rawDescGZIP(), []int{12, 0}
 }
 
 type SessionSummary struct {
@@ -237,6 +237,11 @@ type RunOptions struct {
 	Thinking      string                 `protobuf:"bytes,3,opt,name=thinking,proto3" json:"thinking,omitempty"`
 	McpServers    []string               `protobuf:"bytes,4,rep,name=mcp_servers,json=mcpServers,proto3" json:"mcp_servers,omitempty"`
 	ArrowJs       bool                   `protobuf:"varint,6,opt,name=arrow_js,json=arrowJs,proto3" json:"arrow_js,omitempty"`
+	A2A           bool                   `protobuf:"varint,7,opt,name=a2a,proto3" json:"a2a,omitempty"`
+	Webhook       bool                   `protobuf:"varint,8,opt,name=webhook,proto3" json:"webhook,omitempty"`
+	Tools         []string               `protobuf:"bytes,9,rep,name=tools,proto3" json:"tools,omitempty"`
+	CustomTools   bool                   `protobuf:"varint,10,opt,name=custom_tools,json=customTools,proto3" json:"custom_tools,omitempty"`
+	SystemPrompt  string                 `protobuf:"bytes,11,opt,name=system_prompt,json=systemPrompt,proto3" json:"system_prompt,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -304,6 +309,41 @@ func (x *RunOptions) GetArrowJs() bool {
 		return x.ArrowJs
 	}
 	return false
+}
+
+func (x *RunOptions) GetA2A() bool {
+	if x != nil {
+		return x.A2A
+	}
+	return false
+}
+
+func (x *RunOptions) GetWebhook() bool {
+	if x != nil {
+		return x.Webhook
+	}
+	return false
+}
+
+func (x *RunOptions) GetTools() []string {
+	if x != nil {
+		return x.Tools
+	}
+	return nil
+}
+
+func (x *RunOptions) GetCustomTools() bool {
+	if x != nil {
+		return x.CustomTools
+	}
+	return false
+}
+
+func (x *RunOptions) GetSystemPrompt() string {
+	if x != nil {
+		return x.SystemPrompt
+	}
+	return ""
 }
 
 type SandboxSettings struct {
@@ -377,6 +417,7 @@ type Turn struct {
 	ContextWindow int32                  `protobuf:"varint,15,opt,name=context_window,json=contextWindow,proto3" json:"context_window,omitempty"`
 	LiveContext   *ContextUsage          `protobuf:"bytes,16,opt,name=live_context,json=liveContext,proto3" json:"live_context,omitempty"`
 	TokenUsage    *TokenUsage            `protobuf:"bytes,17,opt,name=token_usage,json=tokenUsage,proto3" json:"token_usage,omitempty"`
+	System        *SystemMessage         `protobuf:"bytes,18,opt,name=system,proto3,oneof" json:"system,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -530,6 +571,161 @@ func (x *Turn) GetTokenUsage() *TokenUsage {
 	return nil
 }
 
+func (x *Turn) GetSystem() *SystemMessage {
+	if x != nil {
+		return x.System
+	}
+	return nil
+}
+
+type SystemMessage struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Kind          string                 `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	Title         string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	Reason        string                 `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	Source        string                 `protobuf:"bytes,4,opt,name=source,proto3" json:"source,omitempty"`
+	WebhookId     string                 `protobuf:"bytes,5,opt,name=webhook_id,json=webhookId,proto3" json:"webhook_id,omitempty"`
+	WebhookName   string                 `protobuf:"bytes,6,opt,name=webhook_name,json=webhookName,proto3" json:"webhook_name,omitempty"`
+	Caller        string                 `protobuf:"bytes,7,opt,name=caller,proto3" json:"caller,omitempty"`
+	CallerAgentId string                 `protobuf:"bytes,8,opt,name=caller_agent_id,json=callerAgentId,proto3" json:"caller_agent_id,omitempty"`
+	TaskId        string                 `protobuf:"bytes,9,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	Method        string                 `protobuf:"bytes,10,opt,name=method,proto3" json:"method,omitempty"`
+	Path          string                 `protobuf:"bytes,11,opt,name=path,proto3" json:"path,omitempty"`
+	ContentType   string                 `protobuf:"bytes,12,opt,name=content_type,json=contentType,proto3" json:"content_type,omitempty"`
+	CallCount     int64                  `protobuf:"varint,13,opt,name=call_count,json=callCount,proto3" json:"call_count,omitempty"`
+	MaxCalls      int64                  `protobuf:"varint,14,opt,name=max_calls,json=maxCalls,proto3" json:"max_calls,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SystemMessage) Reset() {
+	*x = SystemMessage{}
+	mi := &file_session_transfer_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SystemMessage) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SystemMessage) ProtoMessage() {}
+
+func (x *SystemMessage) ProtoReflect() protoreflect.Message {
+	mi := &file_session_transfer_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SystemMessage.ProtoReflect.Descriptor instead.
+func (*SystemMessage) Descriptor() ([]byte, []int) {
+	return file_session_transfer_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *SystemMessage) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *SystemMessage) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *SystemMessage) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *SystemMessage) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
+}
+
+func (x *SystemMessage) GetWebhookId() string {
+	if x != nil {
+		return x.WebhookId
+	}
+	return ""
+}
+
+func (x *SystemMessage) GetWebhookName() string {
+	if x != nil {
+		return x.WebhookName
+	}
+	return ""
+}
+
+func (x *SystemMessage) GetCaller() string {
+	if x != nil {
+		return x.Caller
+	}
+	return ""
+}
+
+func (x *SystemMessage) GetCallerAgentId() string {
+	if x != nil {
+		return x.CallerAgentId
+	}
+	return ""
+}
+
+func (x *SystemMessage) GetTaskId() string {
+	if x != nil {
+		return x.TaskId
+	}
+	return ""
+}
+
+func (x *SystemMessage) GetMethod() string {
+	if x != nil {
+		return x.Method
+	}
+	return ""
+}
+
+func (x *SystemMessage) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *SystemMessage) GetContentType() string {
+	if x != nil {
+		return x.ContentType
+	}
+	return ""
+}
+
+func (x *SystemMessage) GetCallCount() int64 {
+	if x != nil {
+		return x.CallCount
+	}
+	return 0
+}
+
+func (x *SystemMessage) GetMaxCalls() int64 {
+	if x != nil {
+		return x.MaxCalls
+	}
+	return 0
+}
+
 type TokenUsage struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Input         int32                  `protobuf:"varint,1,opt,name=input,proto3" json:"input,omitempty"`
@@ -541,7 +737,7 @@ type TokenUsage struct {
 
 func (x *TokenUsage) Reset() {
 	*x = TokenUsage{}
-	mi := &file_session_transfer_proto_msgTypes[4]
+	mi := &file_session_transfer_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -553,7 +749,7 @@ func (x *TokenUsage) String() string {
 func (*TokenUsage) ProtoMessage() {}
 
 func (x *TokenUsage) ProtoReflect() protoreflect.Message {
-	mi := &file_session_transfer_proto_msgTypes[4]
+	mi := &file_session_transfer_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -566,7 +762,7 @@ func (x *TokenUsage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TokenUsage.ProtoReflect.Descriptor instead.
 func (*TokenUsage) Descriptor() ([]byte, []int) {
-	return file_session_transfer_proto_rawDescGZIP(), []int{4}
+	return file_session_transfer_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *TokenUsage) GetInput() int32 {
@@ -601,7 +797,7 @@ type ContextUsage struct {
 
 func (x *ContextUsage) Reset() {
 	*x = ContextUsage{}
-	mi := &file_session_transfer_proto_msgTypes[5]
+	mi := &file_session_transfer_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -613,7 +809,7 @@ func (x *ContextUsage) String() string {
 func (*ContextUsage) ProtoMessage() {}
 
 func (x *ContextUsage) ProtoReflect() protoreflect.Message {
-	mi := &file_session_transfer_proto_msgTypes[5]
+	mi := &file_session_transfer_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -626,7 +822,7 @@ func (x *ContextUsage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContextUsage.ProtoReflect.Descriptor instead.
 func (*ContextUsage) Descriptor() ([]byte, []int) {
-	return file_session_transfer_proto_rawDescGZIP(), []int{5}
+	return file_session_transfer_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ContextUsage) GetTokens() int32 {
@@ -661,7 +857,7 @@ type SteeringMessage struct {
 
 func (x *SteeringMessage) Reset() {
 	*x = SteeringMessage{}
-	mi := &file_session_transfer_proto_msgTypes[6]
+	mi := &file_session_transfer_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -673,7 +869,7 @@ func (x *SteeringMessage) String() string {
 func (*SteeringMessage) ProtoMessage() {}
 
 func (x *SteeringMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_session_transfer_proto_msgTypes[6]
+	mi := &file_session_transfer_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -686,7 +882,7 @@ func (x *SteeringMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SteeringMessage.ProtoReflect.Descriptor instead.
 func (*SteeringMessage) Descriptor() ([]byte, []int) {
-	return file_session_transfer_proto_rawDescGZIP(), []int{6}
+	return file_session_transfer_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *SteeringMessage) GetText() string {
@@ -725,7 +921,7 @@ type TurnPart struct {
 
 func (x *TurnPart) Reset() {
 	*x = TurnPart{}
-	mi := &file_session_transfer_proto_msgTypes[7]
+	mi := &file_session_transfer_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -737,7 +933,7 @@ func (x *TurnPart) String() string {
 func (*TurnPart) ProtoMessage() {}
 
 func (x *TurnPart) ProtoReflect() protoreflect.Message {
-	mi := &file_session_transfer_proto_msgTypes[7]
+	mi := &file_session_transfer_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -750,7 +946,7 @@ func (x *TurnPart) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TurnPart.ProtoReflect.Descriptor instead.
 func (*TurnPart) Descriptor() ([]byte, []int) {
-	return file_session_transfer_proto_rawDescGZIP(), []int{7}
+	return file_session_transfer_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *TurnPart) GetKind() string {
@@ -824,7 +1020,7 @@ type TranscriptPage struct {
 
 func (x *TranscriptPage) Reset() {
 	*x = TranscriptPage{}
-	mi := &file_session_transfer_proto_msgTypes[8]
+	mi := &file_session_transfer_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -836,7 +1032,7 @@ func (x *TranscriptPage) String() string {
 func (*TranscriptPage) ProtoMessage() {}
 
 func (x *TranscriptPage) ProtoReflect() protoreflect.Message {
-	mi := &file_session_transfer_proto_msgTypes[8]
+	mi := &file_session_transfer_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -849,7 +1045,7 @@ func (x *TranscriptPage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptPage.ProtoReflect.Descriptor instead.
 func (*TranscriptPage) Descriptor() ([]byte, []int) {
-	return file_session_transfer_proto_rawDescGZIP(), []int{8}
+	return file_session_transfer_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *TranscriptPage) GetSession() *SessionSummary {
@@ -932,7 +1128,7 @@ type TranscriptExportFrame struct {
 
 func (x *TranscriptExportFrame) Reset() {
 	*x = TranscriptExportFrame{}
-	mi := &file_session_transfer_proto_msgTypes[9]
+	mi := &file_session_transfer_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -944,7 +1140,7 @@ func (x *TranscriptExportFrame) String() string {
 func (*TranscriptExportFrame) ProtoMessage() {}
 
 func (x *TranscriptExportFrame) ProtoReflect() protoreflect.Message {
-	mi := &file_session_transfer_proto_msgTypes[9]
+	mi := &file_session_transfer_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -957,7 +1153,7 @@ func (x *TranscriptExportFrame) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptExportFrame.ProtoReflect.Descriptor instead.
 func (*TranscriptExportFrame) Descriptor() ([]byte, []int) {
-	return file_session_transfer_proto_rawDescGZIP(), []int{9}
+	return file_session_transfer_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *TranscriptExportFrame) GetItem() isTranscriptExportFrame_Item {
@@ -1028,7 +1224,7 @@ type TranscriptExportHeader struct {
 
 func (x *TranscriptExportHeader) Reset() {
 	*x = TranscriptExportHeader{}
-	mi := &file_session_transfer_proto_msgTypes[10]
+	mi := &file_session_transfer_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1040,7 +1236,7 @@ func (x *TranscriptExportHeader) String() string {
 func (*TranscriptExportHeader) ProtoMessage() {}
 
 func (x *TranscriptExportHeader) ProtoReflect() protoreflect.Message {
-	mi := &file_session_transfer_proto_msgTypes[10]
+	mi := &file_session_transfer_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1053,7 +1249,7 @@ func (x *TranscriptExportHeader) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptExportHeader.ProtoReflect.Descriptor instead.
 func (*TranscriptExportHeader) Descriptor() ([]byte, []int) {
-	return file_session_transfer_proto_rawDescGZIP(), []int{10}
+	return file_session_transfer_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *TranscriptExportHeader) GetSession() *SessionSummary {
@@ -1093,7 +1289,7 @@ type TranscriptExportEnd struct {
 
 func (x *TranscriptExportEnd) Reset() {
 	*x = TranscriptExportEnd{}
-	mi := &file_session_transfer_proto_msgTypes[11]
+	mi := &file_session_transfer_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1105,7 +1301,7 @@ func (x *TranscriptExportEnd) String() string {
 func (*TranscriptExportEnd) ProtoMessage() {}
 
 func (x *TranscriptExportEnd) ProtoReflect() protoreflect.Message {
-	mi := &file_session_transfer_proto_msgTypes[11]
+	mi := &file_session_transfer_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1118,7 +1314,7 @@ func (x *TranscriptExportEnd) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptExportEnd.ProtoReflect.Descriptor instead.
 func (*TranscriptExportEnd) Descriptor() ([]byte, []int) {
-	return file_session_transfer_proto_rawDescGZIP(), []int{11}
+	return file_session_transfer_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *TranscriptExportEnd) GetFailure() TranscriptExportEnd_Failure {
@@ -1139,7 +1335,7 @@ type TurnVersion struct {
 
 func (x *TurnVersion) Reset() {
 	*x = TurnVersion{}
-	mi := &file_session_transfer_proto_msgTypes[12]
+	mi := &file_session_transfer_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1151,7 +1347,7 @@ func (x *TurnVersion) String() string {
 func (*TurnVersion) ProtoMessage() {}
 
 func (x *TurnVersion) ProtoReflect() protoreflect.Message {
-	mi := &file_session_transfer_proto_msgTypes[12]
+	mi := &file_session_transfer_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1164,7 +1360,7 @@ func (x *TurnVersion) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TurnVersion.ProtoReflect.Descriptor instead.
 func (*TurnVersion) Descriptor() ([]byte, []int) {
-	return file_session_transfer_proto_rawDescGZIP(), []int{12}
+	return file_session_transfer_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *TurnVersion) GetId() string {
@@ -1199,7 +1395,7 @@ type TranscriptSyncRequest struct {
 
 func (x *TranscriptSyncRequest) Reset() {
 	*x = TranscriptSyncRequest{}
-	mi := &file_session_transfer_proto_msgTypes[13]
+	mi := &file_session_transfer_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1211,7 +1407,7 @@ func (x *TranscriptSyncRequest) String() string {
 func (*TranscriptSyncRequest) ProtoMessage() {}
 
 func (x *TranscriptSyncRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_session_transfer_proto_msgTypes[13]
+	mi := &file_session_transfer_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1224,7 +1420,7 @@ func (x *TranscriptSyncRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptSyncRequest.ProtoReflect.Descriptor instead.
 func (*TranscriptSyncRequest) Descriptor() ([]byte, []int) {
-	return file_session_transfer_proto_rawDescGZIP(), []int{13}
+	return file_session_transfer_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *TranscriptSyncRequest) GetKnownTurns() []*TurnVersion {
@@ -1271,7 +1467,7 @@ type TranscriptSyncResponse struct {
 
 func (x *TranscriptSyncResponse) Reset() {
 	*x = TranscriptSyncResponse{}
-	mi := &file_session_transfer_proto_msgTypes[14]
+	mi := &file_session_transfer_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1283,7 +1479,7 @@ func (x *TranscriptSyncResponse) String() string {
 func (*TranscriptSyncResponse) ProtoMessage() {}
 
 func (x *TranscriptSyncResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_session_transfer_proto_msgTypes[14]
+	mi := &file_session_transfer_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1296,7 +1492,7 @@ func (x *TranscriptSyncResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptSyncResponse.ProtoReflect.Descriptor instead.
 func (*TranscriptSyncResponse) Descriptor() ([]byte, []int) {
-	return file_session_transfer_proto_rawDescGZIP(), []int{14}
+	return file_session_transfer_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *TranscriptSyncResponse) GetSession() *SessionSummary {
@@ -1387,7 +1583,7 @@ const file_session_transfer_proto_rawDesc = "" +
 	"\x06pinned\x18\a \x01(\bR\x06pinned\x12\x16\n" +
 	"\x06active\x18\b \x01(\bR\x06active\x12\x16\n" +
 	"\x06unread\x18\t \x01(\bR\x06unreadB\r\n" +
-	"\v_project_id\"\xa0\x01\n" +
+	"\v_project_id\"\xaa\x02\n" +
 	"\n" +
 	"RunOptions\x12\x14\n" +
 	"\x05model\x18\x01 \x01(\tR\x05model\x12\x1e\n" +
@@ -1397,11 +1593,17 @@ const file_session_transfer_proto_rawDesc = "" +
 	"\bthinking\x18\x03 \x01(\tR\bthinking\x12\x1f\n" +
 	"\vmcp_servers\x18\x04 \x03(\tR\n" +
 	"mcpServers\x12\x19\n" +
-	"\barrow_js\x18\x06 \x01(\bR\aarrowJsJ\x04\b\x05\x10\x06\"]\n" +
+	"\barrow_js\x18\x06 \x01(\bR\aarrowJs\x12\x10\n" +
+	"\x03a2a\x18\a \x01(\bR\x03a2a\x12\x18\n" +
+	"\awebhook\x18\b \x01(\bR\awebhook\x12\x14\n" +
+	"\x05tools\x18\t \x03(\tR\x05tools\x12!\n" +
+	"\fcustom_tools\x18\n" +
+	" \x01(\bR\vcustomTools\x12#\n" +
+	"\rsystem_prompt\x18\v \x01(\tR\fsystemPromptJ\x04\b\x05\x10\x06\"]\n" +
 	"\x0fSandboxSettings\x12\x1c\n" +
 	"\tavailable\x18\x01 \x03(\tR\tavailable\x12\x1f\n" +
 	"\bselected\x18\x02 \x01(\tH\x00R\bselected\x88\x01\x01B\v\n" +
-	"\t_selected\"\x98\x05\n" +
+	"\t_selected\"\xe4\x05\n" +
 	"\x04Turn\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
 	"\bsequence\x18\x02 \x01(\x05R\bsequence\x12\x16\n" +
@@ -1424,9 +1626,29 @@ const file_session_transfer_proto_rawDesc = "" +
 	"\x0econtext_window\x18\x0f \x01(\x05R\rcontextWindow\x12D\n" +
 	"\flive_context\x18\x10 \x01(\v2!.shinona.sessions.v1.ContextUsageR\vliveContext\x12@\n" +
 	"\vtoken_usage\x18\x11 \x01(\v2\x1f.shinona.sessions.v1.TokenUsageR\n" +
-	"tokenUsageB\t\n" +
+	"tokenUsage\x12?\n" +
+	"\x06system\x18\x12 \x01(\v2\".shinona.sessions.v1.SystemMessageH\x02R\x06system\x88\x01\x01B\t\n" +
 	"\a_policyB\r\n" +
-	"\v_started_at\"R\n" +
+	"\v_started_atB\t\n" +
+	"\a_system\"\x8f\x03\n" +
+	"\rSystemMessage\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12\x16\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\x12\x16\n" +
+	"\x06source\x18\x04 \x01(\tR\x06source\x12\x1d\n" +
+	"\n" +
+	"webhook_id\x18\x05 \x01(\tR\twebhookId\x12!\n" +
+	"\fwebhook_name\x18\x06 \x01(\tR\vwebhookName\x12\x16\n" +
+	"\x06caller\x18\a \x01(\tR\x06caller\x12&\n" +
+	"\x0fcaller_agent_id\x18\b \x01(\tR\rcallerAgentId\x12\x17\n" +
+	"\atask_id\x18\t \x01(\tR\x06taskId\x12\x16\n" +
+	"\x06method\x18\n" +
+	" \x01(\tR\x06method\x12\x12\n" +
+	"\x04path\x18\v \x01(\tR\x04path\x12!\n" +
+	"\fcontent_type\x18\f \x01(\tR\vcontentType\x12\x1d\n" +
+	"\n" +
+	"call_count\x18\r \x01(\x03R\tcallCount\x12\x1b\n" +
+	"\tmax_calls\x18\x0e \x01(\x03R\bmaxCalls\"R\n" +
 	"\n" +
 	"TokenUsage\x12\x14\n" +
 	"\x05input\x18\x01 \x01(\x05R\x05input\x12\x16\n" +
@@ -1516,7 +1738,7 @@ func file_session_transfer_proto_rawDescGZIP() []byte {
 }
 
 var file_session_transfer_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_session_transfer_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
+var file_session_transfer_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_session_transfer_proto_goTypes = []any{
 	(TranscriptStopCode)(0),          // 0: shinona.sessions.v1.TranscriptStopCode
 	(TranscriptExportEnd_Failure)(0), // 1: shinona.sessions.v1.TranscriptExportEnd.Failure
@@ -1524,47 +1746,49 @@ var file_session_transfer_proto_goTypes = []any{
 	(*RunOptions)(nil),               // 3: shinona.sessions.v1.RunOptions
 	(*SandboxSettings)(nil),          // 4: shinona.sessions.v1.SandboxSettings
 	(*Turn)(nil),                     // 5: shinona.sessions.v1.Turn
-	(*TokenUsage)(nil),               // 6: shinona.sessions.v1.TokenUsage
-	(*ContextUsage)(nil),             // 7: shinona.sessions.v1.ContextUsage
-	(*SteeringMessage)(nil),          // 8: shinona.sessions.v1.SteeringMessage
-	(*TurnPart)(nil),                 // 9: shinona.sessions.v1.TurnPart
-	(*TranscriptPage)(nil),           // 10: shinona.sessions.v1.TranscriptPage
-	(*TranscriptExportFrame)(nil),    // 11: shinona.sessions.v1.TranscriptExportFrame
-	(*TranscriptExportHeader)(nil),   // 12: shinona.sessions.v1.TranscriptExportHeader
-	(*TranscriptExportEnd)(nil),      // 13: shinona.sessions.v1.TranscriptExportEnd
-	(*TurnVersion)(nil),              // 14: shinona.sessions.v1.TurnVersion
-	(*TranscriptSyncRequest)(nil),    // 15: shinona.sessions.v1.TranscriptSyncRequest
-	(*TranscriptSyncResponse)(nil),   // 16: shinona.sessions.v1.TranscriptSyncResponse
+	(*SystemMessage)(nil),            // 6: shinona.sessions.v1.SystemMessage
+	(*TokenUsage)(nil),               // 7: shinona.sessions.v1.TokenUsage
+	(*ContextUsage)(nil),             // 8: shinona.sessions.v1.ContextUsage
+	(*SteeringMessage)(nil),          // 9: shinona.sessions.v1.SteeringMessage
+	(*TurnPart)(nil),                 // 10: shinona.sessions.v1.TurnPart
+	(*TranscriptPage)(nil),           // 11: shinona.sessions.v1.TranscriptPage
+	(*TranscriptExportFrame)(nil),    // 12: shinona.sessions.v1.TranscriptExportFrame
+	(*TranscriptExportHeader)(nil),   // 13: shinona.sessions.v1.TranscriptExportHeader
+	(*TranscriptExportEnd)(nil),      // 14: shinona.sessions.v1.TranscriptExportEnd
+	(*TurnVersion)(nil),              // 15: shinona.sessions.v1.TurnVersion
+	(*TranscriptSyncRequest)(nil),    // 16: shinona.sessions.v1.TranscriptSyncRequest
+	(*TranscriptSyncResponse)(nil),   // 17: shinona.sessions.v1.TranscriptSyncResponse
 }
 var file_session_transfer_proto_depIdxs = []int32{
-	8,  // 0: shinona.sessions.v1.Turn.steering:type_name -> shinona.sessions.v1.SteeringMessage
-	9,  // 1: shinona.sessions.v1.Turn.parts:type_name -> shinona.sessions.v1.TurnPart
-	7,  // 2: shinona.sessions.v1.Turn.live_context:type_name -> shinona.sessions.v1.ContextUsage
-	6,  // 3: shinona.sessions.v1.Turn.token_usage:type_name -> shinona.sessions.v1.TokenUsage
-	2,  // 4: shinona.sessions.v1.TranscriptPage.session:type_name -> shinona.sessions.v1.SessionSummary
-	4,  // 5: shinona.sessions.v1.TranscriptPage.sandbox_settings:type_name -> shinona.sessions.v1.SandboxSettings
-	3,  // 6: shinona.sessions.v1.TranscriptPage.last_options:type_name -> shinona.sessions.v1.RunOptions
-	5,  // 7: shinona.sessions.v1.TranscriptPage.turns:type_name -> shinona.sessions.v1.Turn
-	5,  // 8: shinona.sessions.v1.TranscriptPage.earlier_turn:type_name -> shinona.sessions.v1.Turn
-	0,  // 9: shinona.sessions.v1.TranscriptPage.stop_code:type_name -> shinona.sessions.v1.TranscriptStopCode
-	12, // 10: shinona.sessions.v1.TranscriptExportFrame.header:type_name -> shinona.sessions.v1.TranscriptExportHeader
-	5,  // 11: shinona.sessions.v1.TranscriptExportFrame.turn:type_name -> shinona.sessions.v1.Turn
-	13, // 12: shinona.sessions.v1.TranscriptExportFrame.end:type_name -> shinona.sessions.v1.TranscriptExportEnd
-	2,  // 13: shinona.sessions.v1.TranscriptExportHeader.session:type_name -> shinona.sessions.v1.SessionSummary
-	4,  // 14: shinona.sessions.v1.TranscriptExportHeader.sandbox_settings:type_name -> shinona.sessions.v1.SandboxSettings
-	3,  // 15: shinona.sessions.v1.TranscriptExportHeader.last_options:type_name -> shinona.sessions.v1.RunOptions
-	1,  // 16: shinona.sessions.v1.TranscriptExportEnd.failure:type_name -> shinona.sessions.v1.TranscriptExportEnd.Failure
-	14, // 17: shinona.sessions.v1.TranscriptSyncRequest.known_turns:type_name -> shinona.sessions.v1.TurnVersion
-	2,  // 18: shinona.sessions.v1.TranscriptSyncResponse.session:type_name -> shinona.sessions.v1.SessionSummary
-	4,  // 19: shinona.sessions.v1.TranscriptSyncResponse.sandbox_settings:type_name -> shinona.sessions.v1.SandboxSettings
-	5,  // 20: shinona.sessions.v1.TranscriptSyncResponse.changed_turns:type_name -> shinona.sessions.v1.Turn
-	3,  // 21: shinona.sessions.v1.TranscriptSyncResponse.last_options:type_name -> shinona.sessions.v1.RunOptions
-	0,  // 22: shinona.sessions.v1.TranscriptSyncResponse.stop_code:type_name -> shinona.sessions.v1.TranscriptStopCode
-	23, // [23:23] is the sub-list for method output_type
-	23, // [23:23] is the sub-list for method input_type
-	23, // [23:23] is the sub-list for extension type_name
-	23, // [23:23] is the sub-list for extension extendee
-	0,  // [0:23] is the sub-list for field type_name
+	9,  // 0: shinona.sessions.v1.Turn.steering:type_name -> shinona.sessions.v1.SteeringMessage
+	10, // 1: shinona.sessions.v1.Turn.parts:type_name -> shinona.sessions.v1.TurnPart
+	8,  // 2: shinona.sessions.v1.Turn.live_context:type_name -> shinona.sessions.v1.ContextUsage
+	7,  // 3: shinona.sessions.v1.Turn.token_usage:type_name -> shinona.sessions.v1.TokenUsage
+	6,  // 4: shinona.sessions.v1.Turn.system:type_name -> shinona.sessions.v1.SystemMessage
+	2,  // 5: shinona.sessions.v1.TranscriptPage.session:type_name -> shinona.sessions.v1.SessionSummary
+	4,  // 6: shinona.sessions.v1.TranscriptPage.sandbox_settings:type_name -> shinona.sessions.v1.SandboxSettings
+	3,  // 7: shinona.sessions.v1.TranscriptPage.last_options:type_name -> shinona.sessions.v1.RunOptions
+	5,  // 8: shinona.sessions.v1.TranscriptPage.turns:type_name -> shinona.sessions.v1.Turn
+	5,  // 9: shinona.sessions.v1.TranscriptPage.earlier_turn:type_name -> shinona.sessions.v1.Turn
+	0,  // 10: shinona.sessions.v1.TranscriptPage.stop_code:type_name -> shinona.sessions.v1.TranscriptStopCode
+	13, // 11: shinona.sessions.v1.TranscriptExportFrame.header:type_name -> shinona.sessions.v1.TranscriptExportHeader
+	5,  // 12: shinona.sessions.v1.TranscriptExportFrame.turn:type_name -> shinona.sessions.v1.Turn
+	14, // 13: shinona.sessions.v1.TranscriptExportFrame.end:type_name -> shinona.sessions.v1.TranscriptExportEnd
+	2,  // 14: shinona.sessions.v1.TranscriptExportHeader.session:type_name -> shinona.sessions.v1.SessionSummary
+	4,  // 15: shinona.sessions.v1.TranscriptExportHeader.sandbox_settings:type_name -> shinona.sessions.v1.SandboxSettings
+	3,  // 16: shinona.sessions.v1.TranscriptExportHeader.last_options:type_name -> shinona.sessions.v1.RunOptions
+	1,  // 17: shinona.sessions.v1.TranscriptExportEnd.failure:type_name -> shinona.sessions.v1.TranscriptExportEnd.Failure
+	15, // 18: shinona.sessions.v1.TranscriptSyncRequest.known_turns:type_name -> shinona.sessions.v1.TurnVersion
+	2,  // 19: shinona.sessions.v1.TranscriptSyncResponse.session:type_name -> shinona.sessions.v1.SessionSummary
+	4,  // 20: shinona.sessions.v1.TranscriptSyncResponse.sandbox_settings:type_name -> shinona.sessions.v1.SandboxSettings
+	5,  // 21: shinona.sessions.v1.TranscriptSyncResponse.changed_turns:type_name -> shinona.sessions.v1.Turn
+	3,  // 22: shinona.sessions.v1.TranscriptSyncResponse.last_options:type_name -> shinona.sessions.v1.RunOptions
+	0,  // 23: shinona.sessions.v1.TranscriptSyncResponse.stop_code:type_name -> shinona.sessions.v1.TranscriptStopCode
+	24, // [24:24] is the sub-list for method output_type
+	24, // [24:24] is the sub-list for method input_type
+	24, // [24:24] is the sub-list for extension type_name
+	24, // [24:24] is the sub-list for extension extendee
+	0,  // [0:24] is the sub-list for field type_name
 }
 
 func init() { file_session_transfer_proto_init() }
@@ -1575,7 +1799,7 @@ func file_session_transfer_proto_init() {
 	file_session_transfer_proto_msgTypes[0].OneofWrappers = []any{}
 	file_session_transfer_proto_msgTypes[2].OneofWrappers = []any{}
 	file_session_transfer_proto_msgTypes[3].OneofWrappers = []any{}
-	file_session_transfer_proto_msgTypes[9].OneofWrappers = []any{
+	file_session_transfer_proto_msgTypes[10].OneofWrappers = []any{
 		(*TranscriptExportFrame_Header)(nil),
 		(*TranscriptExportFrame_Turn)(nil),
 		(*TranscriptExportFrame_End)(nil),
@@ -1586,7 +1810,7 @@ func file_session_transfer_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_session_transfer_proto_rawDesc), len(file_session_transfer_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   15,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -43,10 +43,29 @@ export interface Project {
   name: string
 }
 
+export interface SystemMessage {
+  kind: string
+  title?: string
+  reason?: string
+  source?: string
+  webhookId?: string
+  webhookName?: string
+  caller?: string
+  callerAgentId?: string
+  taskId?: string
+  method?: string
+  path?: string
+  contentType?: string
+  callCount?: number
+  maxCalls?: number
+  pathHops?: string[]
+}
+
 export interface Turn {
   id: string
   sequence: number
   prompt: string
+  system?: SystemMessage | null
   status: RunStatus
   policy: Policy | null
   output: string
@@ -118,6 +137,11 @@ export interface ComposerRunOptions {
   thinking: string
   mcpServers: string[]
   arrowJs: boolean
+  a2a?: boolean
+  webhook?: boolean
+  tools?: string[]
+  customTools?: boolean
+  systemPrompt?: string
 }
 
 export interface ComposerPayload extends ComposerRunOptions {

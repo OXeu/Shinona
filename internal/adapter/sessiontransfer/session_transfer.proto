@@ -23,6 +23,11 @@ message RunOptions {
   repeated string mcp_servers = 4;
   reserved 5;
   bool arrow_js = 6;
+  bool a2a = 7;
+  bool webhook = 8;
+  repeated string tools = 9;
+  bool custom_tools = 10;
+  string system_prompt = 11;
 }
 
 message SandboxSettings {
@@ -48,6 +53,24 @@ message Turn {
   int32 context_window = 15;
   ContextUsage live_context = 16;
   TokenUsage token_usage = 17;
+  optional SystemMessage system = 18;
+}
+
+message SystemMessage {
+  string kind = 1;
+  string title = 2;
+  string reason = 3;
+  string source = 4;
+  string webhook_id = 5;
+  string webhook_name = 6;
+  string caller = 7;
+  string caller_agent_id = 8;
+  string task_id = 9;
+  string method = 10;
+  string path = 11;
+  string content_type = 12;
+  int64 call_count = 13;
+  int64 max_calls = 14;
 }
 
 message TokenUsage {

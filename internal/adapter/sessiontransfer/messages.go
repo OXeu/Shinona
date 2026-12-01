@@ -25,7 +25,9 @@ func RunOptions(options *run.Options) *sessionpb.RunOptions {
 		return nil
 	}
 	return &sessionpb.RunOptions{Model: options.Model, Permission: options.Permission,
-		Thinking: options.Thinking, McpServers: options.SelectedMCPServers(), ArrowJs: options.ArrowJS}
+		Thinking: options.Thinking, McpServers: options.SelectedMCPServers(), ArrowJs: options.ArrowJS,
+		A2A: options.A2A, Webhook: options.Webhook, Tools: options.Tools, CustomTools: options.CustomTools,
+		SystemPrompt: options.SystemPrompt}
 }
 
 func Turn(item run.Run) *sessionpb.Turn {
@@ -34,6 +36,7 @@ func Turn(item run.Run) *sessionpb.Turn {
 		Status: string(item.Status), Policy: optionalText(string(item.Policy)), Output: item.Output,
 		CreatedAt: item.CreatedAt.Format(time.RFC3339Nano), UpdatedAt: item.UpdatedAt.Format(time.RFC3339Nano),
 		Model: item.Payload.Options.Model, ContextTokens: int32(item.ContextTokens), ContextWindow: int32(item.ContextWindow),
+		System:      systemMessage(item.Payload.System),
 		LiveContext: contextUsage(item.LiveContext),
 		Attachments: make([]string, len(item.Payload.Images)),
 		Steering:    steeringMessages(item.Steering),
@@ -52,6 +55,30 @@ func Turn(item run.Run) *sessionpb.Turn {
 		result.Parts[i] = turnPart(part)
 	}
 	return result
+}
+
+func systemMessage(message *run.SystemMessage) *sessionpb.SystemMessage {
+	if message == nil {
+		return nil
+	}
+	return &sessionpb.SystemMessage{
+		Kind: message.Kind, Title: message.Title, Reason: message.Reason, Source: message.Source,
+		WebhookId: message.WebhookID, WebhookName: message.WebhookName, Caller: message.Caller,
+		CallerAgentId: message.CallerAgentID, TaskId: message.TaskID, Method: message.Method,
+		Path: message.Path, ContentType: message.ContentType, CallCount: message.CallCount, MaxCalls: message.MaxCalls,
+	}
+}
+
+func DecodeSystemMessage(message *sessionpb.SystemMessage) *run.SystemMessage {
+	if message == nil {
+		return nil
+	}
+	return &run.SystemMessage{
+		Kind: message.Kind, Title: message.Title, Reason: message.Reason, Source: message.Source,
+		WebhookID: message.WebhookId, WebhookName: message.WebhookName, Caller: message.Caller,
+		CallerAgentID: message.CallerAgentId, TaskID: message.TaskId, Method: message.Method,
+		Path: message.Path, ContentType: message.ContentType, CallCount: message.CallCount, MaxCalls: message.MaxCalls,
+	}
 }
 
 func contextUsage(usage run.ContextUsage) *sessionpb.ContextUsage {
