@@ -11,9 +11,10 @@ import (
 )
 
 const (
-	maxCachedTerminals = 256
-	terminalIdleTTL    = 30 * time.Second
-	terminalSettledTTL = 60 * time.Second
+	maxCachedTerminals        = 256
+	terminalIdleTTL           = 30 * time.Second
+	terminalSettledTTL        = 60 * time.Second
+	terminalStartingPollDelay = 20 * time.Millisecond
 )
 
 var terminalPollDelays = [...]time.Duration{
@@ -330,7 +331,9 @@ func (s *Service) runTerminalWorker(ctx context.Context, entry *cachedTerminal, 
 			continue
 		}
 		delay := terminalPollDelays[idle]
-		if len(result.Data) > 0 || result.State == TerminalStarting {
+		if result.State == TerminalStarting {
+			idle, delay = 0, terminalStartingPollDelay
+		} else if len(result.Data) > 0 {
 			idle, delay = 0, terminalPollDelays[0]
 		} else {
 			idle = min(idle+1, len(terminalPollDelays)-1)

@@ -105,6 +105,36 @@ func TestStartTerminalProvisionsWorkspace(t *testing.T) {
 	}
 }
 
+func TestStartTerminalPollsEvery20msWhileStarting(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		service, provider, _ := newTerminalTestService(t)
+		provider.exec = func(_ context.Context, cmd sandbox.Command) (sandbox.Result, error) {
+			if cmd.Args[2] == "terminal-create" {
+				return sandbox.Result{Stdout: "OK\ntab 2 starting\n"}, nil
+			}
+			assertTerminalCommand(t, cmd, "terminal-poll", terminalTestSession, terminalTestID, "0")
+			if provider.inspections.Load() == 1 {
+				return terminalFrame(TerminalStarting, 0, "", false, 0), nil
+			}
+			return terminalFrame(TerminalRunning, 2, "hi", false, 0), nil
+		}
+		if _, err := service.StartTerminal(t.Context(), terminalTestOwner, terminalTestSession, sandbox.TerminalSize{}); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		assertTerminalPoll(t, service, 0, TerminalPollResult{State: TerminalStarting})
+
+		time.Sleep(20*time.Millisecond - time.Nanosecond)
+		synctest.Wait()
+		if got := provider.inspections.Load(); got != 1 {
+			t.Fatalf("sandbox polls before 20ms = %d, want 1", got)
+		}
+		time.Sleep(time.Nanosecond)
+		synctest.Wait()
+		assertTerminalPoll(t, service, 0, TerminalPollResult{State: TerminalRunning, Offset: 2, Data: []byte("hi")})
+	})
+}
+
 func TestPollTerminalReadsOnlyMemory(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		release := make(chan struct{})
