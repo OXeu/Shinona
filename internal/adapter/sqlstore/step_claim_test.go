@@ -6,9 +6,24 @@ import (
 	"testing"
 	"time"
 
+	"github.com/OXeu/shinona/internal/dbtest"
 	"github.com/OXeu/shinona/internal/run"
 	"github.com/OXeu/shinona/internal/timing"
 )
+
+func TestClaimStepTruncatesMySQLStartTime(t *testing.T) {
+	if dbtest.Engine() != dbtest.EngineMySQL {
+		t.Skip("requires MySQL timestamp precision")
+	}
+	db := runtimeSessions(t, "session")
+	now := time.Date(2026, 12, 1, 0, 0, 0, 123456789, time.UTC)
+	appendRuntimeTurn(t, db.Conversations, "session", "turn", now, run.Payload{})
+	claimed := claimRuntimeTurn(t, db.Conversations, "turn", "worker", now, time.Minute)
+	want := now.Truncate(time.Microsecond)
+	if claimed.StartedAt == nil || !claimed.StartedAt.Equal(want) || !claimed.UpdatedAt.Equal(want) {
+		t.Fatalf("started_at = %v, updated_at = %v, want both %v", claimed.StartedAt, claimed.UpdatedAt, want)
+	}
+}
 
 func TestClaimStepCoordinatesInstancesAndPreservesSessionOrder(t *testing.T) {
 	db := runtimeSessions(t, "one", "two")

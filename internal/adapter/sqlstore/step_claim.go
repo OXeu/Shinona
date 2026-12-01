@@ -71,6 +71,11 @@ func (r *ConversationStore) ClaimStep(ctx context.Context, targetRunID, leaseOwn
 func (r *ConversationStore) claimCandidate(ctx context.Context, candidate stepCandidate, leaseOwner string,
 	now time.Time, leaseTTL time.Duration,
 ) (*run.Run, error) {
+	startedAt := now
+	if engineOf(r.db) == engineMySQL {
+		// The write callback cannot see timestamps inside SQL expressions.
+		startedAt = now.Truncate(time.Microsecond)
+	}
 	var item *run.Run
 	err := r.coordinationTransaction(ctx, func(tx *gorm.DB) error {
 		item = nil
@@ -99,7 +104,7 @@ func (r *ConversationStore) claimCandidate(ctx context.Context, candidate stepCa
 		}
 		if current.Status == run.Queued {
 			updates["status"] = run.Running
-			updates["started_at"] = gorm.Expr("COALESCE(started_at, ?)", now)
+			updates["started_at"] = gorm.Expr("COALESCE(started_at, ?)", startedAt)
 			updates["updated_at"] = now
 		} else {
 			// Discard partial output from the previous lease. Older checkpoints

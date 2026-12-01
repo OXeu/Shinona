@@ -35,7 +35,7 @@ Both builds must stay green. Use `//go:build !nosqlite` for tests that require t
 
 `SHINONA_DATABASE` accepts a SQLite path, `mysql://user:password@host:port/database`, or a `postgres://` or `postgresql://` URL. Define application tables and indexes in `internal/adapter/sqlstore/schema`, which renders them for each engine. `internal/adapter/sqlstore` manages engine-specific `schema_migrations` bookkeeping, legacy bootstrap migrations, the `instance_state` seed row, and session-list revision triggers.
 
-The MySQL write callbacks truncate timestamps to microsecond precision before persistence. They accept pointer destinations and apply truncation to the underlying row or each row in a batch.
+The MySQL write callbacks truncate timestamps to microsecond precision before persistence. They accept pointer destinations and apply truncation to the underlying row or each row in a batch. The SQL expression that sets a turn's start time during a claim uses the same precision.
 
 `SHINONA_TEST_MYSQL_DSN` and `SHINONA_TEST_POSTGRES_DSN` name the servers. The account in each DSN must be able to create and drop test
 databases. The MySQL image grants a named user one database only, so CI connects as `root`. PostgreSQL makes the user from
