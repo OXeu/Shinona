@@ -20,7 +20,12 @@ onUnmounted(() => observer?.disconnect())
   <div class="chat-frame" :data-centered="centered">
     <slot :inset="composerVisible && !centered ? inset + 40 : 0" />
     <slot name="before-composer" />
-    <div ref="composer" class="composer-overlay" :hidden="!composerVisible">
+    <div
+      v-show="composerVisible"
+      ref="composer"
+      class="composer-overlay"
+      :data-layout-hidden="!composerVisible"
+    >
       <slot name="composer" />
     </div>
     <slot name="after-composer" />
@@ -59,11 +64,11 @@ onUnmounted(() => observer?.disconnect())
   padding: clamp(20px, 6vh, 44px) 12px;
 }
 
-.chat-frame[data-centered='true'] > :deep(:nth-child(1 of :not([hidden]))) {
+.chat-frame[data-centered='true'] > :deep(:nth-child(1 of :not([data-layout-hidden='true']))) {
   margin-block-start: auto;
 }
 
-.chat-frame[data-centered='true'] > :deep(:nth-last-child(1 of :not([hidden]))) {
+.chat-frame[data-centered='true'] > :deep(:nth-last-child(1 of :not([data-layout-hidden='true']))) {
   margin-block-end: auto;
 }
 

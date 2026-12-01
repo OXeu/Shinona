@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, useId } from 'vue'
+import { computed, ref, useId } from 'vue'
 import { useRouter } from 'vue-router'
 
-import { messageFor } from '../../shared/errors'
 import { t } from '../../shared/i18n'
 import { notify } from '../../shared/notifications'
+import { useAsyncAction } from '../../shared/useAsyncAction'
+import UiConfirmDialog from '../../shared/ui/UiConfirmDialog.vue'
 import UiDialog from '../../shared/ui/UiDialog.vue'
 import UiDropdown from '../../shared/ui/UiDropdown.vue'
 import UiIcon from '../../shared/ui/UiIcon.vue'
@@ -14,7 +15,7 @@ import { UiBox, UiButton, UiForm, UiInline, UiSubheading } from '../../shared/ui
 import type { IconName } from '../../shared/ui/icons'
 import { allProjects, defaultProject, projectScopeKey, projectTargetId } from './projectScope'
 import type { ProjectScope } from './projectScope'
-import type { Project } from './sessionApi'
+import type { Project } from './sessionModels'
 import { useSessionStore } from './sessionStore'
 
 type ProjectChoice = { scope: ProjectScope; name: string; icon: IconName; project: Project | undefined }
@@ -23,12 +24,11 @@ const props = defineProps<{ hideAll?: boolean; compact?: boolean }>()
 const store = useSessionStore()
 const router = useRouter()
 const inputId = useId()
-const request = new AbortController()
 const dialogOpen = ref(false)
 const action = ref<'add' | 'rename' | 'remove'>('add')
 const target = ref<Project>()
 const name = ref('')
-const saving = ref(false)
+const { busy: saving, perform } = useAsyncAction('projects.updateFailed')
 
 const choices = computed(() => {
   const items: ProjectChoice[] = [
@@ -71,13 +71,10 @@ function choose(scope: ProjectScope, close: (restoreFocus?: boolean) => void) {
   close(true)
 }
 
-async function save() {
-  if (saving.value) return
+function save() {
   const item = target.value
   const operation = action.value
-  const { signal } = request
-  saving.value = true
-  try {
+  return perform(async (signal) => {
     let saved = false
     if (operation === 'add') saved = await store.createProject(name.value, signal, !props.hideAll)
     else if (item && operation === 'rename') saved = await store.renameProject(item.id, name.value, signal)
@@ -85,14 +82,30 @@ async function save() {
     if (!saved) return
     dialogOpen.value = false
     notify.success(t(operation === 'add' ? 'projects.added' : operation === 'rename' ? 'projects.renamed' : 'projects.removed'))
-  } catch (error) {
-    if (!signal.aborted) notify.error(messageFor(error, operation === 'add' ? 'projects.addFailed' : 'projects.updateFailed'))
-  } finally {
-    saving.value = false
-  }
+  }, operation === 'add' ? 'projects.addFailed' : 'projects.updateFailed')
 }
 
-onUnmounted(() => request.abort())
+function chooseProjectAction(
+  next: 'rename' | 'remove',
+  project: Project | undefined,
+  close: (restoreFocus?: boolean) => void,
+  closeActions: () => void,
+) {
+  closeActions()
+  close(true)
+  openDialog(next, project)
+}
+
+function openSandbox(project: ProjectScope, close: () => void, closeActions: () => void) {
+  closeActions()
+  close()
+  manageSandbox(project)
+}
+
+function addProject(close: (restoreFocus?: boolean) => void) {
+  close(true)
+  openDialog('add')
+}
 </script>
 
 <template>
@@ -120,10 +133,10 @@ onUnmounted(() => request.abort())
             @click="choose(item.scope, close)"
           >
             <UiIcon :name="item.icon" /> <UiInline class="project-option-name">{{ item.name }}</UiInline>
-            <UiIcon class="menu-tail" name="check-line" :hidden="item.key !== selectedKey" />
+            <UiIcon v-show="item.key === selectedKey" class="menu-tail" name="check-line" />
           </UiButton>
           <UiMoreMenu
-            :hidden="item.scope.kind === 'all'"
+            v-show="item.scope.kind !== 'all'"
             :label="t('projects.actionsFor', { name: item.name })"
             boundary=".project-options"
             :disabled="saving"
@@ -131,21 +144,21 @@ onUnmounted(() => request.abort())
             <template #default="{ close: closeActions }">
               <UiButton
                 class="menu-item"
-                @click="closeActions(); close(); manageSandbox(item.scope)"
+                @click="openSandbox(item.scope, close, closeActions)"
               >
                 <UiIcon name="terminal-box-line" /> {{ t('sandbox.manage') }}
               </UiButton>
               <UiButton
+                v-show="item.project"
                 class="menu-item"
-                :hidden="!item.project"
-                @click="closeActions(); close(true); openDialog('rename', item.project)"
+                @click="chooseProjectAction('rename', item.project, close, closeActions)"
               >
                 <UiIcon name="edit-line" /> {{ t('projects.rename') }}
               </UiButton>
               <UiButton
+                v-show="item.project"
                 class="menu-item danger"
-                :hidden="!item.project"
-                @click="closeActions(); close(true); openDialog('remove', item.project)"
+                @click="chooseProjectAction('remove', item.project, close, closeActions)"
               >
                 <UiIcon name="delete-bin-line" /> {{ t('projects.remove') }}
               </UiButton>
@@ -153,32 +166,37 @@ onUnmounted(() => request.abort())
           </UiMoreMenu>
         </UiBox>
       </UiBox>
-      <UiButton class="menu-item" @click="close(true); openDialog('add')">
+      <UiButton class="menu-item" @click="addProject(close)">
         <UiIcon name="add-line" /> {{ t('projects.add') }}
       </UiButton>
     </template>
   </UiDropdown>
 
-  <UiDialog v-model="dialogOpen" :label="dialogTitle">
+  <UiDialog v-if="action !== 'remove'" v-model="dialogOpen" :label="dialogTitle">
     <UiSubheading>{{ dialogTitle }}</UiSubheading>
     <UiForm @submit.prevent="save">
-      <UiBox :hidden="action === 'remove'">
-        <UiInput
-          :id="inputId"
-          v-model="name"
-          :label="t('projects.name')"
-          autofocus
-        />
-      </UiBox>
-      <UiBox class="dialog-message" :hidden="action !== 'remove'">
-        {{ t('projects.confirmRemove', { name: target?.name ?? '' }) }}
-      </UiBox>
+      <UiInput
+        :id="inputId"
+        v-model="name"
+        :label="t('projects.name')"
+        autofocus
+      />
       <UiBox class="form-actions">
         <UiButton class="secondary-button" :disabled="saving" @click="dialogOpen = false">{{ t('common.cancel') }}</UiButton>
         <UiButton type="submit" :disabled="saving">{{ action === 'rename' ? t('projects.saveName') : dialogTitle }}</UiButton>
       </UiBox>
     </UiForm>
   </UiDialog>
+  <UiConfirmDialog
+    v-else
+    v-model="dialogOpen"
+    :title="dialogTitle"
+    :message="t('projects.confirmRemove', { name: target?.name ?? '' })"
+    :busy="saving"
+    dismiss-while-busy
+    spacing="form"
+    @confirm="save"
+  />
 </template>
 
 <style lang="less" scoped>

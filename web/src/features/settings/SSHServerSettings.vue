@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, useId, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 
-import { messageFor } from '../../shared/errors'
 import { t } from '../../shared/i18n'
 import { notify } from '../../shared/notifications'
-import UiDialog from '../../shared/ui/UiDialog.vue'
+import { useAsyncAction } from '../../shared/useAsyncAction'
+import UiConfirmDialog from '../../shared/ui/UiConfirmDialog.vue'
 import UiFilePicker from '../../shared/ui/UiFilePicker.vue'
 import UiInput from '../../shared/ui/UiInput.vue'
 import UiSecretPaste from '../../shared/ui/UiSecretPaste.vue'
@@ -16,13 +16,11 @@ import type { SSHServer, SSHServerInput } from './settingsApi'
 const props = defineProps<{ active: boolean }>()
 const servers = defineModel<SSHServer[]>({ required: true })
 const prefix = useId()
-const request = new AbortController()
 const draft = ref<SSHServerInput>()
 const removing = ref<SSHServer>()
 const removeOpen = ref(false)
-const submitting = ref(false)
+const { busy, perform } = useAsyncAction('settings.saveFailed')
 const testing = ref<SSHServer>()
-const busy = computed(() => submitting.value || !!testing.value)
 const readingKey = ref(false)
 const maxKeyBytes = 64 << 10
 const hostFingerprintCommand = 'ssh-keygen -l -E sha256 -f /etc/ssh/ssh_host_ed25519_key.pub'
@@ -52,70 +50,62 @@ async function readKey(file: File) {
   }
 }
 
-async function save() {
-  if (!draft.value || busy.value || !canSave.value) return
-  const { signal } = request
-  submitting.value = true
-  try {
-    const saveSshServer = await settingsApi.saveSSHServer(draft.value, signal)
+function save() {
+  const input = draft.value
+  if (!input || !canSave.value) return
+  return perform(async (signal) => {
+    const saved = await settingsApi.saveSSHServer(input, signal)
     if (signal.aborted) return
-    servers.value = [...servers.value.filter((server) => server.id !== saveSshServer.id), saveSshServer]
+    servers.value = [...servers.value.filter((server) => server.id !== saved.id), saved]
       .sort((a, b) => a.name.localeCompare(b.name))
     draft.value = undefined
     notify.success(t('settings.saved'))
-  } catch (error) {
-    if (!signal.aborted) notify.error(messageFor(error, 'settings.saveFailed'))
-  } finally {
-    submitting.value = false
-  }
+  })
 }
 
-async function testConnection(server: SSHServer, privateKey = '') {
-  if (busy.value || readingKey.value) return
-  const { signal } = request
-  testing.value = server
-  try {
-    await settingsApi.testSSHServer({ ...server, privateKey }, signal)
-    if (!signal.aborted) notify.success(t('ssh.testSucceeded'))
-  } catch (error) {
-    if (!signal.aborted) notify.error(messageFor(error, 'ssh.testFailed'))
-  } finally {
-    testing.value = undefined
-  }
+function testConnection(server: SSHServer, privateKey = '') {
+  if (readingKey.value) return
+  return perform(async (signal) => {
+    testing.value = server
+    try {
+      await settingsApi.testSSHServer({ ...server, privateKey }, signal)
+      if (!signal.aborted) notify.success(t('ssh.testSucceeded'))
+    } finally {
+      testing.value = undefined
+    }
+  }, 'ssh.testFailed')
 }
 
 function testDraft() {
   if (draft.value) return testConnection(draft.value, draft.value.privateKey)
 }
 
-async function remove() {
-  if (!removing.value || busy.value) return
-  const { signal } = request
-  const id = removing.value.id
-  submitting.value = true
-  try {
+function confirmRemove(server: SSHServer) {
+  removing.value = server
+  removeOpen.value = true
+}
+
+function remove() {
+  const id = removing.value?.id
+  if (id === undefined) return
+  return perform(async (signal) => {
     await settingsApi.removeSSHServer(id, signal)
     if (signal.aborted) return
     servers.value = servers.value.filter((server) => server.id !== id)
     if (draft.value?.id === id) draft.value = undefined
     removeOpen.value = false
     notify.success(t('ssh.removed'))
-  } catch (error) {
-    if (!signal.aborted) notify.error(messageFor(error, 'settings.saveFailed'))
-  } finally {
-    submitting.value = false
-  }
+  })
 }
 
 watch(() => props.active, (active) => {
   if (!active) draft.value = undefined
 })
-onUnmounted(() => request.abort())
 </script>
 
 <template>
-  <UiSection :hidden="!active" :aria-label="t('ssh.servers')">
-    <UiList class="servers" :hidden="!servers.length">
+  <UiSection v-show="active" :aria-label="t('ssh.servers')">
+    <UiList v-show="servers.length" class="servers">
       <UiListItem v-for="server in servers" :key="server.id" class="server">
         <UiBox>
           <UiInline class="server-name">{{ server.name }}</UiInline>
@@ -126,13 +116,13 @@ onUnmounted(() => request.abort())
             {{ t(testing === server ? 'ssh.testing' : 'ssh.test') }}
           </UiButton>
           <UiButton class="secondary-button" :disabled="busy" @click="edit(server)">{{ t('common.edit') }}</UiButton>
-          <UiButton class="secondary-button" :disabled="busy" @click="removing = server; removeOpen = true">
+          <UiButton class="secondary-button" :disabled="busy" @click="confirmRemove(server)">
             {{ t('common.remove') }}
           </UiButton>
         </UiBox>
       </UiListItem>
     </UiList>
-    <UiButton :hidden="!!draft" :disabled="busy" @click="edit()">{{ t('ssh.add') }}</UiButton>
+    <UiButton v-show="!draft" :disabled="busy" @click="edit()">{{ t('ssh.add') }}</UiButton>
     <UiForm
       v-if="draft"
       @submit.prevent="save"
@@ -207,19 +197,18 @@ onUnmounted(() => request.abort())
           {{ t(testing === draft ? 'ssh.testing' : 'ssh.test') }}
         </UiButton>
         <UiButton type="submit" :disabled="busy || readingKey || !canSave">
-          {{ t(submitting ? 'settings.saving' : 'settings.save') }}
+          {{ t(busy && !testing ? 'settings.saving' : 'settings.save') }}
         </UiButton>
       </UiBox>
     </UiForm>
   </UiSection>
-  <UiDialog v-model="removeOpen" :busy="busy" :label="t('ssh.remove')">
-    <UiSubheading>{{ t('ssh.remove') }}</UiSubheading>
-    <UiBox class="dialog-message">{{ t('ssh.confirmRemove', { name: removing?.name ?? '' }) }}</UiBox>
-    <UiBox class="form-actions">
-      <UiButton class="secondary-button" :disabled="busy" @click="removeOpen = false">{{ t('common.cancel') }}</UiButton>
-      <UiButton :disabled="busy" @click="remove">{{ t('ssh.remove') }}</UiButton>
-    </UiBox>
-  </UiDialog>
+  <UiConfirmDialog
+    v-model="removeOpen"
+    :title="t('ssh.remove')"
+    :message="t('ssh.confirmRemove', { name: removing?.name ?? '' })"
+    :busy="busy"
+    @confirm="remove"
+  />
 </template>
 
 <style scoped lang="less">

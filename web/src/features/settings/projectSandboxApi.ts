@@ -1,7 +1,7 @@
 import { apiPeekJSON } from '../../shared/sandboxPeek'
 import { projectTargetId } from '../sessions/projectScope'
 import type { ProjectTarget } from '../sessions/projectScope'
-import type { Project } from '../sessions/sessionApi'
+import type { Project } from '../sessions/sessionModels'
 
 export interface ProjectSandboxConfig {
   provider: string

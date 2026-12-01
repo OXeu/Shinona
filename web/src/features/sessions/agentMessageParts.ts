@@ -1,5 +1,5 @@
 import type { IconName } from '../../shared/ui/icons'
-import type { Turn, TurnPart } from './sessionApi'
+import type { Turn, TurnPart } from './sessionModels'
 
 export type ToolCategory = 'command' | 'read' | 'change' | 'tool' | 'thinking'
 type Part = TurnPart & { index: number }
@@ -22,13 +22,19 @@ export function toolCategory(name: string | undefined): ToolCategory {
   }
 }
 
-export function messageChunks({ parts, status, output }: Pick<Turn, 'parts' | 'status' | 'output'>): Chunk[] {
-  let foldBefore = -1
-  if (status === 'SUCCEEDED') {
-    foldBefore = output.trim()
-      ? parts.length
-      : parts.findLastIndex((part) => part.kind === 'text' && !!part.text?.trim())
-  }
+export function isBodyTextPart(part: TurnPart): boolean {
+  return part.kind === 'text' && !!part.text?.trim()
+}
+
+export function unfoldedSucceededIndex({ output, parts }: Pick<Turn, 'output' | 'parts'>): number {
+  return output.trim() ? -1 : parts.findLastIndex(isBodyTextPart)
+}
+
+export function messageChunks(turn: Pick<Turn, 'parts' | 'status' | 'output'>): Chunk[] {
+  const { parts, status, output } = turn
+  const foldBefore = status === 'SUCCEEDED'
+    ? (output.trim() ? parts.length : unfoldedSucceededIndex(turn))
+    : -1
   const chunks: Chunk[] = []
   for (const [index, part] of parts.entries()) {
     if (part.kind === 'failure') continue

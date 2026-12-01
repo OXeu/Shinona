@@ -1,7 +1,7 @@
 import { HttpError } from '../../shared/http'
 import { RetryBackoff } from '../../shared/retryBackoff'
 import { sessionApi } from './sessionApi'
-import type { AgentSession, Policy } from './sessionApi'
+import type { AgentSession, Policy } from './sessionModels'
 
 const pollInterval = 2_500
 const nonRetryableStatuses = new Set([400, 403, 413, 415])

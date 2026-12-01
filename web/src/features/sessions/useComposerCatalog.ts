@@ -6,7 +6,7 @@ import { t } from '../../shared/i18n'
 import { notify } from '../../shared/notifications'
 import { RetryBackoff } from '../../shared/retryBackoff'
 import { sessionApi } from './sessionApi'
-import type { ComposerDefaults, ComposerOptions } from './sessionApi'
+import type { ComposerDefaults, ComposerOptions } from './sessionModels'
 
 export function useComposerCatalog(unauthorized: () => void) {
   const catalog = ref<ComposerOptions>({ defaultModel: '', models: [], modelsLoading: false, mcpServers: [] })

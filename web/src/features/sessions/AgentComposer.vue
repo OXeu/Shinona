@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, useTemplateRef } from 'vue'
 
-import { languageTag, t } from '../../shared/i18n'
+import { formatCompactTokens, formatNumber } from '../../shared/formatters'
+import { t } from '../../shared/i18n'
 import UiDropdown from '../../shared/ui/UiDropdown.vue'
 import UiIcon from '../../shared/ui/UiIcon.vue'
 import UiIconButton from '../../shared/ui/UiIconButton.vue'
@@ -15,11 +16,10 @@ import ComposerPluginSelector from './ComposerPluginSelector.vue'
 import PendingMessages from './PendingMessages.vue'
 import { resolveComposerDefaults, runningAction } from './composerPreferences'
 import type { ComposerSelection } from './composerPreferences'
-import { formatCompactTokens } from './presentation'
 import type {
   AgentSession, ComposerAction, ComposerDefaults, ComposerOptions, ComposerPayload, ComposerRunOptions,
   ImageAttachment, PendingAction, PendingMessage,
-} from './sessionApi'
+} from './sessionModels'
 import { useSessionStore } from './sessionStore'
 import { useComposerAttachments } from './useComposerAttachments'
 
@@ -133,9 +133,8 @@ const contextUsage = computed(() => {
 const usage = computed(() => {
   const { tokens, window } = contextUsage.value
   if (!tokens) return ''
-  const number = new Intl.NumberFormat(languageTag())
-  const used = number.format(tokens)
-  return window ? t('composer.contextUsage', { used, total: number.format(window) }) : t('composer.contextTokens', { used })
+  const used = formatNumber(tokens)
+  return window ? t('composer.contextUsage', { used, total: formatNumber(window) }) : t('composer.contextTokens', { used })
 })
 const usageValue = computed(() => {
   const { tokens, window } = contextUsage.value
@@ -198,6 +197,12 @@ function keydown(event: KeyboardEvent) {
   send(keyboardAction.value)
 }
 
+
+function chooseAction(action: ComposerAction | 'stop', close: (restoreFocus?: boolean) => void) {
+  close(true)
+  if (action === 'stop') stop()
+  else send(action)
+}
 </script>
 
 <template>
@@ -214,7 +219,7 @@ function keydown(event: KeyboardEvent) {
     @dragover.prevent
     @drop.prevent="drop"
   >
-    <UiBox class="composer-images" :hidden="!images.length">
+    <UiBox v-show="images.length" class="composer-images">
       <UiBox
         v-for="(image, index) in images"
         :key="index"
@@ -269,8 +274,8 @@ function keydown(event: KeyboardEvent) {
       </UiBox>
       <UiBox class="composer-submit">
         <UiInline
+          v-show="usageValue"
           class="composer-context"
-          :hidden="!usageValue"
           :title="usage"
           :aria-label="usage"
         >
@@ -292,9 +297,9 @@ function keydown(event: KeyboardEvent) {
             <UiIcon :name="primaryAction === 'stop' ? 'stop-circle-line' : primaryAction === 'queue' ? 'list-check-3' : 'arrow-up-line'" />
           </UiButton>
           <UiDropdown
+            v-show="actionMenuAvailable"
             ref="actionMenu"
             :label="t('composer.otherAction')"
-            :hidden="!actionMenuAvailable"
             :disabled="!actionMenuAvailable"
             boundary=".composer-toolbar"
             side="top"
@@ -307,9 +312,11 @@ function keydown(event: KeyboardEvent) {
               </UiBox>
             </template>
             <template #default="{ close }">
-              <UiButton class="menu-item" @click="close(true); send('queue')">{{ label('queue') }}</UiButton>
-              <UiButton class="menu-item" :disabled="!canSend('steer')" @click="close(true); send('steer')">{{ label('steer') }}</UiButton>
-              <UiButton class="menu-item" :disabled="!stopTarget" @click="close(true); stop()">{{ label('stop') }}</UiButton>
+              <UiButton class="menu-item" @click="chooseAction('queue', close)">{{ label('queue') }}</UiButton>
+              <UiButton class="menu-item" :disabled="!canSend('steer')" @click="chooseAction('steer', close)">
+                {{ label('steer') }}
+              </UiButton>
+              <UiButton class="menu-item" :disabled="!stopTarget" @click="chooseAction('stop', close)">{{ label('stop') }}</UiButton>
             </template>
           </UiDropdown>
         </UiBox>

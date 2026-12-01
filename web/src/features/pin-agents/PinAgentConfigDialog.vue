@@ -10,19 +10,19 @@ import UiIcon from '../../shared/ui/UiIcon.vue'
 import UiInput from '../../shared/ui/UiInput.vue'
 import UiTextarea from '../../shared/ui/UiTextarea.vue'
 import { UiBox, UiButton, UiForm, UiInline, UiSubheading } from '../../shared/ui/elements'
-import type { ComposerOptions, Project } from '../sessions/sessionApi'
+import type { ComposerOptions, Project } from '../sessions/sessionModels'
 import AgentCapabilitySwitches from '../sessions/AgentCapabilitySwitches.vue'
 import { thinkingChoices, useCapabilitySwitches } from '../sessions/agentCapabilities'
 import type { PinAgent } from './pinAgentApi'
 import { usePinAgentStore } from './pinAgentStore'
-import { usePinAgentDialog } from './usePinAgentDialog'
+import { useAsyncAction } from '../../shared/useAsyncAction'
 
 const props = defineProps<{ agent?: PinAgent | null; projects: Project[]; catalog: ComposerOptions }>()
 const emit = defineEmits<{ created: [id: string] }>()
 const open = defineModel<boolean>({ required: true })
 const store = usePinAgentStore()
 const field = useId()
-const { busy, perform } = usePinAgentDialog('pinAgents.saveFailed')
+const { busy, perform } = useAsyncAction('pinAgents.saveFailed')
 const initial = props.agent
 const draft = reactive({
   name: initial?.name ?? '',

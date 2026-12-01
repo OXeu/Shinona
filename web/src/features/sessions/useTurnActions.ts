@@ -8,7 +8,7 @@ import { projectTargetId } from './projectScope'
 import { sessionApi } from './sessionApi'
 import type {
   ComposerAction, ComposerPayload, ComposerRunOptions, ImageAttachment, PendingAction, PendingMessage, SessionSummary,
-} from './sessionApi'
+} from './sessionModels'
 import { useSessionStore } from './sessionStore'
 import type { useSessionTranscript } from './useSessionTranscript'
 

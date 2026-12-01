@@ -7,12 +7,12 @@ import UiInput from '../../shared/ui/UiInput.vue'
 import { UiBox, UiButton, UiForm, UiInline, UiSubheading } from '../../shared/ui/elements'
 import { pinAgentApi } from './pinAgentApi'
 import type { A2APeer } from './pinAgentApi'
-import { usePinAgentDialog } from './usePinAgentDialog'
+import { useAsyncAction } from '../../shared/useAsyncAction'
 
 const open = defineModel<boolean>({ required: true })
 const emit = defineEmits<{ added: [peer: A2APeer] }>()
 const field = useId()
-const { busy, perform } = usePinAgentDialog('pinAgents.a2a.actionFailed')
+const { busy, perform } = useAsyncAction('pinAgents.a2a.actionFailed')
 const cardUrl = ref('')
 const authToken = ref('')
 

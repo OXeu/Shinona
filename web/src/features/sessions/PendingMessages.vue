@@ -4,7 +4,7 @@ import { computed } from 'vue'
 import { t } from '../../shared/i18n'
 import UiIconButton from '../../shared/ui/UiIconButton.vue'
 import { UiBox, UiInline, UiList, UiListItem, UiPre, UiSection, UiSubheading } from '../../shared/ui/elements'
-import type { PendingAction, PendingMessage } from './sessionApi'
+import type { PendingAction, PendingMessage } from './sessionModels'
 
 const props = defineProps<{ messages: PendingMessage[]; hasActiveTurn: boolean; busy: boolean }>()
 const emit = defineEmits<{
@@ -19,7 +19,7 @@ const groups = computed(() => [
 
 <template>
   <UiSection
-    :hidden="!groups.length"
+    v-show="groups.length"
     class="pending-messages"
     tabindex="0"
     :aria-label="t('composer.pendingMessages')"
@@ -28,8 +28,8 @@ const groups = computed(() => [
       <UiSubheading class="pending-heading">{{ group.label }}</UiSubheading>
       <UiList class="pending-list" role="list" :aria-label="group.label">
         <UiListItem v-for="message in group.messages" :key="message.id" class="pending-message">
-          <UiPre :hidden="!message.prompt" class="pending-text">{{ message.prompt }}</UiPre>
-          <UiInline :hidden="message.kind === 'steering' || !message.attachments.length" class="pending-attachments">
+          <UiPre v-show="message.prompt" class="pending-text">{{ message.prompt }}</UiPre>
+          <UiInline v-show="message.kind !== 'steering' && message.attachments.length" class="pending-attachments">
             {{ t('composer.attached', { images: message.kind === 'queue' ? message.attachments.join(', ') : '' }) }}
           </UiInline>
           <UiBox class="pending-actions">

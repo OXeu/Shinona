@@ -1,5 +1,7 @@
 import { readonly, ref } from 'vue'
-import type { ComposerDefaults, ComposerOptions } from './sessionApi'
+import { storage } from '../../shared/storage'
+
+import type { ComposerDefaults, ComposerOptions } from './sessionModels'
 
 export function resolveComposerDefaults(catalog: ComposerOptions): ComposerDefaults {
   const saved = catalog.defaults
@@ -25,7 +27,7 @@ function sessionKey(owner: string, session: string) {
 
 export function readComposerSelection(owner: string, session: string): ComposerSelection {
   try {
-    const saved: unknown = JSON.parse(window.localStorage.getItem(sessionKey(owner, session)) ?? 'null')
+    const saved: unknown = JSON.parse(storage.get(sessionKey(owner, session)) ?? 'null')
     if (!saved || typeof saved !== 'object') return {}
     const result: ComposerSelection = {}
     for (const key of ['model', 'permission', 'thinking'] as const) {
@@ -44,25 +46,16 @@ export function readComposerSelection(owner: string, session: string): ComposerS
 }
 
 export function writeComposerSelection(owner: string, session: string, selection?: ComposerSelection) {
-  try {
-    const key = sessionKey(owner, session)
-    if (selection) window.localStorage.setItem(key, JSON.stringify(selection))
-    else window.localStorage.removeItem(key)
-  } catch {
-    // The store keeps the selection for the page if browser storage is disabled.
-  }
+  const key = sessionKey(owner, session)
+  if (selection) storage.set(key, JSON.stringify(selection))
+  else storage.remove(key)
 }
 
 export type RunningAction = 'queue' | 'steer'
 const key = 'shinona.runningAction'
 
 function readPreference(): RunningAction {
-  try {
-    if (window.localStorage.getItem(key) === 'steer') return 'steer'
-  } catch {
-    // A browser can disable storage.
-  }
-  return 'queue'
+  return storage.get(key) === 'steer' ? 'steer' : 'queue'
 }
 
 const selected = ref<RunningAction>(readPreference())
@@ -71,9 +64,5 @@ export const runningAction = readonly(selected)
 export function setRunningAction(value: string) {
   if (value !== 'queue' && value !== 'steer') return
   selected.value = value
-  try {
-    window.localStorage.setItem(key, value)
-  } catch {
-    // Use the selection for this page even without storage.
-  }
+  storage.set(key, value)
 }

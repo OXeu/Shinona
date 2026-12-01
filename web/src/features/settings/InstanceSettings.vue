@@ -106,15 +106,15 @@ function save() {
 
 <template>
   <UiSection
-    :hidden="!group || (section === 'mcp' ? !mcp : !props.fields.length)"
+    v-show="group && (section === 'mcp' ? mcp : props.fields.length)"
     :aria-label="group ? t(group.label) : undefined"
   >
     <McpManager
+      v-show="section === 'mcp'"
       v-model="mcp"
-      :hidden="section !== 'mcp'"
       :disabled="saving || fetching"
     />
-    <UiForm :hidden="section === 'mcp'" @submit.prevent="save">
+    <UiForm v-show="section !== 'mcp'" @submit.prevent="save">
       <InstanceSettingField
         v-for="{ field, label } in displayedFields"
         :key="field.key"
@@ -127,7 +127,7 @@ function save() {
         @clear="updateDraft(field.key, '')"
         @reset="updateDraft(field.key, null)"
       />
-      <UiSection class="provider-fields form-fields" :hidden="!e2b.length" :aria-label="t('sandbox.e2b')">
+      <UiSection v-show="e2b.length" class="provider-fields form-fields" :aria-label="t('sandbox.e2b')">
         <UiSubheading>{{ t('sandbox.e2b') }}</UiSubheading>
         <InstanceSettingField
           v-for="{ field, label } in e2b"
@@ -151,8 +151,8 @@ function save() {
           />
           <UiBox class="settings-input-actions">
             <UiButton
+              v-show="timeoutField?.overridden && drafts.e2bOnTimeout !== null"
               class="secondary-button"
-              :hidden="!timeoutField?.overridden || drafts.e2bOnTimeout === null"
               :disabled="saving || fetching"
               @click="updateDraft('e2bOnTimeout', null)"
             >
@@ -178,7 +178,7 @@ function save() {
           </UiBox>
         </UiDisclosure>
       </UiSection>
-      <UiBox class="form-fields" :hidden="section !== 'model'">
+      <UiBox v-show="section === 'model'" class="form-fields">
         <UiChoiceDropdown
           :label="t('settings.defaultModel')"
           :options="fetched"
@@ -192,8 +192,8 @@ function save() {
             {{ t(fetching ? 'composer.fetchingModels' : 'composer.fetchModels') }}
           </UiButton>
           <UiButton
+            v-show="modelsField?.overridden && drafts.modelId !== null"
             class="secondary-button"
-            :hidden="!modelsField?.overridden || drafts.modelId === null"
             :disabled="saving || fetching"
             @click="updateDraft('modelId', null)"
           >

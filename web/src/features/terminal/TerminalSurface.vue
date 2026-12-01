@@ -4,12 +4,14 @@ import { Terminal } from '@xterm/xterm'
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import '@xterm/xterm/css/xterm.css'
 
+import { usePageWake } from '../../shared/usePageWake'
+import { decodeBase64, encodeBase64 } from '../../shared/base64'
 import { HttpError } from '../../shared/http'
 import { t } from '../../shared/i18n'
 import { notify } from '../../shared/notifications'
 import { UiBox } from '../../shared/ui/elements'
 import { terminalApi } from './terminalApi'
-import { createTerminalInputQueue, createTerminalPoller, decodeBase64, encodeBase64 } from './terminalStream'
+import { createTerminalInputQueue, createTerminalPoller } from './terminalStream'
 
 const props = defineProps<{ sessionId: string; terminalId: string; active: boolean }>()
 const emit = defineEmits<{ settled: []; disconnected: []; unauthorized: [] }>()
@@ -184,8 +186,8 @@ function connect() {
 
 defineExpose({ terminalId: props.terminalId, connect, reconnectable })
 
+usePageWake({ visibility: updateVisibility })
 onMounted(() => {
-  document.addEventListener('visibilitychange', updateVisibility)
   updateVisibility()
   const element = surface.value
   if (!element) return
@@ -211,7 +213,6 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  document.removeEventListener('visibilitychange', updateVisibility)
   observer?.disconnect()
   cancelAnimationFrame(frame)
   stopConnection()

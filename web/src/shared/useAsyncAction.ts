@@ -1,10 +1,10 @@
 import { onScopeDispose, ref } from 'vue'
 
-import { messageFor } from '../../shared/errors'
-import type { MessageKey } from '../../shared/i18n'
-import { notify } from '../../shared/notifications'
+import { messageFor } from './errors'
+import type { MessageKey } from './i18n'
+import { notify } from './notifications'
 
-export function usePinAgentDialog(fallback: MessageKey) {
+export function useAsyncAction(fallback: MessageKey) {
   const busy = ref(false)
   const controller = new AbortController()
   const { signal } = controller
@@ -22,5 +22,5 @@ export function usePinAgentDialog(fallback: MessageKey) {
     }
   }
 
-  return { busy, perform }
+  return { busy, signal, perform }
 }

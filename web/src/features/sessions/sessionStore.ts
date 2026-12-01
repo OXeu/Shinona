@@ -9,7 +9,7 @@ import {
 } from './projectScope'
 import type { DraftProjectState, ProjectScope, ProjectTarget } from './projectScope'
 import { sessionApi } from './sessionApi'
-import type { Project, SessionSummary } from './sessionApi'
+import type { Project, SessionSummary } from './sessionModels'
 import type { SessionListSnapshot } from './sessionListApi'
 import { SessionListPolling } from './sessionListPolling'
 import { rememberTerminalTab } from '../terminal/terminalPreferences'
@@ -23,6 +23,7 @@ export const useSessionStore = defineStore('sessions', () => {
   const draftProjectState = shallowRef<DraftProjectState>(emptyDraftProjectState)
   const draftProject = computed(() => resolveDraftProject(draftProjectState.value))
   const account = ref<string>()
+  const activeAccount = computed(() => account.value)
   let version = 0
   let projectVersion = 0
   let refreshID = 0
@@ -187,7 +188,7 @@ export const useSessionStore = defineStore('sessions', () => {
   }
 
   return {
-    account, recent, projects, projectNames, selectedProject, draftProject,
+    account: activeAccount, recent, projects, projectNames, selectedProject, draftProject,
     composerSelection, chooseComposerOptions, moveDraftComposerOptions,
     useAccount, refresh, closePolling, selectProject, selectDraftProject,
     openSession, resolveSessionProject, leaveSession,

@@ -1,6 +1,9 @@
-import { commonPrefixUnits, parseMarkdownDocument } from '../../shared/markdown'
-import type { MarkdownDocument, RevealWave, TextRevealState } from '../../shared/markdown'
-import type { AgentSession, RunStatus, Turn, TurnPart } from './sessionApi'
+import { parseMarkdownDocument } from '../../shared/markdown'
+import type { MarkdownDocument } from '../../shared/markdown'
+import { commonPrefixUnits } from '../../shared/markdownReveal'
+import type { RevealWave, TextRevealState } from '../../shared/markdownReveal'
+import { isBodyTextPart, unfoldedSucceededIndex } from './agentMessageParts'
+import type { AgentSession, RunStatus, Turn, TurnPart } from './sessionModels'
 
 export const RUNNING_PACE_MS = 2_400
 export const SETTLE_CATCHUP_MS = 800
@@ -158,15 +161,6 @@ export function toTextRevealState(track: TextTrack): TextRevealState | undefined
     settled: track.settled,
     waves: track.waves.map((wave) => ({ ...wave })),
   }
-}
-
-export function isBodyTextPart(part: TurnPart): boolean {
-  return part.kind === 'text' && !!part.text?.trim()
-}
-
-export function unfoldedSucceededIndex(turn: Turn): number {
-  if (turn.output.trim()) return -1
-  return turn.parts.findLastIndex((part) => isBodyTextPart(part))
 }
 
 export function collectTurns(session: AgentSession): Turn[] {

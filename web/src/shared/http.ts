@@ -4,12 +4,9 @@ export class HttpError extends Error {
   }
 }
 
-export function navigateToOAuth(raw: string) {
-  const url = new URL(raw)
-  if (url.protocol !== 'https:' || url.username || url.password) {
-    throw new Error('Invalid OAuth destination.')
-  }
-  location.assign(url.href)
+export function withRequestTimeout(milliseconds: number, signal?: AbortSignal): AbortSignal {
+  const timeout = AbortSignal.timeout(milliseconds)
+  return signal ? AbortSignal.any([signal, timeout]) : timeout
 }
 
 export async function request(

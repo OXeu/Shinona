@@ -11,6 +11,7 @@ import { compileScript, parse } from 'vue/compiler-sfc'
 const modules = [
   new URL('../src/features/terminal/terminalStream.ts', import.meta.url),
   new URL('../src/features/terminal/terminalApi.ts', import.meta.url),
+  new URL('../src/shared/base64.ts', import.meta.url),
   new URL('../src/shared/http.ts', import.meta.url),
 ]
 const surfacePath = fileURLToPath(new URL('../src/features/terminal/TerminalSurface.vue', import.meta.url))

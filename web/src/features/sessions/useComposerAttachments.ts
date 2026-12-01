@@ -1,9 +1,10 @@
 import { onUnmounted, ref } from 'vue'
 import type { Ref } from 'vue'
 
+import { base64ByteLength, encodeBase64 } from '../../shared/base64'
 import { t } from '../../shared/i18n'
 import { isSupportedImageType } from '../../shared/imageFiles'
-import type { ImageAttachment } from './sessionApi'
+import type { ImageAttachment } from './sessionModels'
 
 export function useComposerAttachments(images: Ref<ImageAttachment[]>, busy: () => boolean, report: (message: string) => void) {
   const reading = ref(false)
@@ -21,23 +22,15 @@ export function useComposerAttachments(images: Ref<ImageAttachment[]>, busy: () 
     if (files.length) void attach(files)
   }
 
-  function attachment(file: File): Promise<ImageAttachment> {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader()
-      reader.onerror = () => reject(reader.error)
-      reader.onload = () => {
-        const data = typeof reader.result === 'string' ? reader.result.split(',')[1] : undefined
-        if (data) resolve({ name: Array.from(file.name).slice(0, 180).join('') || 'image', mediaType: file.type, data })
-        else reject(new Error('invalid image'))
-      }
-      reader.readAsDataURL(file)
-    })
+  async function attachment(file: File): Promise<ImageAttachment> {
+    const data = encodeBase64(new Uint8Array(await file.arrayBuffer()))
+    if (!data) throw new Error('invalid image')
+    return { name: Array.from(file.name).slice(0, 180).join('') || 'image', mediaType: file.type, data }
   }
 
   async function attach(files: File[]) {
     if (busy() || reading.value) return
-    const total = images.value.reduce((bytes, image) => bytes + Math.floor(image.data.length * 3 / 4) -
-      (image.data.endsWith('==') ? 2 : image.data.endsWith('=') ? 1 : 0), 0)
+    const total = images.value.reduce((bytes, image) => bytes + base64ByteLength(image.data), 0)
     if (files.length + images.value.length > 4 || total + files.reduce((bytes, file) => bytes + file.size, 0) > 4 * 1024 * 1024 ||
       files.some((file) => !isSupportedImageType(file.type) || file.size === 0)) {
       report(t('composer.invalidImages'))

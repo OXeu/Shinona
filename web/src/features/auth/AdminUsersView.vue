@@ -2,14 +2,15 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 
 import { messageFor } from '../../shared/errors'
+import { userInitials } from '../../shared/formatters'
 import { t } from '../../shared/i18n'
 import type { MessageKey } from '../../shared/i18n'
 import { notify } from '../../shared/notifications'
 import UiAvatar from '../../shared/ui/UiAvatar.vue'
-import UiDialog from '../../shared/ui/UiDialog.vue'
+import UiConfirmDialog from '../../shared/ui/UiConfirmDialog.vue'
 import UiMoreMenu from '../../shared/ui/UiMoreMenu.vue'
 import UiSearchField from '../../shared/ui/UiSearchField.vue'
-import { UiBox, UiButton, UiForm, UiHeading, UiInline, UiList, UiListItem, UiSubheading } from '../../shared/ui/elements'
+import { UiBox, UiButton, UiForm, UiHeading, UiInline, UiList, UiListItem } from '../../shared/ui/elements'
 import { accountApi } from './accountApi'
 import { useAuthStore } from './authStore'
 import type { User } from './authStore'
@@ -76,7 +77,8 @@ async function searchUsers() {
   await load(0)
 }
 
-function chooseAction(user: User, field: AccountAction) {
+function chooseAction(user: User, field: AccountAction, close: () => void) {
+  close()
   action.value = { user, field }
   accessOpen.value = true
 }
@@ -119,33 +121,33 @@ onUnmounted(() => request?.abort())
       <UiSearchField v-model="search" :label="t('adminUsers.search')" />
       <UiButton class="secondary-button" :disabled="loading" type="submit">{{ t('adminUsers.searchAction') }}</UiButton>
     </UiForm>
-    <UiInline class="admin-user-description" :hidden="!loaded || loading || !!users.length">{{ t('adminUsers.empty') }}</UiInline>
+    <UiInline v-show="loaded && !loading && !users.length" class="admin-user-description">{{ t('adminUsers.empty') }}</UiInline>
     <UiList class="admin-user-list" :aria-label="t('adminUsers.title')" :aria-busy="loading">
       <UiListItem v-for="user in users" :key="user.id" class="admin-user-row">
-        <UiAvatar :src="user.avatarUrl" :initials="userName(user).slice(0, 2).toUpperCase()" />
+        <UiAvatar :src="user.avatarUrl" :initials="userInitials(userName(user))" />
         <UiBox class="admin-user-identity">
           <UiInline>{{ userName(user) }}</UiInline>
           <UiInline
+            v-show="user.name && user.email"
             class="admin-user-description"
-            :hidden="!user.name || !user.email"
           >
             {{ user.email }}
           </UiInline>
         </UiBox>
-        <UiInline class="admin-user-description" :hidden="!user.disabled">{{ t('adminUsers.disabled') }}</UiInline>
+        <UiInline v-show="user.disabled" class="admin-user-description">{{ t('adminUsers.disabled') }}</UiInline>
         <UiInline class="admin-user-description">{{ t(user.admin ? 'adminUsers.admin' : 'adminUsers.member') }}</UiInline>
-        <UiBox :hidden="user.id === auth.user?.id">
+        <UiBox v-show="user.id !== auth.user?.id">
           <UiMoreMenu :label="t('adminUsers.access')" boundary=".app-main" :disabled="busy || loading">
             <template #default="{ close }">
-              <UiButton class="menu-item" @click="close(); chooseAction(user, 'admin')">{{ t(accessLabel(user, 'admin')) }}</UiButton>
-              <UiButton class="menu-item" @click="close(); chooseAction(user, 'disabled')">{{ t(accessLabel(user, 'disabled')) }}</UiButton>
-              <UiButton class="menu-item danger-text" @click="close(); chooseAction(user, 'delete')">{{ t('adminUsers.delete') }}</UiButton>
+              <UiButton class="menu-item" @click="chooseAction(user, 'admin', close)">{{ t(accessLabel(user, 'admin')) }}</UiButton>
+              <UiButton class="menu-item" @click="chooseAction(user, 'disabled', close)">{{ t(accessLabel(user, 'disabled')) }}</UiButton>
+              <UiButton class="menu-item danger-text" @click="chooseAction(user, 'delete', close)">{{ t('adminUsers.delete') }}</UiButton>
             </template>
           </UiMoreMenu>
         </UiBox>
       </UiListItem>
     </UiList>
-    <UiBox class="admin-users-header" :hidden="!total">
+    <UiBox v-show="total" class="admin-users-header">
       <UiInline class="admin-user-description">{{ pageLabel }}</UiInline>
       <UiBox class="admin-user-pagination">
         <UiButton class="secondary-button" :disabled="loading || !offset" @click="load(offset - limit)">
@@ -161,18 +163,15 @@ onUnmounted(() => request?.abort())
       </UiBox>
     </UiBox>
 
-    <UiDialog v-model="accessOpen" :label="actionLabel" :busy="busy">
-      <UiSubheading>{{ actionLabel }}</UiSubheading>
-      <UiInline class="dialog-message">
-        {{ t(deleting ? 'adminUsers.confirmDelete' : 'adminUsers.confirmAccess', { user: actionTarget }) }}
-      </UiInline>
-      <UiBox class="form-actions">
-        <UiButton class="ghost-button" :disabled="busy" @click="accessOpen = false">{{ t('common.cancel') }}</UiButton>
-        <UiButton :class="{ 'danger-text': deleting, 'ghost-button': deleting }" :disabled="busy" @click="updateAccess">
-          {{ actionLabel }}
-        </UiButton>
-      </UiBox>
-    </UiDialog>
+    <UiConfirmDialog
+      v-model="accessOpen"
+      :title="actionLabel"
+      :message="t(deleting ? 'adminUsers.confirmDelete' : 'adminUsers.confirmAccess', { user: actionTarget })"
+      :busy="busy"
+      :confirm-class="deleting ? 'danger-text ghost-button' : undefined"
+      cancel-class="ghost-button"
+      @confirm="updateAccess"
+    />
   </UiBox>
 </template>
 

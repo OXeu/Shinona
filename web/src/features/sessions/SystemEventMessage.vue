@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
 
-import { copyText as copyTextToClipboard } from '../../shared/clipboard'
+import { useCopyFeedback } from '../../shared/useCopyFeedback'
 import { t } from '../../shared/i18n'
 import type { MessageKey } from '../../shared/i18n'
 import { formatRelativeTime, formatTime } from '../../shared/time'
@@ -61,14 +61,11 @@ watch(() => props.text, () => {
   expanded.value = false
 })
 
-async function copy() {
-  try {
-    await copyTextToClipboard(props.text)
-    emit('copy')
-  } catch {
-    emit('error', t('chat.copyMessageFailed'))
-  }
-}
+const { copy } = useCopyFeedback({
+  failure: 'chat.copyMessageFailed',
+  onSuccess: () => emit('copy'),
+  onError: (message) => emit('error', message),
+})
 </script>
 
 <template>
@@ -102,7 +99,7 @@ async function copy() {
 
     <UiBox v-if="hasText" class="system-event-content">
       <UiInline v-if="collapsed" class="system-event-summary">{{ summary }}</UiInline>
-      <UiBox :id="bodyId" :hidden="collapsed">
+      <UiBox v-show="!collapsed" :id="bodyId">
         <UiMarkdown v-if="!collapsed && markdown" class="system-event-body" :text="text" />
         <UiPre v-else-if="!collapsed" class="system-event-body">{{ text }}</UiPre>
       </UiBox>
@@ -121,7 +118,7 @@ async function copy() {
           class="system-event-copy"
           icon="file-copy-line"
           :label="t('systemMessage.copy')"
-          @click="copy"
+          @click="copy(text)"
         />
       </UiBox>
     </UiBox>

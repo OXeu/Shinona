@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 
+import { encodeBase64 } from '../../shared/base64'
 import { messageFor } from '../../shared/errors'
+import { userInitials } from '../../shared/formatters'
 import { t } from '../../shared/i18n'
 import { isSupportedImageType } from '../../shared/imageFiles'
 import { notify } from '../../shared/notifications'
@@ -22,7 +24,7 @@ const avatarSource = computed(() => {
   if (avatar.value) return 'data:' + avatarType.value + ';base64,' + avatar.value
   return removeAvatar.value ? undefined : auth.user?.avatarUrl
 })
-const initials = computed(() => (nickname.value.trim() || auth.user?.email || '?').slice(0, 2).toUpperCase())
+const initials = computed(() => userInitials(nickname.value.trim() || auth.user?.email || '?'))
 const profileDirty = computed(() => nickname.value !== (auth.user?.name ?? '') || !!avatar.value || removeAvatar.value)
 
 async function selectAvatar(files: File[]) {
@@ -33,12 +35,7 @@ async function selectAvatar(files: File[]) {
     return
   }
   try {
-    const bytes = new Uint8Array(await file.arrayBuffer())
-    const parts: string[] = []
-    for (let offset = 0; offset < bytes.length; offset += 8192) {
-      parts.push(String.fromCharCode(...bytes.subarray(offset, offset + 8192)))
-    }
-    avatar.value = btoa(parts.join(''))
+    avatar.value = encodeBase64(new Uint8Array(await file.arrayBuffer()))
     avatarType.value = file.type
     removeAvatar.value = false
   } catch {
@@ -88,8 +85,8 @@ async function saveProfile() {
             @files="selectAvatar"
           />
           <UiButton
+            v-show="avatar || (auth.user?.hasAvatar && !removeAvatar)"
             class="secondary-button"
-            :hidden="!avatar && (!auth.user?.hasAvatar || removeAvatar)"
             :disabled="profileBusy"
             @click="resetAvatar"
           >

@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onUnmounted, ref, useId, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, useId, watch } from 'vue'
 
-import { copyText } from '../../shared/clipboard'
-import { languageTag, t } from '../../shared/i18n'
-import { notify } from '../../shared/notifications'
+import { useCopyFeedback } from '../../shared/useCopyFeedback'
+import { formatCompactTokens, formatList, formatNumber } from '../../shared/formatters'
+import { t } from '../../shared/i18n'
 import { formatRelativeTime, formatTime } from '../../shared/time'
 import UiDisclosure from '../../shared/ui/UiDisclosure.vue'
 import UiIcon from '../../shared/ui/UiIcon.vue'
@@ -14,8 +14,7 @@ import type { IconName } from '../../shared/ui/icons'
 import AgentActivityLabel from './AgentActivityLabel.vue'
 import AgentToolCall from './AgentToolCall.vue'
 import { activityCategories, activityIcons, hasSettled, messageChunks } from './agentMessageParts'
-import { formatCompactTokens } from './presentation'
-import type { Turn, TurnPart } from './sessionApi'
+import type { Turn, TurnPart } from './sessionModels'
 import type { TurnRevealState } from './transcriptPacer'
 
 const props = defineProps<{ turn: Turn; now: number; reveal?: TurnRevealState }>()
@@ -23,9 +22,13 @@ const AgentRichContent = defineAsyncComponent(() => import('./AgentRichContent.v
 const emit = defineEmits<{ error: [message: string] }>()
 const processId = useId()
 const openGroups = ref(new Set<number>())
-const copied = ref(false)
-let copiedTimer: number | undefined
-onUnmounted(() => window.clearTimeout(copiedTimer))
+const { copy: copyAnswer, copied } = useCopyFeedback({
+  success: 'chat.answerCopied',
+  failure: 'chat.copyFailed',
+  resetAfter: 1400,
+  onSuccess: () => emit('error', ''),
+  onError: (message) => emit('error', message),
+})
 const revealing = computed(() => !!props.reveal?.revealing)
 const settled = computed(() => hasSettled(props.turn) && !revealing.value)
 watch(settled, (isSettled) => {
@@ -48,8 +51,7 @@ const elapsed = computed(() => {
   const duration = Date.parse(props.turn.updatedAt) - Date.parse(props.turn.startedAt)
   if (!Number.isFinite(duration) || duration < 0) return t('chat.processCompleted')
   const seconds = Math.max(1, Math.round(duration / 1000))
-  const number = new Intl.NumberFormat(languageTag())
-  return t('chat.processDuration', { minutes: number.format(Math.floor(seconds / 60)), seconds: number.format(seconds % 60) })
+  return t('chat.processDuration', { minutes: formatNumber(Math.floor(seconds / 60)), seconds: formatNumber(seconds % 60) })
 })
 const displayedChunks = computed(() => chunks.value.map((chunk) => {
   if (chunk.kind !== 'process') return chunk
@@ -77,12 +79,12 @@ function activity(parts: TurnPart[], active: boolean) {
   if (active && category === 'thinking' && estimatedTokens) {
     return {
       icon: activityIcons.thinking,
-      text: t('chat.activeThinkingTokens', { count: new Intl.NumberFormat(languageTag()).format(estimatedTokens) }),
+      text: t('chat.activeThinkingTokens', { count: formatNumber(estimatedTokens) }),
     }
   }
   return {
     icon: activityIcons[category],
-    text: active ? t('chat.activeActivity', { activity: labels[0] ?? '' }) : new Intl.ListFormat(languageTag()).format(labels),
+    text: active ? t('chat.activeActivity', { activity: labels[0] ?? '' }) : formatList(labels),
   }
 }
 
@@ -91,29 +93,18 @@ function toggleGroup(index: number) {
   else openGroups.value.add(index)
 }
 
-async function copy() {
-  try {
-    await copyText(props.turn.output)
-    emit('error', '')
-    copied.value = true
-    window.clearTimeout(copiedTimer)
-    copiedTimer = window.setTimeout(() => {
-      copied.value = false
-    }, 1400)
-    notify.success(t('chat.answerCopied'))
-  } catch {
-    emit('error', t('chat.copyFailed'))
-  }
+function copy() {
+  return copyAnswer(props.turn.output, 'answer')
 }
 </script>
 
 <template>
   <UiBox class="agent-message">
-    <UiInline class="agent-completion-label" :hidden="!completed || !!lastProcess">{{ elapsed }}</UiInline>
+    <UiInline v-show="completed && !lastProcess" class="agent-completion-label">{{ elapsed }}</UiInline>
 
     <UiBox
+      v-show="displayedChunks.length"
       class="agent-process"
-      :hidden="!displayedChunks.length"
     >
       <template v-for="chunk in displayedChunks" :key="chunk.kind === 'process' ? chunk.index : chunk.part.index">
         <UiMarkdown
@@ -145,7 +136,7 @@ async function copy() {
             <UiInline v-else>{{ chunk.summary.text }}</UiInline>
             <UiIcon :name="openGroups.has(chunk.index) ? 'arrow-down-s-line' : 'arrow-right-s-line'" />
           </UiButton>
-          <UiBox :id="processId + '-' + chunk.index" class="agent-process-member" :hidden="!openGroups.has(chunk.index)">
+          <UiBox v-show="openGroups.has(chunk.index)" :id="processId + '-' + chunk.index" class="agent-process-member">
             <template v-for="part in openGroups.has(chunk.index) ? chunk.parts : []" :key="part.index">
               <UiMarkdown
                 v-if="part.kind === 'text'"
@@ -176,7 +167,7 @@ async function copy() {
     </UiBox>
 
     <UiBox
-      :hidden="!waiting"
+      v-show="waiting"
       class="agent-current-activity"
       role="group"
       :aria-label="t('chat.activeActivity', { activity: t('chat.activity.thinking') })"
@@ -185,22 +176,22 @@ async function copy() {
       <AgentActivityLabel :text="t('chat.activeActivity', { activity: t('chat.activity.thinking') })" />
     </UiBox>
     <UiMarkdown
+      v-show="turn.output"
       class="agent-answer"
-      :hidden="!turn.output"
       :text="turn.output"
       :reveal="reveal?.output"
     />
-    <UiBox class="agent-message-meta" :hidden="!settled">
-      <UiInline :hidden="!tokenUsage" class="agent-token-usage">{{ tokenUsage }}</UiInline>
+    <UiBox v-show="settled" class="agent-message-meta">
+      <UiInline v-show="tokenUsage" class="agent-token-usage">{{ tokenUsage }}</UiInline>
       <UiTime :datetime="turn.updatedAt" :title="formatTime(turn.updatedAt)">
         {{ formatRelativeTime(turn.updatedAt, now, { maxDays: 3 }) }}
       </UiTime>
       <UiIconButton
+        v-show="turn.output"
         class="message-action agent-copy"
         :icon="copied ? 'check-line' : 'file-copy-line'"
         :label="t('chat.copyAnswer')"
-        :data-copied="copied || undefined"
-        :hidden="!turn.output"
+        :data-copied="!!copied || undefined"
         @click="copy"
       />
     </UiBox>

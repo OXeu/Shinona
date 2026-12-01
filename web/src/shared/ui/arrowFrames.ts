@@ -1,5 +1,5 @@
 import assets from 'virtual:arrow-frame'
-import { request } from '../http'
+import { request, withRequestTimeout } from '../http'
 import { ArrowFrameSlots } from './arrowFrameSlots'
 
 const slots = new ArrowFrameSlots()
@@ -39,7 +39,7 @@ async function loadWasm(signal: AbortSignal) {
 
 function startSourceLoad(): SourceLoad {
   const controller = new AbortController()
-  const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)])
+  const signal = withRequestTimeout(10_000, controller.signal)
   const load: SourceLoad = {
     controller, pending: true, waiters: 0,
     promise: Promise.all([loadDocument(signal), loadWasm(signal)]).then(result => {

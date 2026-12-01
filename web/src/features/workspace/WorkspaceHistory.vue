@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 
-import { copyText } from '../../shared/clipboard'
+import { useCopyFeedback } from '../../shared/useCopyFeedback'
 import { languageTag, t } from '../../shared/i18n'
-import { notify } from '../../shared/notifications'
 import { formatTime } from '../../shared/time'
 import UiIcon from '../../shared/ui/UiIcon.vue'
 import UiIconButton from '../../shared/ui/UiIconButton.vue'
@@ -17,7 +16,10 @@ const emit = defineEmits<{ preview: [commit: GitCommit]; refresh: [] }>()
 const listSize = ref(58)
 const filter = ref('')
 const selectedHash = ref('')
-const copied = ref(false)
+const { copy, copied, clear: clearCopied } = useCopyFeedback({
+  success: 'repository.hashCopied',
+  failure: 'repository.copyHashFailed',
+})
 
 const visibleCommits = computed(() => {
   const language = languageTag()
@@ -33,18 +35,10 @@ watch(visibleCommits, (commits) => {
   }
 }, { immediate: true })
 
-watch(selectedCommit, () => {
-  copied.value = false
-})
+watch(selectedCommit, clearCopied)
 
-async function copyHash(hash: string) {
-  try {
-    await copyText(hash)
-    if (selectedCommit.value?.hash === hash) copied.value = true
-    notify.success(t('repository.hashCopied'))
-  } catch {
-    notify.error(t('repository.copyHashFailed'))
-  }
+function copyHash(hash: string) {
+  return copy(hash, () => selectedCommit.value?.hash === hash ? hash : undefined)
 }
 </script>
 

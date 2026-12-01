@@ -6,7 +6,7 @@ import UiIcon from '../../shared/ui/UiIcon.vue'
 import UiMoreMenu from '../../shared/ui/UiMoreMenu.vue'
 import UiSpinner from '../../shared/ui/UiSpinner.vue'
 import { UiButton, UiInline, UiList, UiListItem } from '../../shared/ui/elements'
-import type { SessionSummary } from '../sessions/sessionApi'
+import type { SessionSummary } from '../sessions/sessionModels'
 import type { PinAgent } from './pinAgentApi'
 import type { PinAgentAction } from './presentation'
 

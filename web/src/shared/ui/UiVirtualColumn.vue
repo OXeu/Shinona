@@ -81,10 +81,10 @@ onUnmounted(() => {
     tabindex="0"
     :aria-label="label"
   >
-    <div class="virtual-column-empty" :hidden="items.length > 0">
+    <div v-show="!items.length" class="virtual-column-empty">
       <slot name="empty" />
     </div>
-    <div class="virtual-column-list" :hidden="!items.length" :style="{ height: height + 'px' }">
+    <div v-show="items.length" class="virtual-column-list" :style="{ height: height + 'px' }">
       <div v-if="showStart" ref="start" class="virtual-column-start">
         <slot name="start" />
       </div>

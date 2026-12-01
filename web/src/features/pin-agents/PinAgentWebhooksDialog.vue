@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 
 import { t } from '../../shared/i18n'
 import { formatTime } from '../../shared/time'
+import UiConfirmDialog from '../../shared/ui/UiConfirmDialog.vue'
 import UiDialog from '../../shared/ui/UiDialog.vue'
 import UiIcon from '../../shared/ui/UiIcon.vue'
 import UiMoreMenu from '../../shared/ui/UiMoreMenu.vue'
@@ -14,11 +15,11 @@ import { pinAgentApi } from './pinAgentApi'
 import type { PinAgent, PinWebhook } from './pinAgentApi'
 import { webhookSecretLabels } from './presentation'
 import type { IssuedWebhook } from './presentation'
-import { usePinAgentDialog } from './usePinAgentDialog'
+import { useAsyncAction } from '../../shared/useAsyncAction'
 
 const props = defineProps<{ agent: PinAgent }>()
 const open = defineModel<boolean>({ required: true })
-const { busy, perform } = usePinAgentDialog('pinAgents.webhooks.actionFailed')
+const { busy, perform } = useAsyncAction('pinAgents.webhooks.actionFailed')
 const enabled = computed(() => props.agent.enabledPlugins?.includes('webhook') ?? false)
 const webhooks = ref<PinWebhook[]>([])
 const editing = ref<PinWebhook>()
@@ -89,6 +90,17 @@ watch(open, (opening) => {
   confirmOpen.value = false
 })
 onMounted(load)
+
+function chooseWebhookAction(
+  action: 'edit' | 'rotate' | 'delete',
+  hook: PinWebhook,
+  close: (restoreFocus?: boolean) => void,
+) {
+  close(true)
+  if (action === 'edit') openForm(hook)
+  else if (action === 'rotate') rotate(hook)
+  else askDelete(hook)
+}
 </script>
 
 <template>
@@ -151,22 +163,19 @@ onMounted(load)
             <template #default="{ close }">
               <UiButton
                 class="menu-item"
-                @click="close(true);
-                        openForm(hook)"
+                @click="chooseWebhookAction('edit', hook, close)"
               >
                 <UiIcon name="edit-line" /> {{ t('common.edit') }}
               </UiButton>
               <UiButton
                 class="menu-item"
-                @click="close(true);
-                        rotate(hook)"
+                @click="chooseWebhookAction('rotate', hook, close)"
               >
                 <UiIcon name="refresh-line" /> {{ t('pinAgents.webhooks.rotate') }}
               </UiButton>
               <UiButton
                 class="menu-item danger"
-                @click="close(true);
-                        askDelete(hook)"
+                @click="chooseWebhookAction('delete', hook, close)"
               >
                 <UiIcon name="delete-bin-line" /> {{ t('pinAgents.webhooks.delete') }}
               </UiButton>
@@ -192,12 +201,11 @@ onMounted(load)
     @created="created"
     @updated="updated"
   />
-  <UiDialog v-model="confirmOpen" :label="t('pinAgents.webhooks.delete')" :busy="busy">
-    <UiSubheading>{{ t('pinAgents.webhooks.delete') }}</UiSubheading>
-    <UiBox class="dialog-message">{{ t('pinAgents.webhooks.deleteConfirm', { name: removing?.name ?? '' }) }}</UiBox>
-    <UiBox class="form-actions">
-      <UiButton class="secondary-button" :disabled="busy" @click="confirmOpen = false">{{ t('common.cancel') }}</UiButton>
-      <UiButton :disabled="busy" @click="remove">{{ t('pinAgents.webhooks.delete') }}</UiButton>
-    </UiBox>
-  </UiDialog>
+  <UiConfirmDialog
+    v-model="confirmOpen"
+    :title="t('pinAgents.webhooks.delete')"
+    :message="t('pinAgents.webhooks.deleteConfirm', { name: removing?.name ?? '' })"
+    :busy="busy"
+    @confirm="remove"
+  />
 </template>

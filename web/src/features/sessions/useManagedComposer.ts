@@ -1,6 +1,6 @@
 import { computed } from 'vue'
 
-import type { ComposerRunOptions } from './sessionApi'
+import type { ComposerRunOptions } from './sessionModels'
 import { useCapabilitySwitches } from './agentCapabilities'
 
 export interface ManagedComposerSettings {

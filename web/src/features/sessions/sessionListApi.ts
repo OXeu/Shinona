@@ -1,7 +1,7 @@
-import { requestConditional } from '../../shared/http'
+import { requestConditional, withRequestTimeout } from '../../shared/http'
 import { projectTargetId } from './projectScope'
 import type { ProjectScope } from './projectScope'
-import type { Project, SessionSummary } from './sessionApi'
+import type { Project, SessionSummary } from './sessionModels'
 import { sessionRequestTimeout } from './sessionListWorkerMessages'
 
 interface SessionList {
@@ -44,27 +44,19 @@ export async function listSessions(
   signal?: AbortSignal,
 ): Promise<SessionListSnapshot> {
   signal?.throwIfAborted()
-  const controller = new AbortController()
-  const abort = () => controller.abort(signal?.reason)
-  signal?.addEventListener('abort', abort, { once: true })
-  const timeout = setTimeout(() => controller.abort(), sessionRequestTimeout)
   const query = new URLSearchParams({ delta: 'true' })
   if (project.kind !== 'all') query.set('projectId', projectTargetId(project) ?? '')
-  try {
-    const headers = { 'X-Shinona-Account': owner }
-    const response = await requestConditional('/api/v1/sessions?' + query, base?.etag, controller.signal, headers)
-    if (response.status === 304 && base) return base
-    const etag = response.headers.get('ETag') ?? undefined
-    const data = await response.json() as SessionList | SessionListPatch
-    if (!('delta' in data)) return { ...data, etag }
-    if (!base) throw new Error('Missing session list snapshot.')
-    return {
-      projects: applyPatch(base.projects, data.delta.projects),
-      sessions: applyPatch(base.sessions, data.delta.sessions),
-      etag,
-    }
-  } finally {
-    clearTimeout(timeout)
-    signal?.removeEventListener('abort', abort)
+  const headers = { 'X-Shinona-Account': owner }
+  const requestSignal = withRequestTimeout(sessionRequestTimeout, signal)
+  const response = await requestConditional('/api/v1/sessions?' + query, base?.etag, requestSignal, headers)
+  if (response.status === 304 && base) return base
+  const etag = response.headers.get('ETag') ?? undefined
+  const data = await response.json() as SessionList | SessionListPatch
+  if (!('delta' in data)) return { ...data, etag }
+  if (!base) throw new Error('Missing session list snapshot.')
+  return {
+    projects: applyPatch(base.projects, data.delta.projects),
+    sessions: applyPatch(base.sessions, data.delta.sessions),
+    etag,
   }
 }

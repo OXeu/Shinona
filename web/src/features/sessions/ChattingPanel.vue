@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, useTemplateRef, watch } from 'vue'
+import { computed, ref, useTemplateRef, watch } from 'vue'
 
-import { copyText } from '../../shared/clipboard'
+import { useCopyFeedback } from '../../shared/useCopyFeedback'
 import { t } from '../../shared/i18n'
 import { notify } from '../../shared/notifications'
 import UiChatFrame from '../../shared/ui/UiChatFrame.vue'
@@ -21,7 +21,7 @@ import type { SessionAction } from './presentation'
 import type {
   AgentSession, ComposerAction, ComposerDefaults, ComposerOptions, ComposerPayload, ComposerRunOptions,
   ImageAttachment, PendingAction, PendingMessage, SessionSummary, Turn,
-} from './sessionApi'
+} from './sessionModels'
 import { attachmentURL } from './sessionApi'
 import type { TurnRevealState } from './transcriptPacer'
 
@@ -75,8 +75,13 @@ const failureDialogOpen = ref(false)
 const failureDetail = ref('')
 const failureTurnId = ref('')
 const retryModel = ref('')
-const copiedId = ref<string | null>(null)
-let copiedTimer: number | undefined
+const { copy, copied: copiedId, clear: clearCopied } = useCopyFeedback({
+  success: 'chat.messageCopied',
+  failure: 'chat.copyMessageFailed',
+  resetAfter: 1400,
+  onSuccess: () => emit('error', 'copy', ''),
+  onError: (message) => emit('error', 'copy', message),
+})
 const composer = useTemplateRef('composer')
 const retryModels = computed(() => [
   { value: '', label: t('chat.retryCurrentModel') },
@@ -86,10 +91,8 @@ const canRetryFromDetails = computed(() => !!failureTurnId.value &&
   props.session?.turns.at(-1)?.id === failureTurnId.value && retryModels.value.length > 1)
 watch(() => props.session?.id, () => {
   failureDialogOpen.value = false
-  copiedId.value = null
-  window.clearTimeout(copiedTimer)
+  clearCopied()
 })
-onUnmounted(() => window.clearTimeout(copiedTimer))
 
 function failurePart(turn: Turn) {
   return turn.parts.findLast((part) => part.kind === 'failure')
@@ -125,22 +128,9 @@ function failureMessage(turn: Turn) {
   }
 }
 
-async function copyMessage(text: string, attachments?: string[], id?: string) {
-  try {
-    const names = attachments?.length ? t('composer.attached', { images: attachments.join(', ') }) : ''
-    await copyText([text, names].filter(Boolean).join('\n'))
-    emit('error', 'copy', '')
-    if (id) {
-      copiedId.value = id
-      window.clearTimeout(copiedTimer)
-      copiedTimer = window.setTimeout(() => {
-        if (copiedId.value === id) copiedId.value = null
-      }, 1400)
-    }
-    notify.success(t('chat.messageCopied'))
-  } catch {
-    emit('error', 'copy', t('chat.copyMessageFailed'))
-  }
+function copyMessage(text: string, attachments?: string[], id?: string) {
+  const names = attachments?.length ? t('composer.attached', { images: attachments.join(', ') }) : ''
+  return copy([text, names].filter(Boolean).join('\n'), id || undefined)
 }
 
 function systemEventCopied() {
@@ -216,8 +206,8 @@ const messages = computed(() => {
             </UiBox>
             <UiBox v-else-if="item.kind === 'user'" class="user-message">
               <UiBox class="message-body">
-                <UiPre :hidden="!item.text">{{ item.text }}</UiPre>
-                <UiBox class="user-message-images" :hidden="!item.attachments?.length">
+                <UiPre v-if="item.text">{{ item.text }}</UiPre>
+                <UiBox v-show="item.attachments?.length" class="user-message-images">
                   <UiImage
                     v-for="(name, index) in item.attachments"
                     :key="index"
@@ -231,10 +221,10 @@ const messages = computed(() => {
               </UiBox>
               <UiBox class="user-message-actions">
                 <UiIconButton
+                  v-show="item.turnId"
                   class="message-action user-message-revert"
                   icon="arrow-go-back-line"
                   :label="t('chat.revertMessage')"
-                  :hidden="!item.turnId"
                   :disabled="busy || !!session?.active"
                   @click="item.turnId && emit('revert', item.turnId)"
                 />
@@ -277,7 +267,7 @@ const messages = computed(() => {
           </UiBox>
         </template>
         <template #empty>
-          <UiBox class="conversation-intro" :hidden="hasSelection && (!session || !!session.turns.length)">
+          <UiBox v-show="!hasSelection || (session && !session.turns.length)" class="conversation-intro">
             <UiSubheading>{{ t(hasSelection ? 'chat.firstPrompt' : 'chat.start') }}</UiSubheading>
           </UiBox>
         </template>
@@ -285,7 +275,7 @@ const messages = computed(() => {
     </template>
 
     <template #before-composer>
-      <UiBox class="welcome-project" :hidden="hasSelection">
+      <UiBox v-show="!hasSelection" class="welcome-project" :data-layout-hidden="hasSelection">
         <SessionProjectPicker hide-all />
       </UiBox>
     </template>
@@ -313,7 +303,12 @@ const messages = computed(() => {
       />
     </template>
     <template #after-composer>
-      <UiSection class="welcome-recent" :aria-label="t('sessions.recent')" :hidden="!centered || !recent.length">
+      <UiSection
+        v-show="centered && recent.length"
+        class="welcome-recent"
+        :aria-label="t('sessions.recent')"
+        :data-layout-hidden="!centered || !recent.length"
+      >
         <SessionList
           :entries="recent"
           :now="now"
@@ -326,13 +321,13 @@ const messages = computed(() => {
   <UiDialog v-model="failureDialogOpen" :label="t('chat.failureDetails')">
     <UiSubheading>{{ t('chat.failureDetails') }}</UiSubheading>
     <UiPre class="failure-detail">{{ failureDetail }}</UiPre>
-    <UiBox :hidden="!canRetryFromDetails">
+    <UiBox v-show="canRetryFromDetails">
       <UiChoiceDropdown v-model="retryModel" :label="t('chat.retryModel')" :options="retryModels" />
     </UiBox>
     <UiBox class="form-actions">
       <UiButton class="secondary-button" @click="failureDialogOpen = false">{{ t('common.close') }}</UiButton>
       <UiButton
-        :hidden="!canRetryFromDetails"
+        v-show="canRetryFromDetails"
         :disabled="busy || !!session?.active"
         @click="retryFromDetails"
       >

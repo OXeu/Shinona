@@ -2,12 +2,13 @@
 import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
+import { usePageWake } from '../../shared/usePageWake'
 import { messageFor } from '../../shared/errors'
 import { HttpError } from '../../shared/http'
 import { t } from '../../shared/i18n'
 import { notify } from '../../shared/notifications'
 import UiChatFrame from '../../shared/ui/UiChatFrame.vue'
-import UiDialog from '../../shared/ui/UiDialog.vue'
+import UiConfirmDialog from '../../shared/ui/UiConfirmDialog.vue'
 import UiIcon from '../../shared/ui/UiIcon.vue'
 import UiSpinner from '../../shared/ui/UiSpinner.vue'
 import { UiBox, UiButton, UiSection, UiSubheading } from '../../shared/ui/elements'
@@ -158,17 +159,14 @@ let timer: ReturnType<typeof setInterval> | undefined
 function refresh() {
   void load()
 }
+usePageWake({ visibility: refresh, online: refresh })
 onMounted(() => {
   timer = setInterval(refresh, pollInterval)
-  document.addEventListener('visibilitychange', refresh)
-  window.addEventListener('online', refresh)
   refresh()
 })
 onScopeDispose(() => {
   scope.abort()
   clearInterval(timer)
-  document.removeEventListener('visibilitychange', refresh)
-  window.removeEventListener('online', refresh)
 })
 </script>
 
@@ -244,17 +242,13 @@ onScopeDispose(() => {
     v-model="dialogOpen"
     :agent="currentDialogAgent"
   />
-  <UiDialog
+  <UiConfirmDialog
     v-if="dialogAction === 'delete' && currentDialogAgent"
     v-model="dialogOpen"
-    :label="t('pinAgents.delete')"
+    :title="t('pinAgents.delete')"
+    :message="t('pinAgents.deleteConfirm', { name: currentDialogAgent.name })"
     :busy="removing"
-  >
-    <UiSubheading>{{ t('pinAgents.delete') }}</UiSubheading>
-    <UiBox class="dialog-message">{{ t('pinAgents.deleteConfirm', { name: currentDialogAgent.name }) }}</UiBox>
-    <UiBox class="form-actions">
-      <UiButton class="secondary-button" :disabled="removing" @click="dialogOpen = false">{{ t('common.cancel') }}</UiButton>
-      <UiButton :disabled="removing || currentDialogAgent.active" @click="remove">{{ t('pinAgents.delete') }}</UiButton>
-    </UiBox>
-  </UiDialog>
+    :confirm-disabled="currentDialogAgent.active"
+    @confirm="remove"
+  />
 </template>

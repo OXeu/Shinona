@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 
 import { t } from '../../shared/i18n'
+import UiConfirmDialog from '../../shared/ui/UiConfirmDialog.vue'
 import UiDialog from '../../shared/ui/UiDialog.vue'
 import UiIcon from '../../shared/ui/UiIcon.vue'
 import UiMoreMenu from '../../shared/ui/UiMoreMenu.vue'
@@ -13,12 +14,12 @@ import PinAgentPeerFormDialog from './PinAgentPeerFormDialog.vue'
 import { pinAgentApi } from './pinAgentApi'
 import type { A2APeer, A2ATarget, PinAgent } from './pinAgentApi'
 import { usePinAgentStore } from './pinAgentStore'
-import { usePinAgentDialog } from './usePinAgentDialog'
+import { useAsyncAction } from '../../shared/useAsyncAction'
 
 const props = defineProps<{ agent: PinAgent }>()
 const open = defineModel<boolean>({ required: true })
 const store = usePinAgentStore()
-const { busy, perform } = usePinAgentDialog('pinAgents.a2a.actionFailed')
+const { busy, perform } = useAsyncAction('pinAgents.a2a.actionFailed')
 const enabled = computed(() => props.agent.enabledPlugins?.includes('a2a'))
 const peers = ref<A2APeer[]>([])
 const targets = ref<A2ATarget[]>([])
@@ -78,7 +79,8 @@ function updatePeer(id: string, patch: { enabled?: boolean; refresh?: boolean })
   })
 }
 
-function removePeer(id: string) {
+function removePeer(id: string, close: (restoreFocus?: boolean) => void) {
+  close(true)
   void perform(async (signal) => {
     await pinAgentApi.removePeer(id, signal)
     if (signal.aborted) return
@@ -94,6 +96,11 @@ watch(open, (opening) => {
 })
 onMounted(load)
 watch(enabled, load)
+
+function refreshPeer(id: string, close: (restoreFocus?: boolean) => void) {
+  close(true)
+  updatePeer(id, { refresh: true })
+}
 </script>
 
 <template>
@@ -197,15 +204,13 @@ watch(enabled, load)
               <template #default="{ close }">
                 <UiButton
                   class="menu-item"
-                  @click="close(true);
-                          updatePeer(peer.id, { refresh: true })"
+                  @click="refreshPeer(peer.id, close)"
                 >
                   <UiIcon name="refresh-line" /> {{ t('pinAgents.a2a.refreshPeer') }}
                 </UiButton>
                 <UiButton
                   class="menu-item danger"
-                  @click="close(true);
-                          removePeer(peer.id)"
+                  @click="removePeer(peer.id, close)"
                 >
                   <UiIcon name="delete-bin-line" /> {{ t('pinAgents.a2a.removePeer') }}
                 </UiButton>
@@ -229,12 +234,11 @@ watch(enabled, load)
     </UiBox>
   </UiDialog>
   <PinAgentPeerFormDialog v-model="peerFormOpen" @added="peerAdded" />
-  <UiDialog v-model="rotateOpen" :label="t('pinAgents.a2a.rotateToken')" :busy="busy">
-    <UiSubheading>{{ t('pinAgents.a2a.rotateToken') }}</UiSubheading>
-    <UiBox class="dialog-message">{{ t('pinAgents.a2a.rotateTokenConfirm') }}</UiBox>
-    <UiBox class="form-actions">
-      <UiButton class="secondary-button" :disabled="busy" @click="rotateOpen = false">{{ t('common.cancel') }}</UiButton>
-      <UiButton :disabled="busy" @click="rotateToken">{{ t('pinAgents.a2a.rotateToken') }}</UiButton>
-    </UiBox>
-  </UiDialog>
+  <UiConfirmDialog
+    v-model="rotateOpen"
+    :title="t('pinAgents.a2a.rotateToken')"
+    :message="t('pinAgents.a2a.rotateTokenConfirm')"
+    :busy="busy"
+    @confirm="rotateToken"
+  />
 </template>

@@ -18,11 +18,16 @@ const props = defineProps<{
 const value = defineModel<string>({ required: true })
 const selected = computed(() => props.options.find((option) => option.value === value.value))
 const displayValue = computed(() => selected.value?.label ?? props.placeholder ?? t('common.unavailable'))
+
+function choose(option: string, close: (restoreFocus?: boolean) => void) {
+  value.value = option
+  close(true)
+}
 </script>
 
 <template>
   <UiBox :class="textTrigger ? 'choice-text' : 'field'">
-    <UiInline class="field-label" :hidden="textTrigger">{{ label }}</UiInline>
+    <UiInline v-show="!textTrigger" class="field-label">{{ label }}</UiInline>
     <UiDropdown
       class="choice-dropdown"
       :label="t('common.choiceSummary', { label, value: displayValue })"
@@ -45,13 +50,13 @@ const displayValue = computed(() => selected.value?.label ?? props.placeholder ?
           :lang="option.lang"
           class="menu-item"
           :aria-pressed="option.value === value"
-          @click="value = option.value; close(true)"
+          @click="choose(option.value, close)"
         >
           {{ option.label }}
           <UiIcon
+            v-show="option.value === value"
             class="menu-tail"
             name="check-line"
-            :hidden="option.value !== value"
           />
         </UiButton>
       </template>

@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
+import { usePageWake } from '../../shared/usePageWake'
 import { languageTag, t } from '../../shared/i18n'
 import UiSplitPanel from '../../shared/ui/UiSplitPanel.vue'
 import { UiBox } from '../../shared/ui/elements'
@@ -143,20 +144,15 @@ function resumeRequests() {
 
 const now = ref(Date.now())
 let clock: ReturnType<typeof setInterval> | undefined
+usePageWake({ visibility: resumeRequests, focus: resumeRequests, online: resumeRequests })
 onMounted(() => {
   clock = setInterval(() => {
     now.value = Date.now()
   }, 30_000)
-  document.addEventListener('visibilitychange', resumeRequests)
-  window.addEventListener('online', resumeRequests)
-  window.addEventListener('focus', resumeRequests)
   resumeRequests()
 })
 onUnmounted(() => {
   clearInterval(clock)
-  document.removeEventListener('visibilitychange', resumeRequests)
-  window.removeEventListener('online', resumeRequests)
-  window.removeEventListener('focus', resumeRequests)
 })
 </script>
 

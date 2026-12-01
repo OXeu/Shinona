@@ -12,7 +12,7 @@ import { useMediaQuery } from '../../shared/ui/useMediaQuery'
 import { thinkingChoices } from './agentCapabilities'
 import ComposerDefaultActions from './ComposerDefaultActions.vue'
 import ComposerOptionList from './ComposerOptionList.vue'
-import type { ComposerDefaults, ComposerOptions } from './sessionApi'
+import type { ComposerDefaults, ComposerOptions } from './sessionModels'
 
 const props = defineProps<{ models: ComposerOptions['models']; defaults?: ComposerDefaults | null; savingDefaults: boolean }>()
 const emit = defineEmits<{ saveDefaults: [options: ComposerDefaults]; reset: [] }>()
@@ -108,7 +108,7 @@ watch(sheetOpen, (open) => {
 <template>
   <UiBox class="composer-config">
     <UiDropdown
-      :hidden="mobile"
+      v-show="!mobile"
       :disabled="mobile"
       :label="t('common.choiceSummary', { label: t('composer.options'), value: configSummary })"
       boundary=".composer-toolbar"
@@ -152,10 +152,10 @@ watch(sheetOpen, (open) => {
         </ComposerDefaultActions>
         <UiBox
           v-for="(category, key) in categories"
+          v-show="active === key"
           :id="`${groupId}-${key}`"
           :key="key"
           class="config-choices"
-          :hidden="active !== key"
         >
           <ComposerOptionList
             v-model:query="query"
@@ -171,7 +171,7 @@ watch(sheetOpen, (open) => {
     </UiDropdown>
 
     <UiIconButton
-      :hidden="!mobile"
+      v-show="mobile"
       class="config-mobile-trigger"
       icon="brain-line"
       :label="t('common.choiceSummary', { label: t('composer.options'), value: configSummary })"

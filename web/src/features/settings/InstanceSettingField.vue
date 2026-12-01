@@ -31,16 +31,16 @@ const placeholder = computed(() => {
     />
     <UiBox class="settings-input-actions">
       <UiButton
+        v-show="secret && field.configured && draft !== '' && draft !== null"
         class="secondary-button"
-        :hidden="!secret || !field.configured || draft === '' || draft === null"
         :disabled="disabled"
         @click="emit('clear')"
       >
         {{ t('settings.clearSecret') }}
       </UiButton>
       <UiButton
+        v-show="field.overridden && draft !== null && (!secret || !resetLabel)"
         class="secondary-button"
-        :hidden="!field.overridden || draft === null || (secret && !!resetLabel)"
         :disabled="disabled"
         @click="emit('reset')"
       >

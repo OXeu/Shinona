@@ -13,12 +13,12 @@ watch(() => props.src, () => {
 
 <template>
   <UiInline class="ui-avatar" aria-hidden="true">
-    <UiInline class="avatar-initials" :hidden="loaded">{{ initials }}</UiInline>
+    <UiInline v-show="!loaded" class="avatar-initials">{{ initials }}</UiInline>
     <UiImage
+      v-show="loaded"
       :key="src"
       class="avatar-image"
       :src="src || undefined"
-      :hidden="!loaded"
       alt=""
       referrerpolicy="no-referrer"
       @load="loaded = true"

@@ -1,8 +1,9 @@
-import { onMounted, onUnmounted, shallowRef, watch } from 'vue'
+import { onUnmounted, shallowRef, watch } from 'vue'
 import type { Ref } from 'vue'
 
+import { usePageWake } from '../../shared/usePageWake'
 import { useMediaQuery } from '../../shared/ui/useMediaQuery'
-import type { AgentSession } from './sessionApi'
+import type { AgentSession } from './sessionModels'
 import { TranscriptPacer } from './transcriptPacer'
 import type { TurnRevealState } from './transcriptPacer'
 
@@ -75,18 +76,8 @@ export function usePacedTranscript(source: Readonly<Ref<AgentSession | null>>) {
     else stopFrame()
   }, { immediate: true })
 
-  onMounted(() => {
-    if (typeof document !== 'undefined') {
-      document.addEventListener('visibilitychange', handleVisibilityChange)
-    }
-  })
-
-  onUnmounted(() => {
-    stopFrame()
-    if (typeof document !== 'undefined') {
-      document.removeEventListener('visibilitychange', handleVisibilityChange)
-    }
-  })
+  usePageWake({ visibility: handleVisibilityChange })
+  onUnmounted(stopFrame)
 
   return { displayedSession, turnReveals }
 }

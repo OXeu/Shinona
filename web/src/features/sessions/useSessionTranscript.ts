@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { t } from '../../shared/i18n'
 import { notify } from '../../shared/notifications'
 import { sessionApi } from './sessionApi'
-import type { AgentSession, Policy, SessionSummary, Turn } from './sessionApi'
+import type { AgentSession, Policy, SessionSummary, Turn } from './sessionModels'
 import { useSessionStore } from './sessionStore'
 import { SessionUpdates } from './sessionUpdates'
 

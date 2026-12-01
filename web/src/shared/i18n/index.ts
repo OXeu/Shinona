@@ -1,5 +1,6 @@
 import { readonly, ref, shallowRef } from 'vue'
 
+import { storage } from '../storage'
 import { defaultLocale, interpolate, isLocale, languageTags, preferredLocale } from './locale'
 import type { Locale } from './locale'
 import type en_US from './locales/en_US.json'
@@ -47,12 +48,7 @@ function applyLocale(value: Locale, messages: Catalog) {
 export async function initializeLocale(): Promise<void> {
   const token = ++loadToken
   document.documentElement.lang = languageTag()
-  let saved: string | null = null
-  try {
-    saved = window.localStorage.getItem(storageKey)
-  } catch {
-    // Browsers may block access to storage.
-  }
+  const saved = storage.get(storageKey)
   let next = isLocale(saved) ? saved : preferredLocale(navigator.languages)
   let messages = await loadCatalog(next)
   if (!messages && next !== defaultLocale && token === loadToken) {
@@ -68,9 +64,5 @@ export async function setLocale(value: string): Promise<void> {
   const messages = await loadCatalog(value)
   if (!messages || token !== loadToken) return
   applyLocale(value, messages)
-  try {
-    window.localStorage.setItem(storageKey, value)
-  } catch {
-    // The selected language still applies to this page.
-  }
+  storage.set(storageKey, value)
 }

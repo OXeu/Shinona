@@ -10,13 +10,13 @@ import { pinAgentApi } from './pinAgentApi'
 import type { PinWebhook } from './pinAgentApi'
 import { webhookSecretLabels } from './presentation'
 import type { IssuedWebhook } from './presentation'
-import { usePinAgentDialog } from './usePinAgentDialog'
+import { useAsyncAction } from '../../shared/useAsyncAction'
 
 const props = defineProps<{ agentId: string; enabled: boolean; webhook?: PinWebhook }>()
 const emit = defineEmits<{ created: [issued: IssuedWebhook]; updated: [webhook: PinWebhook] }>()
 const open = defineModel<boolean>({ required: true })
 const field = useId()
-const { busy, perform } = usePinAgentDialog('pinAgents.webhooks.actionFailed')
+const { busy, perform } = useAsyncAction('pinAgents.webhooks.actionFailed')
 const name = ref('')
 const timeout = ref('3600')
 const maxCalls = ref('1')

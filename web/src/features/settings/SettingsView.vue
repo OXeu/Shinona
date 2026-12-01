@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
-import { messageFor } from '../../shared/errors'
 import { t } from '../../shared/i18n'
 import { notify } from '../../shared/notifications'
+import { useAsyncAction } from '../../shared/useAsyncAction'
 import UiChoiceDropdown from '../../shared/ui/UiChoiceDropdown.vue'
 import UiLanguagePicker from '../../shared/ui/UiLanguagePicker.vue'
 import { UiBox, UiButton, UiHeading, UiNav, UiSection } from '../../shared/ui/elements'
@@ -17,12 +17,11 @@ import type { SettingField, SSHServer } from './settingsApi'
 
 type Section = 'preferences' | 'model' | 'sandbox' | 'ssh' | 'mcp' | 'oauth'
 
-const savingInstance = ref(false)
+const { busy: savingInstance, signal, perform } = useAsyncAction('settings.saveFailed')
 const fields = ref<SettingField[]>([])
 const modelFields = ref<SettingField[]>([])
 const sshServers = ref<SSHServer[]>([])
 const mcp = ref<McpSettings | null>(null)
-const request = new AbortController()
 const route = useRoute()
 const router = useRouter()
 const active = ref<Section>(route.query.section === 'ssh' ? 'ssh' : 'preferences')
@@ -43,7 +42,7 @@ const runningActions = computed(() => [
   { value: 'steer', label: t('composer.steer') },
 ])
 async function load() {
-  const response = await settingsApi.load(request.signal)
+  const response = await settingsApi.load(signal)
   fields.value = response.applicationSettings
   modelFields.value = response.modelSettings
   mcp.value = response.mcpSettings
@@ -54,40 +53,34 @@ onMounted(async () => {
   try {
     await load()
     const { mcpOAuth, ...query } = route.query
-    if (!request.signal.aborted && (mcpOAuth === 'connected' || mcpOAuth === 'failed')) {
+    if (!signal.aborted && (mcpOAuth === 'connected' || mcpOAuth === 'failed')) {
       if (mcp.value) active.value = 'mcp'
       if (mcpOAuth === 'connected') notify.success(t('mcp.oauthConnected'))
       else notify.error(t('mcp.oauthFailed'))
       await router.replace({ query })
     }
   } catch {
-    if (!request.signal.aborted) notify.error(t('settings.loadFailed'))
+    if (!signal.aborted) notify.error(t('settings.loadFailed'))
   }
 })
-onUnmounted(() => request.abort())
 
-async function saveInstance(changes: { key: string; value: string | null }[]) {
-  if (savingInstance.value || !changes.length) return
-  savingInstance.value = true
-  try {
+function saveInstance(changes: { key: string; value: string | null }[]) {
+  if (!changes.length) return
+  return perform(async (signal) => {
     if (active.value === 'model') {
-      const updateModelSettings = await settingsApi.saveModel(changes, request.signal)
+      const updateModelSettings = await settingsApi.saveModel(changes, signal)
       modelFields.value = updateModelSettings
     } else {
-      const updateApplicationSettings = await settingsApi.save(changes, request.signal)
+      const updateApplicationSettings = await settingsApi.save(changes, signal)
       fields.value = updateApplicationSettings
     }
-    if (!request.signal.aborted) notify.success(t('settings.saved'))
+    if (!signal.aborted) notify.success(t('settings.saved'))
     try {
       await load()
     } catch {
-      if (!request.signal.aborted) notify.error(t('settings.refreshFailed'))
+      if (!signal.aborted) notify.error(t('settings.refreshFailed'))
     }
-  } catch (error) {
-    if (!request.signal.aborted) notify.error(messageFor(error, 'settings.saveFailed'))
-  } finally {
-    savingInstance.value = false
-  }
+  })
 }
 </script>
 
@@ -105,7 +98,7 @@ async function saveInstance(changes: { key: string; value: string | null }[]) {
         {{ section.label }}
       </UiButton>
     </UiNav>
-    <UiSection class="form-fields" :hidden="active !== 'preferences'" :aria-label="t('settings.preferences')">
+    <UiSection v-show="active === 'preferences'" class="form-fields" :aria-label="t('settings.preferences')">
       <UiLanguagePicker />
       <UiChoiceDropdown
         :label="t('composer.runningDefault')"

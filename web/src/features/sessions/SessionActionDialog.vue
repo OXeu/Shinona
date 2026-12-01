@@ -10,7 +10,7 @@ import { UiBox, UiButton, UiForm, UiSubheading } from '../../shared/ui/elements'
 import { sessionTitle } from './presentation'
 import type { SessionAction } from './presentation'
 import { sessionApi } from './sessionApi'
-import type { SessionSummary } from './sessionApi'
+import type { SessionSummary } from './sessionModels'
 import { useSessionStore } from './sessionStore'
 
 const emit = defineEmits<{ updated: [session: SessionSummary]; archived: [id: string] }>()
@@ -89,7 +89,7 @@ onUnmounted(() => request.abort())
   <UiDialog v-model="dialogOpen" :label="dialogTitle">
     <UiSubheading>{{ dialogTitle }}</UiSubheading>
     <UiForm @submit.prevent="save">
-      <UiBox :hidden="dialogAction !== 'rename'">
+      <UiBox v-show="dialogAction === 'rename'">
         <UiInput
           :id="inputId"
           v-model="title"
@@ -97,7 +97,7 @@ onUnmounted(() => request.abort())
           maxlength="80"
         />
       </UiBox>
-      <UiBox class="dialog-message" :hidden="dialogAction !== 'remove'">
+      <UiBox v-show="dialogAction === 'remove'" class="dialog-message">
         {{ t('sessions.archiveConfirm', { title: target ? sessionTitle(target) : '' }) }}
       </UiBox>
       <UiBox class="form-actions">

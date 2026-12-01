@@ -6,7 +6,7 @@ import UiDisclosure from '../../shared/ui/UiDisclosure.vue'
 import UiIcon from '../../shared/ui/UiIcon.vue'
 import { UiBox, UiInline, UiPre } from '../../shared/ui/elements'
 import { activityIcons, toolCategory } from './agentMessageParts'
-import type { TurnPart } from './sessionApi'
+import type { TurnPart } from './sessionModels'
 
 const props = defineProps<{ part: TurnPart }>()
 const category = computed(() => toolCategory(props.part.tool))
@@ -34,17 +34,17 @@ const input = computed(() => parsedInput.value ? JSON.stringify(parsedInput.valu
         <UiIcon :name="activityIcons[category]" />
         <UiInline class="agent-tool-name">{{ part.tool }}</UiInline>
         <UiInline class="agent-tool-preview" :title="detail">{{ detail }}</UiInline>
-        <UiInline class="agent-tool-status" :hidden="!failed">
+        <UiInline v-show="failed" class="agent-tool-status">
           {{ t('run.failed') }}
         </UiInline>
       </UiBox>
     </template>
     <UiBox class="agent-part-detail" :data-terminal="category === 'command'">
-      <UiBox :hidden="!input">
+      <UiBox v-show="input">
         <UiInline class="agent-part-label">{{ t('chat.toolInput') }}</UiInline>
         <UiPre>{{ input }}</UiPre>
       </UiBox>
-      <UiBox :hidden="!part.output">
+      <UiBox v-show="part.output">
         <UiInline class="agent-part-label">{{ t('chat.toolOutput') }}</UiInline>
         <UiPre>{{ part.output }}</UiPre>
       </UiBox>

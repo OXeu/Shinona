@@ -9,13 +9,13 @@ const { outputFiles } = await build({
     contents: `export { TranscriptPacer } from './src/features/sessions/transcriptPacer'
       export { usePacedTranscript } from './src/features/sessions/usePacedTranscript'
       export { default as UiMarkdown } from './src/shared/ui/UiMarkdown'
+      export { parseMarkdownDocument } from './src/shared/markdown'
       export {
-        parseMarkdownDocument,
         revealAlpha,
         segmentRevealText,
         sweepMaskStyle,
         visualLength,
-      } from './src/shared/markdown'
+      } from './src/shared/markdownReveal'
       export { createRenderer, h, nextTick, ref } from 'vue'`,
     resolveDir: fileURLToPath(new URL('../', import.meta.url)),
   },

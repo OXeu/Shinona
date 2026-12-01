@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, useId, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
+import { usePageWake } from '../../shared/usePageWake'
 import { HttpError } from '../../shared/http'
 import { t } from '../../shared/i18n'
 import { notify } from '../../shared/notifications'
@@ -14,7 +15,7 @@ import { UiBox, UiButton, UiInline, UiNav } from '../../shared/ui/elements'
 import SessionList from './SessionList.vue'
 import SessionProjectPicker from './SessionProjectPicker.vue'
 import type { SessionAction } from './presentation'
-import type { SessionSummary } from './sessionApi'
+import type { SessionSummary } from './sessionModels'
 import { useSessionStore } from './sessionStore'
 import { sessionPollInterval } from './sessionListWorkerMessages'
 
@@ -127,16 +128,11 @@ function startNewSession() {
 }
 
 watch(() => store.selectedProject, restart)
+usePageWake({ visibility: restart, focus: resumeOnFocus, online: restart })
 onMounted(() => {
-  document.addEventListener('visibilitychange', restart)
-  window.addEventListener('online', restart)
-  window.addEventListener('focus', resumeOnFocus)
   restart()
 })
 onUnmounted(() => {
-  document.removeEventListener('visibilitychange', restart)
-  window.removeEventListener('online', restart)
-  window.removeEventListener('focus', resumeOnFocus)
   listing?.abort()
   store.closePolling()
   clearTimeout(timer)
@@ -232,8 +228,8 @@ onUnmounted(() => {
             @action="(action, entry) => emit('action', action, entry)"
           />
           <UiButton
+            v-if="recent.length > 5 && !query.trim()"
             class="recent-toggle"
-            :hidden="recent.length <= 5 || !!query.trim()"
             :aria-expanded="recentOpen"
             @click="recentOpen = !recentOpen"
           >

@@ -4,6 +4,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import { useAuthStore } from '../features/auth/authStore'
 import { useWorkbench } from '../features/workbench/workbench'
+import { userInitials } from '../shared/formatters'
 import { t } from '../shared/i18n'
 import UiAvatar from '../shared/ui/UiAvatar.vue'
 import UiDropdown from '../shared/ui/UiDropdown.vue'
@@ -23,7 +24,7 @@ const {
 } = useWorkbench()
 
 const name = computed(() => auth.user?.name || auth.user?.email.split('@')[0] || t('common.account'))
-const initials = computed(() => name.value.slice(0, 2).toUpperCase())
+const initials = computed(() => userInitials(name.value))
 const title = computed(() => sessionHeader.value?.title.value ?? t('nav.agent'))
 const sessionsLabel = computed(() => {
   if (pinAgentPage.value) return t(sessionsOpen.value ? 'pinAgents.hide' : 'pinAgents.show')

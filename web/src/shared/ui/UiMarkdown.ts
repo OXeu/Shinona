@@ -1,17 +1,18 @@
 import { computed, defineComponent, h } from 'vue'
 import type { PropType, VNode } from 'vue'
 
+import { parseMarkdownDocument } from '../markdown'
+import type { MarkdownNode } from '../markdown'
 import {
   isRangeSettled,
-  parseMarkdownDocument,
   revealAlpha,
   revealMaxEdge,
   segmentRevealText,
   splitAtVisualOffset,
   sweepMaskStyle,
   visualLength,
-} from '../markdown'
-import type { MarkdownNode, TextRevealState } from '../markdown'
+} from '../markdownReveal'
+import type { TextRevealState } from '../markdownReveal'
 
 type Child = VNode | string
 

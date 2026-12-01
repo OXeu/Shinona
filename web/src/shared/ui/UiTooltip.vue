@@ -58,6 +58,11 @@ watch(open, (show, _, onCleanup) => {
     document.removeEventListener('keydown', escape)
   })
 }, { flush: 'post' })
+
+function focusTrigger() {
+  trigger.value?.focus()
+  focus()
+}
 </script>
 
 <template>
@@ -70,17 +75,17 @@ watch(open, (show, _, onCleanup) => {
       :aria-describedby="id"
       @focus="focus"
       @blur="focused = false"
-      @click="trigger?.focus(); focus()"
+      @click="focusTrigger()"
     >
       <UiIcon name="question-line" />
     </button>
     <span
+      v-show="open"
       :id="id"
       ref="popup"
       role="tooltip"
       class="tooltip-popup"
       :data-above="above"
-      :hidden="!open"
       :style="{ left: position.left + 'px', top: position.top + 'px' }"
     >
       <span class="tooltip-text">{{ text }}</span>

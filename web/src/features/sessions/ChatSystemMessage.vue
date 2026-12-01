@@ -16,18 +16,18 @@ const emit = defineEmits<{ retry: []; details: [] }>()
 
 <template>
   <UiBox class="chat-system-message" :data-tone="tone">
-    <UiIcon name="error-warning-line" :hidden="tone !== 'error'" />
+    <UiIcon v-show="tone === 'error'" name="error-warning-line" />
     <UiPre>{{ text }}</UiPre>
-    <UiBox class="system-message-actions" :hidden="!retryable && !showDetails">
+    <UiBox v-show="retryable || showDetails" class="system-message-actions">
       <UiButton
+        v-show="retryable"
         class="system-message-action"
-        :hidden="!retryable"
         :disabled="retryDisabled"
         @click="emit('retry')"
       >
         {{ retryLabel ?? t('chat.retryTurn') }}
       </UiButton>
-      <UiButton class="system-message-action" :hidden="!showDetails" @click="emit('details')">
+      <UiButton v-show="showDetails" class="system-message-action" @click="emit('details')">
         {{ t('chat.failureDetails') }}
       </UiButton>
     </UiBox>

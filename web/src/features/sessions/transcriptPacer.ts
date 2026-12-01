@@ -1,6 +1,7 @@
 import { parseMarkdownDocument } from '../../shared/markdown'
-import type { TextRevealState } from '../../shared/markdown'
-import type { AgentSession, RunStatus, Turn, TurnPart } from './sessionApi'
+import type { TextRevealState } from '../../shared/markdownReveal'
+import { isBodyTextPart, unfoldedSucceededIndex } from './agentMessageParts'
+import type { AgentSession, RunStatus, Turn, TurnPart } from './sessionModels'
 import {
   advanceTextTrack,
   advanceThinkingDetails,
@@ -8,7 +9,6 @@ import {
   collectTurns,
   createEmptyTrack,
   createTurnState,
-  isBodyTextPart,
   MAX_TICK_DT_MS,
   MIN_REMAINING_MS,
   MIN_UNITS_PER_SEC,
@@ -20,7 +20,6 @@ import {
   syncThinkingDetails,
   toTextRevealState,
   trackCoveredUnits,
-  unfoldedSucceededIndex,
   updateTextTrack,
 } from './transcriptTracks'
 import type { TurnPaceState } from './transcriptTracks'

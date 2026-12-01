@@ -24,12 +24,12 @@ const filtered = computed(() => {
 
 <template>
   <UiBox role="group" :aria-label="label" class="config-option-list">
-    <UiInline class="config-option-label" :hidden="!showLabel">{{ label }}</UiInline>
-    <UiBox :hidden="!searchable || !options.length">
+    <UiInline v-show="showLabel" class="config-option-label">{{ label }}</UiInline>
+    <UiBox v-show="searchable && options.length">
       <UiSearchField v-model="query" :label="t('composer.filterModels')" @keydown.enter.prevent />
     </UiBox>
     <UiBox class="config-option-rows">
-      <UiInline class="config-option-empty" :hidden="!!filtered.length">
+      <UiInline v-show="!filtered.length" class="config-option-empty">
         {{ emptyLabel && !options.length ? emptyLabel : t('composer.noMatchingModels') }}
       </UiInline>
       <UiButton
@@ -41,7 +41,7 @@ const filtered = computed(() => {
         @click="emit('select', option.value)"
       >
         <UiInline class="config-option-text">{{ option.label }}</UiInline>
-        <UiIcon :hidden="option.value !== selected" name="check-line" />
+        <UiIcon v-show="option.value === selected" name="check-line" />
       </UiButton>
     </UiBox>
   </UiBox>

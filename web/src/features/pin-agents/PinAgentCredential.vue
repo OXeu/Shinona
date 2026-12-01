@@ -1,20 +1,12 @@
 <script setup lang="ts">
-import { copyText } from '../../shared/clipboard'
+import { useCopyFeedback } from '../../shared/useCopyFeedback'
 import { t } from '../../shared/i18n'
-import { notify } from '../../shared/notifications'
 import UiIconButton from '../../shared/ui/UiIconButton.vue'
 import { UiBox, UiInline, UiPre } from '../../shared/ui/elements'
 
-const props = defineProps<{ label: string; value: string; copyLabel: string }>()
+defineProps<{ label: string; value: string; copyLabel: string }>()
 
-async function copy() {
-  try {
-    await copyText(props.value)
-    notify.success(t('chat.messageCopied'))
-  } catch {
-    notify.error(t('chat.copyMessageFailed'))
-  }
-}
+const { copy } = useCopyFeedback({ success: 'chat.messageCopied', failure: 'chat.copyMessageFailed' })
 </script>
 
 <template>
@@ -26,7 +18,7 @@ async function copy() {
         icon="file-copy-line"
         :label="copyLabel"
         :disabled="!value"
-        @click="copy"
+        @click="copy(value)"
       />
     </UiBox>
   </UiBox>

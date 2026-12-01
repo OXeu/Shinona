@@ -135,8 +135,8 @@ onBeforeUnmount(() => {
 <template>
   <div ref="container">
     <div ref="slot" class="arrow-slot" :style="{ height: height ? height + 'px' : undefined }" />
-    <span :hidden="!failed && !inactive && height > 0">{{ summary }}</span>
-    <UiButton :hidden="!inactive && !failed" @click="activate">
+    <span v-show="failed || inactive || height <= 0">{{ summary }}</span>
+    <UiButton v-show="inactive || failed" @click="activate">
       {{ t(failed ? 'common.retry' : 'chat.activateRichContent') }}
     </UiButton>
   </div>

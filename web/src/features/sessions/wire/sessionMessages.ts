@@ -1,6 +1,6 @@
 import type {
   ComposerRunOptions, Policy, RunStatus, SandboxSettings, SessionSummary, SystemMessage, Turn, TurnPart,
-} from '../sessionApi'
+} from '../sessionModels'
 import type {
   RunOptions, SandboxSettings as SettingsMessage, SessionSummary as SessionMessage,
   SystemMessage as SystemMessageWire, Turn as TurnMessage, TurnPart as PartMessage,

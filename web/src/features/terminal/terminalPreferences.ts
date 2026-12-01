@@ -1,3 +1,5 @@
+import { storage } from '../../shared/storage'
+
 const activeTabs = new Map<string, string>()
 
 function storageKey(owner: string, session: string) {
@@ -7,22 +9,13 @@ function storageKey(owner: string, session: string) {
 export function activeTerminalTab(owner: string | undefined, session: string) {
   if (!owner) return null
   const key = storageKey(owner, session)
-  try {
-    return window.localStorage.getItem(key)
-  } catch {
-    return activeTabs.get(key) ?? null
-  }
+  return storage.get(key, activeTabs.get(key) ?? null)
 }
 
 export function rememberTerminalTab(owner: string | undefined, session: string, tab: string | null) {
   if (!owner) return
   const key = storageKey(owner, session)
-  try {
-    if (tab) window.localStorage.setItem(key, tab)
-    else window.localStorage.removeItem(key)
-    activeTabs.delete(key)
-  } catch {
-    if (tab) activeTabs.set(key, tab)
-    else activeTabs.delete(key)
-  }
+  const saved = tab ? storage.set(key, tab) : storage.remove(key)
+  if (!saved && tab) activeTabs.set(key, tab)
+  else activeTabs.delete(key)
 }
