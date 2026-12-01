@@ -42,9 +42,9 @@ func runCommand(ctx context.Context, logger *slog.Logger, env environment, args 
 		}
 	}()
 
+	service := auth.New(repository.Accounts, uuid.NewString)
 	switch args[0] {
 	case "create-oidc-user":
-		service := auth.New(repository.Accounts, uuid.NewString)
 		identity := auth.Identity{Issuer: args[1], Subject: args[2], Email: args[3]}
 		user, err := service.CreateOIDCUser(ctx, identity)
 		if err != nil {
@@ -53,10 +53,9 @@ func runCommand(ctx context.Context, logger *slog.Logger, env environment, args 
 		_, err = fmt.Fprintln(output, user.ID)
 		return err
 	case "bind-oidc-user":
-		service := auth.New(repository.Accounts, uuid.NewString)
 		return service.BindOIDCUser(ctx, args[1], auth.Identity{Issuer: args[2], Subject: args[3]})
 	case "grant-admin", "revoke-admin":
-		return repository.Accounts.SetAdmin(ctx, args[1], args[0] == "grant-admin")
+		return service.SetAdmin(ctx, args[1], args[0] == "grant-admin")
 	default:
 		count, err := repository.Conversations.AdoptLegacy(ctx, args[1])
 		if err != nil {

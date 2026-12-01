@@ -44,6 +44,7 @@ type AccountAccess struct {
 }
 
 type AccountRepository interface {
+	SetAdmin(ctx context.Context, id string, admin bool) error
 	UpdateProfile(ctx context.Context, owner string, change ProfileChange) (User, error)
 	AccountAvatar(ctx context.Context, owner, version string) (*Avatar, error)
 	ListAccounts(ctx context.Context, search string, offset, limit int) (AccountPage, error)
@@ -61,7 +62,7 @@ func (s *Service) UpdateProfile(ctx context.Context, change ProfileChange) (User
 	if change.Avatar != nil && len(change.Avatar.Data) > 0 {
 		change.Avatar.Version = s.newID()
 	}
-	return s.repo.UpdateProfile(ctx, CurrentUser(ctx).ID, change)
+	return s.accounts.UpdateProfile(ctx, CurrentUser(ctx).ID, change)
 }
 
 func (s *Service) Avatar(ctx context.Context, owner, version string) (*Avatar, error) {
@@ -70,7 +71,7 @@ func (s *Service) Avatar(ctx context.Context, owner, version string) (*Avatar, e
 	if actor.ID != owner && !actor.Admin {
 		return nil, ErrAccountMissing
 	}
-	return s.repo.AccountAvatar(ctx, owner, version)
+	return s.accounts.AccountAvatar(ctx, owner, version)
 }
 
 func (s *Service) ListAccounts(ctx context.Context, search string, offset, limit int) (AccountPage, error) {
@@ -78,7 +79,12 @@ func (s *Service) ListAccounts(ctx context.Context, search string, offset, limit
 	if !CurrentUser(ctx).Admin {
 		return AccountPage{}, ErrAdminRequired
 	}
-	return s.repo.ListAccounts(ctx, strings.TrimSpace(search), offset, limit)
+	return s.accounts.ListAccounts(ctx, strings.TrimSpace(search), offset, limit)
+}
+
+// SetAdmin changes an account's administrator role from the operator CLI.
+func (s *Service) SetAdmin(ctx context.Context, id string, admin bool) error {
+	return s.accounts.SetAdmin(ctx, id, admin)
 }
 
 func (s *Service) SetAccountAccess(ctx context.Context, target string, access AccountAccess) (User, error) {
@@ -87,7 +93,7 @@ func (s *Service) SetAccountAccess(ctx context.Context, target string, access Ac
 	if err != nil {
 		return User{}, err
 	}
-	return s.repo.SetAccountAccess(ctx, actor, target, access)
+	return s.accounts.SetAccountAccess(ctx, actor, target, access)
 }
 
 func (s *Service) DeleteAccount(ctx context.Context, target string) error {
@@ -96,7 +102,7 @@ func (s *Service) DeleteAccount(ctx context.Context, target string) error {
 	if err != nil {
 		return err
 	}
-	return s.repo.DeleteAccount(ctx, actor, target)
+	return s.accounts.DeleteAccount(ctx, actor, target)
 }
 
 func managementActor(ctx context.Context, target string) (string, error) {

@@ -41,7 +41,6 @@ type Flow struct {
 }
 
 type Repository interface {
-	AccountRepository
 	OAuthUser(context.Context, Identity, string) (User, error)
 	CreateOIDCUser(context.Context, Identity, string) error
 	BindOIDCUser(context.Context, string, Identity) error
@@ -53,12 +52,16 @@ type Repository interface {
 }
 
 type Service struct {
-	repo  Repository
-	newID func() string
+	repo     Repository
+	accounts AccountRepository
+	newID    func() string
 }
 
-func New(repo Repository, newID func() string) *Service {
-	return &Service{repo: repo, newID: newID}
+func New(repo interface {
+	Repository
+	AccountRepository
+}, newID func() string) *Service {
+	return &Service{repo: repo, accounts: repo, newID: newID}
 }
 
 func (s *Service) OAuthUser(ctx context.Context, identity Identity) (User, error) {
