@@ -48,8 +48,7 @@ func (r *ConversationStore) readLatestTranscript(ctx context.Context, state *run
 		}
 		var err error
 		query := conversationTurns(db, state.Session.OwnerID, state.Session.ID)
-		guard := transcriptSnapshotGuard(db, state)
-		turns, result.NextBeforeSequence, err = readTranscriptPage(query.Session(&gorm.Session{}).Where("EXISTS (?)", guard))
+		turns, result.NextBeforeSequence, err = readTranscriptPage(guardTranscriptTurns(db, query, state))
 		if err != nil {
 			return err
 		}

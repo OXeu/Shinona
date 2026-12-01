@@ -19,6 +19,13 @@ func (r *ConversationStore) latestTranscriptState(ctx context.Context, owner, se
 	return r.TranscriptSyncState(ctx, owner, session)
 }
 
+func guardTranscriptTurns(db, turns *gorm.DB, state *run.TranscriptState) *gorm.DB {
+	if state == nil {
+		return turns
+	}
+	return turns.Session(&gorm.Session{}).Where("EXISTS (?)", transcriptSnapshotGuard(db, state))
+}
+
 // Attach the guard to the first turn query so it validates the preflight in
 // the same snapshot as the loaded rows. The revision covers session summary
 // changes. Active counters and the running revision also cover worker writes.
