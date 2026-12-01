@@ -7,8 +7,7 @@
 }
 
 .workspace-switcher,
-.workspace-tabs,
-.workspace-controls {
+.workspace-tabs {
   display: flex;
   align-items: center;
   gap: 4px;
@@ -148,24 +147,6 @@
   > .split-divider:focus-visible::after { background: var(--accent); }
 }
 
-.workspace-controls {
-  flex: none;
-  gap: 7px;
-  min-height: 38px;
-  padding: 4px 8px;
-  font-size: 0.82rem;
-}
-
-.workspace-controls h2 {
-  font-size: inherit;
-}
-
-.workspace-search { padding: 6px 8px; }
-.workspace-set-root {
-  flex: none;
-  font-size: 0.72rem;
-}
-
 .workspace-card-icon-btn[aria-disabled='true'] {
   opacity: 0.55;
   cursor: default;
@@ -232,13 +213,6 @@
   list-style: none;
 }
 
-.workspace-change {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding-inline-start: 4px;
-}
-
 .workspace-row {
   display: flex;
   align-items: center;
@@ -279,35 +253,6 @@
 .workspace-status:is([data-status*='M'], [data-status*='R']) { --workspace-status-color: var(--git-modified); }
 .workspace-status:is([data-status='??'], [data-status*='A']) { --workspace-status-color: var(--success); }
 .workspace-status[data-status*='D'] { --workspace-status-color: var(--danger); }
-
-.workspace-commit:not(.workspace-card) {
-  height: 100%;
-  overflow: auto;
-  padding: 8px;
-}
-
-.workspace-commit .field label { font-size: 0.76rem; }
-
-.workspace-commit .field textarea {
-  min-height: 48px;
-  max-height: 24dvh;
-  padding: 6px;
-  font-size: 0.79rem;
-}
-
-.workspace-commit-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-  padding-top: 6px;
-}
-
-.workspace-commit-description {
-  display: grid;
-  flex: 1;
-  min-width: 0;
-}
 
 .workspace-meta {
   color: var(--muted);
