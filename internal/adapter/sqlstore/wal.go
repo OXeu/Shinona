@@ -30,13 +30,37 @@ func disableWALAutoCheckpoint(conn *sqlite3.SQLiteConn) error {
 	return err
 }
 
+type walCheckpoint struct {
+	pool          *sql.DB
+	logPath       string
+	largeLogBytes int64
+}
+
 // startWALCheckpoint moves checkpoint I/O to a dedicated connection. PASSIVE
 // checkpoints can make progress alongside requests and retry on the next tick.
 func startWALCheckpoint(ctx context.Context, dsn string) (func() error, error) {
+	checkpoint, err := openWALCheckpoint(ctx, dsn)
+	if err != nil {
+		return nil, err
+	}
+	lifetime, cancel := context.WithCancel(context.Background())
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		checkpoint.run(lifetime)
+	}()
+	return func() error {
+		cancel()
+		<-stopped
+		return checkpoint.pool.Close()
+	}, nil
+}
+
+func openWALCheckpoint(ctx context.Context, dsn string) (walCheckpoint, error) {
 	path, query, _ := strings.Cut(dsn, "?")
 	options, err := url.ParseQuery(query)
 	if err != nil {
-		return nil, err
+		return walCheckpoint{}, err
 	}
 	options.Del("_query_only")
 	// A busy reader must not stall other requests during the fallback.
@@ -49,68 +73,87 @@ func startWALCheckpoint(ctx context.Context, dsn string) (func() error, error) {
 	var index int
 	var schema, filename string
 	if err := pool.QueryRowContext(ctx, "PRAGMA database_list").Scan(&index, &schema, &filename); err != nil {
-		return nil, errors.Join(err, pool.Close())
+		return walCheckpoint{}, errors.Join(err, pool.Close())
 	}
 	var pageSize int64
 	if err := pool.QueryRowContext(ctx, "PRAGMA page_size").Scan(&pageSize); err != nil {
-		return nil, errors.Join(err, pool.Close())
+		return walCheckpoint{}, errors.Join(err, pool.Close())
 	}
-	logPath := filename + "-wal"
-	largeLogBytes := walHeaderBytes + walLargeLogPages*(pageSize+walFrameHeaderBytes)
-
-	lifetime, cancel := context.WithCancel(context.Background())
-	stopped := make(chan struct{})
-	go func() {
-		defer close(stopped)
-		ticker := time.NewTicker(walCheckpointInterval)
-		defer ticker.Stop()
-		var previousErr error
-		var stalledSince, warnedAt time.Time
-		for {
-			select {
-			case <-lifetime.Done():
-				return
-			case now := <-ticker.C:
-				var busy, pages, checkpointed int
-				err := pool.QueryRowContext(lifetime, "PRAGMA wal_checkpoint(PASSIVE)").Scan(&busy, &pages, &checkpointed)
-				// Logical pages can shrink when the writer starts a new WAL cycle
-				// even though the old file allocation is still held on disk.
-				var fileBytes int64
-				info, statErr := os.Stat(logPath)
-				if statErr == nil {
-					fileBytes = info.Size()
-				} else if errors.Is(statErr, os.ErrNotExist) {
-					statErr = nil
-				}
-				large := err == nil && (pages >= walLargeLogPages || fileBytes >= largeLogBytes)
-				var reclaimed bool
-				if err == nil && busy == 0 && pages >= 0 && checkpointed >= pages && (large || fileBytes > walIdleReclaimBytes) {
-					err = pool.QueryRowContext(lifetime, "PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &pages, &checkpointed)
-					reclaimed = err == nil && busy == 0
-				}
-				checkErr := errors.Join(err, statErr)
-				if checkErr != nil && previousErr == nil && lifetime.Err() == nil {
-					slog.Warn("SQLite WAL maintenance check failed", "error", checkErr)
-				}
-				previousErr = checkErr
-				if !large || reclaimed {
-					stalledSince = time.Time{}
-					continue
-				}
-				if stalledSince.IsZero() {
-					stalledSince = now
-				}
-				if now.Sub(stalledSince) >= walCheckpointWarn && now.Sub(warnedAt) >= walCheckpointWarn {
-					slog.Warn("SQLite WAL could not be reset", "file_bytes", fileBytes,
-						"pages", pages, "checkpointed", checkpointed, "busy", busy, "error", err)
-					warnedAt = now
-				}
-			}
-		}
-	}()
-	return func() error {
-		cancel()
-		<-stopped
-		return pool.Close()
+	return walCheckpoint{
+		pool: pool, logPath: filename + "-wal",
+		largeLogBytes: walHeaderBytes + walLargeLogPages*(pageSize+walFrameHeaderBytes),
 	}, nil
+}
+
+func (checkpoint walCheckpoint) run(ctx context.Context) {
+	ticker := time.NewTicker(walCheckpointInterval)
+	defer ticker.Stop()
+	var warnings walCheckpointWarnings
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-ticker.C:
+			result := checkpoint.check(ctx)
+			warnings.report(ctx, now, result)
+		}
+	}
+}
+
+type walCheckpointResult struct {
+	busy, pages, checkpointed int
+	fileBytes                 int64
+	large, reclaimed          bool
+	checkpointErr, statErr    error
+}
+
+func (checkpoint walCheckpoint) check(ctx context.Context) walCheckpointResult {
+	var result walCheckpointResult
+	result.checkpointErr = checkpoint.pool.QueryRowContext(ctx, "PRAGMA wal_checkpoint(PASSIVE)").
+		Scan(&result.busy, &result.pages, &result.checkpointed)
+	// Logical pages can shrink when the writer starts a new WAL cycle
+	// even though the old file allocation is still held on disk.
+	info, err := os.Stat(checkpoint.logPath)
+	if err == nil {
+		result.fileBytes = info.Size()
+	} else if !errors.Is(err, os.ErrNotExist) {
+		result.statErr = err
+	}
+	result.large = result.checkpointErr == nil && (result.pages >= walLargeLogPages || result.fileBytes >= checkpoint.largeLogBytes)
+	if result.canReclaim() {
+		result.checkpointErr = checkpoint.pool.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").
+			Scan(&result.busy, &result.pages, &result.checkpointed)
+		result.reclaimed = result.checkpointErr == nil && result.busy == 0
+	}
+	return result
+}
+
+func (result walCheckpointResult) canReclaim() bool {
+	return result.checkpointErr == nil && result.busy == 0 && result.pages >= 0 &&
+		result.checkpointed >= result.pages && (result.large || result.fileBytes > walIdleReclaimBytes)
+}
+
+type walCheckpointWarnings struct {
+	previousErr            error
+	stalledSince, warnedAt time.Time
+}
+
+func (warnings *walCheckpointWarnings) report(ctx context.Context, now time.Time, result walCheckpointResult) {
+	checkErr := errors.Join(result.checkpointErr, result.statErr)
+	if checkErr != nil && warnings.previousErr == nil && ctx.Err() == nil {
+		slog.Warn("SQLite WAL maintenance check failed", "error", checkErr)
+	}
+	warnings.previousErr = checkErr
+	if !result.large || result.reclaimed {
+		warnings.stalledSince = time.Time{}
+		return
+	}
+	if warnings.stalledSince.IsZero() {
+		warnings.stalledSince = now
+	}
+	if now.Sub(warnings.stalledSince) >= walCheckpointWarn && now.Sub(warnings.warnedAt) >= walCheckpointWarn {
+		slog.Warn("SQLite WAL could not be reset", "file_bytes", result.fileBytes,
+			"pages", result.pages, "checkpointed", result.checkpointed, "busy", result.busy, "error", result.checkpointErr)
+		warnings.warnedAt = now
+	}
 }
