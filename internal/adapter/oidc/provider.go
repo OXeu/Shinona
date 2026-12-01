@@ -39,7 +39,9 @@ func NewWithClient(ctx context.Context, issuer, clientID, secret, redirect strin
 	return newProvider(ctx, issuer, clientID, secret, redirect, client, func(string) error { return nil })
 }
 
-func newProvider(ctx context.Context, issuer, clientID, secret, redirect string, client *http.Client, validate func(string) error) (*Provider, error) {
+func newProvider(
+	ctx context.Context, issuer, clientID, secret, redirect string, client *http.Client, validate func(string) error,
+) (*Provider, error) {
 	if err := validate(issuer); err != nil {
 		return nil, err
 	}
@@ -143,20 +145,23 @@ func (p *Provider) Exchange(ctx context.Context, code string, flow auth.Flow) (a
 	}
 	identity.Name, identity.AvatarURL = profileClaims(verified)
 	if identity.AvatarURL == "" && token.AccessToken != "" {
-		userinfo := timing.Start(ctx, "oidc_userinfo")
-		info, err := p.metadata.UserInfo(ctx, oauth2.StaticTokenSource(token))
-		userinfo()
-		if err == nil && info.Subject == verified.Subject {
-			name, avatarURL := profileClaims(info)
-			if identity.Name == "" {
-				identity.Name = name
-			}
-			if identity.AvatarURL == "" {
-				identity.AvatarURL = avatarURL
-			}
-		}
+		p.fillProfile(ctx, token, &identity)
 	}
 	return identity, nil
+}
+
+func (p *Provider) fillProfile(ctx context.Context, token *oauth2.Token, identity *auth.Identity) {
+	userinfo := timing.Start(ctx, "oidc_userinfo")
+	info, err := p.metadata.UserInfo(ctx, oauth2.StaticTokenSource(token))
+	userinfo()
+	if err != nil || info.Subject != identity.Subject {
+		return
+	}
+	name, avatarURL := profileClaims(info)
+	if identity.Name == "" {
+		identity.Name = name
+	}
+	identity.AvatarURL = avatarURL
 }
 
 func profileClaims(claims interface{ Claims(any) error }) (string, string) {
