@@ -100,7 +100,10 @@ func TestRequestStopHandlesQueuedUnleasedAndLeasedRuns(t *testing.T) {
 	for _, id := range []string{"queued", "unleased", "leased"} {
 		appendRuntimeTurn(t, repo, id, id, now, run.Payload{})
 	}
-	unleased := claimRuntimeTurn(t, repo, "unleased", "", now, 0)
+	unleased := claimRuntimeTurn(t, repo, "unleased", "worker", now, time.Minute)
+	if err := repo.YieldStep(ctx, unleased.ID, unleased.LeaseOwner, 1); err != nil {
+		t.Fatal(err)
+	}
 	leased := claimRuntimeTurn(t, repo, "leased", "worker", now, time.Minute)
 	stopAt := now.Add(time.Second)
 	if err := repo.RequestStop(ctx, "foreign", "leased", leased.ID, stopAt); !errors.Is(err, run.ErrNotRunning) {
@@ -198,7 +201,7 @@ func TestProjectChangeAndRunClaimAreMutuallyExclusive(t *testing.T) {
 func TestIdleClaimStepRecordsOneQuery(t *testing.T) {
 	db := runtimeSessions(t, "idle")
 	ctx, recorder := timing.WithRecorder(t.Context())
-	item, err := db.Conversations.ClaimStep(ctx, "", "", time.Now().UTC(), 0)
+	item, err := db.Conversations.ClaimStep(ctx, "", "worker", time.Now().UTC(), time.Minute)
 	if item != nil || err != nil {
 		t.Fatalf("idle claim = %+v, %v", item, err)
 	}

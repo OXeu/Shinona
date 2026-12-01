@@ -78,10 +78,10 @@ func TestTranscriptStreamReadsOrderedBatchesFromOneSnapshot(t *testing.T) {
 		if _, err := repo.Conversations.Enqueue(ctx, item, "Fixture", false); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := repo.Conversations.ClaimNext(ctx, now); err != nil {
+		if _, err := repo.Conversations.ClaimStep(ctx, "", "test-worker", now, time.Hour); err != nil {
 			t.Fatal(err)
 		}
-		if err := repo.Conversations.Complete(ctx, item.ID, run.Completion{Status: run.Succeeded, UpdatedAt: now}); err != nil {
+		if err := repo.Conversations.CompleteStep(ctx, item.ID, "test-worker", run.Completion{Status: run.Succeeded, UpdatedAt: now}); err != nil {
 			t.Fatal(err)
 		}
 	}

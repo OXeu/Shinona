@@ -19,20 +19,12 @@ func nextLiveRevision() clause.Expr {
 	return gorm.Expr("COALESCE(live_revision, 0) + 1")
 }
 
-func runningStep(db *gorm.DB, id, leaseOwner string) *gorm.DB {
-	query := db.Model(&row{}).Where("id = ? AND status = ? AND reverted_at IS NULL", id, run.Running)
-	if leaseOwner != "" {
-		query = query.Where("lease_owner = ?", leaseOwner)
-	}
-	return query
+func runningStep(db *gorm.DB, id string) *gorm.DB {
+	return db.Model(&row{}).Where("id = ? AND status = ? AND reverted_at IS NULL", id, run.Running)
 }
 
 func ownedStep(db *gorm.DB, id, leaseOwner string) *gorm.DB {
-	query := runningStep(db, id, leaseOwner)
-	if leaseOwner == "" {
-		query = query.Where("lease_owner IS NULL OR lease_owner = ''")
-	}
-	return query
+	return runningStep(db, id).Where("lease_owner = ?", leaseOwner)
 }
 
 func (r *ConversationStore) RenewLease(ctx context.Context, runID, leaseOwner string, expiresAt time.Time) (bool, error) {
@@ -90,10 +82,6 @@ func requireRunningUpdate(result *gorm.DB) error {
 	return nil
 }
 
-func (r *ConversationStore) Complete(ctx context.Context, id string, completion run.Completion) error {
-	return r.CompleteStep(ctx, id, "", completion)
-}
-
 func (r *ConversationStore) CompleteStep(ctx context.Context, id, leaseOwner string, completion run.Completion) error {
 	return r.coordinationTransaction(ctx, func(tx *gorm.DB) error {
 		query := func() *gorm.DB { return ownedStep(tx, id, leaseOwner) }
@@ -108,7 +96,7 @@ func (r *ConversationStore) CompleteStep(ctx context.Context, id, leaseOwner str
 		status := completion.Status
 		if item.StopRequestedAt != nil {
 			status = run.Stopped
-		} else if completion.AwaitSteering {
+		} else if status == run.Succeeded {
 			if err := checkFinalSteering(tx, id); err != nil {
 				return err
 			}
@@ -121,7 +109,7 @@ func (r *ConversationStore) CompleteStep(ctx context.Context, id, leaseOwner str
 		if err := setRunResult(updates, completion.Result); err != nil {
 			return err
 		}
-		return finishStep(tx, query(), item, updates, completion.Steering)
+		return finishStep(tx, query(), item, updates)
 	})
 }
 
@@ -143,13 +131,10 @@ func terminalStepColumns(status run.Status, now time.Time) map[string]any {
 	}
 }
 
-func finishStep(tx, query *gorm.DB, item row, updates map[string]any, steering []run.SteeringMessage) error {
-	if len(steering) == 0 {
-		var err error
-		steering, err = listSteering(tx, item.ID)
-		if err != nil {
-			return err
-		}
+func finishStep(tx, query *gorm.DB, item row, updates map[string]any) error {
+	steering, err := listSteering(tx, item.ID)
+	if err != nil {
+		return err
 	}
 	if len(steering) != 0 {
 		if err := setRunJSON(updates, "steering", steering, false); err != nil {
@@ -221,9 +206,9 @@ func (r *ConversationStore) SweepExpiredLeases(ctx context.Context, now time.Tim
 }
 
 func expireStep(tx *gorm.DB, item row, now time.Time) (*run.Run, error) {
-	query := runningStep(tx, item.ID, "")
+	query := runningStep(tx, item.ID)
 	if item.StopRequestedAt != nil {
-		return nil, finishStep(tx, query, item, terminalStepColumns(run.Stopped, now), nil)
+		return nil, finishStep(tx, query, item, terminalStepColumns(run.Stopped, now))
 	}
 	if err := query.UpdateColumns(map[string]any{
 		"lease_owner": nil, "lease_expires_at": nil, "live_revision": nextLiveRevision(),

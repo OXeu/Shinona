@@ -1,10 +1,6 @@
 package run
 
-import (
-	"context"
-
-	"github.com/OXeu/shinona/internal/sandbox"
-)
+import "context"
 
 type StepOutcome uint8
 
@@ -21,10 +17,6 @@ type StepResult struct {
 	StepIndex  int
 	Checkpoint *StepCheckpoint
 	Result     Result
-}
-
-type StepAgent interface {
-	RunStep(ctx context.Context, input Input, workspace sandbox.Workspace) (StepResult, error)
 }
 
 type StepEvent struct {

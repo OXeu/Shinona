@@ -14,15 +14,6 @@ func (s *Service) SetAdmissionTargetResolver(resolve ResolveAdmissionTarget) {
 
 func (s *Service) queuedTarget(ctx context.Context, owner, session string) (string, Target, *sandbox.Policy, error) {
 	spec := sandbox.Spec{OwnerID: owner, SessionID: session, Policy: sandbox.Shared}
-	if s.stores.Admission == nil {
-		project, err := s.stores.Sessions.SessionProject(ctx, owner, session)
-		if err != nil {
-			return "", Target{}, nil, err
-		}
-		spec.ProjectID = project
-		_, target, err := projectTarget(ctx, s.stores.Projects, s.resolve, spec, "", false)
-		return project, target, nil, err
-	}
 	admission, err := s.stores.Admission.TurnAdmission(ctx, owner, session)
 	if err != nil {
 		return "", Target{}, nil, err

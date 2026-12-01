@@ -22,7 +22,7 @@ import (
 
 func TestJSONCompletionContinuesToolsThroughPi(t *testing.T) {
 	var requests atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	client := completionFixtureClient(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
 			Stream   bool            `json:"stream"`
 			Messages json.RawMessage `json:"messages"`
@@ -54,17 +54,18 @@ func TestJSONCompletionContinuesToolsThroughPi(t *testing.T) {
 			w.WriteHeader(http.StatusBadRequest)
 		}
 	}))
-	defer server.Close()
-	endpoint, err := NewEndpoint(server.URL, "model-secret", server.Client())
+	endpoint, err := NewEndpoint("https://models.example.test/v1", "model-secret", client)
 	if err != nil {
 		t.Fatal(err)
 	}
 	workspace := &recordingWorkspace{path: "answer.txt", text: "Text from the sandbox."}
 	var usage []run.ContextUsage
-	result, err := New(endpoint, "fixture", nil).Run(t.Context(), run.Input{
+	result, err := runSteps(t.Context(), New(endpoint, "fixture", nil), run.Input{
 		Prompt: "Read answer.txt.",
-		ReportContext: func(update run.ContextUsage) {
-			usage = append(usage, update)
+		OnProgress: func(_ []run.TurnPart, update run.ContextUsage) {
+			if update.Tokens > 0 && !update.Estimated && (len(usage) == 0 || usage[len(usage)-1] != update) {
+				usage = append(usage, update)
+			}
 		},
 	}, workspace)
 	if err != nil || result.Output != "Read complete." || !workspace.read || requests.Load() != 2 {
@@ -142,7 +143,7 @@ func TestJSONCompletionStillReportsInactivity(t *testing.T) {
 		t.Fatal(err)
 	}
 	endpoint.completionIdle = 150 * time.Millisecond
-	result, err := New(endpoint, "fixture", nil).Run(ctx, run.Input{Prompt: "Explain."}, &recordingWorkspace{})
+	result, err := runSteps(ctx, New(endpoint, "fixture", nil), run.Input{Prompt: "Explain."}, &recordingWorkspace{})
 	if !errors.Is(err, run.ErrModelIdle) || result.Output != "" {
 		t.Fatalf("incomplete JSON should time out cleanly: %q, %v", result.Output, err)
 	}
@@ -178,7 +179,7 @@ func TestJSONCompletionFinishesWhenEndpointLeavesResponseOpen(t *testing.T) {
 				t.Fatal(err)
 			}
 			endpoint.completionIdle = 200 * time.Millisecond
-			result, err := New(endpoint, "fixture", nil).Run(ctx, run.Input{Prompt: "Explain."}, &recordingWorkspace{})
+			result, err := runSteps(ctx, New(endpoint, "fixture", nil), run.Input{Prompt: "Explain."}, &recordingWorkspace{})
 			if tc.wantError == "" {
 				if err != nil || result.Output != "Answer." {
 					t.Errorf("complete JSON response lost its answer: %q, %v", result.Output, err)
@@ -237,7 +238,7 @@ func TestJSONCompletionInactivityTracksResponseData(t *testing.T) {
 					t.Fatal(err)
 				}
 				endpoint.completionIdle = 5 * time.Second
-				result, err := New(endpoint, "fixture", nil).Run(t.Context(), run.Input{Prompt: "Explain."}, &recordingWorkspace{})
+				result, err := runSteps(t.Context(), New(endpoint, "fixture", nil), run.Input{Prompt: "Explain."}, &recordingWorkspace{})
 				if !errors.Is(err, tc.err) || result.Output != tc.output {
 					t.Fatalf("got output %q and error %v, want %q and %v", result.Output, err, tc.output, tc.err)
 				}

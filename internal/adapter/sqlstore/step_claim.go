@@ -11,10 +11,6 @@ import (
 	"github.com/OXeu/shinona/internal/run"
 )
 
-func (r *ConversationStore) ClaimNext(ctx context.Context, now time.Time) (*run.Run, error) {
-	return r.ClaimStep(ctx, "", "", now, 0)
-}
-
 // claimAttempts bounds the cost when another worker wins the same candidate.
 const claimAttempts = 5
 
@@ -24,20 +20,17 @@ type stepCandidate struct {
 	ProjectID string
 }
 
-func claimableTurns(db *gorm.DB, now time.Time, allowResume bool) *gorm.DB {
-	if allowResume {
-		return db.Where(`(status = ? OR (status = ? AND stop_requested_at IS NULL
+func claimableTurns(db *gorm.DB, now time.Time) *gorm.DB {
+	return db.Where(`(status = ? OR (status = ? AND stop_requested_at IS NULL
 			AND (lease_owner IS NULL OR lease_expires_at IS NULL OR lease_expires_at <= ?)))`, run.Queued, run.Running, now)
-	}
-	return db.Where("status = ?", run.Queued)
 }
 
 // An earlier queued or running turn blocks later turns in its own session.
 // An unexpired exclusive sandbox lock blocks claims across that project.
-func eligibleTurns(db *gorm.DB, now time.Time, allowResume bool) *gorm.DB {
+func eligibleTurns(db *gorm.DB, now time.Time) *gorm.DB {
 	query := db.Table("runs AS candidate").
 		Joins("JOIN agent_sessions AS s ON s.id = candidate.session_id AND s.owner_id = candidate.owner_id")
-	return claimableTurns(query, now, allowResume).
+	return claimableTurns(query, now).
 		Where("candidate.reverted_at IS NULL AND s.archived_at IS NULL").
 		Where(`NOT EXISTS (
 			SELECT 1 FROM runs AS earlier WHERE earlier.session_id = candidate.session_id AND earlier.reverted_at IS NULL
@@ -52,12 +45,12 @@ func eligibleTurns(db *gorm.DB, now time.Time, allowResume bool) *gorm.DB {
 func (r *ConversationStore) ClaimStep(ctx context.Context, targetRunID, leaseOwner string,
 	now time.Time, leaseTTL time.Duration,
 ) (*run.Run, error) {
-	if leaseTTL < 0 || leaseTTL > 0 && leaseOwner == "" {
+	if leaseTTL <= 0 || leaseOwner == "" {
 		return nil, errors.New("a run lease requires an owner and positive TTL")
 	}
 	for range claimAttempts {
 		var candidates []stepCandidate
-		query := eligibleTurns(r.read.WithContext(ctx), now, leaseTTL > 0)
+		query := eligibleTurns(r.read.WithContext(ctx), now)
 		if targetRunID != "" {
 			query = query.Where("candidate.id = ?", targetRunID)
 		}
@@ -88,12 +81,12 @@ func (r *ConversationStore) claimCandidate(ctx context.Context, candidate stepCa
 			return err
 		}
 		var eligible int64
-		if err := eligibleTurns(tx, now, leaseTTL > 0).Where("candidate.id = ? AND s.project_id = ?", candidate.ID, candidate.ProjectID).
+		if err := eligibleTurns(tx, now).Where("candidate.id = ? AND s.project_id = ?", candidate.ID, candidate.ProjectID).
 			Count(&eligible).Error; err != nil || eligible == 0 {
 			return err
 		}
 		var current row
-		query := claimableTurns(tx.Model(&row{}), now, leaseTTL > 0).Where("id = ? AND reverted_at IS NULL", candidate.ID)
+		query := claimableTurns(tx.Model(&row{}), now).Where("id = ? AND reverted_at IS NULL", candidate.ID)
 		err := lockRows(query.Select("status")).Take(&current).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil
@@ -101,7 +94,9 @@ func (r *ConversationStore) claimCandidate(ctx context.Context, candidate stepCa
 		if err != nil {
 			return err
 		}
-		updates := map[string]any{"lease_owner": nil, "lease_expires_at": nil, "live_revision": nextLiveRevision()}
+		updates := map[string]any{
+			"lease_owner": leaseOwner, "lease_expires_at": now.Add(leaseTTL), "live_revision": nextLiveRevision(),
+		}
 		if current.Status == run.Queued {
 			updates["status"] = run.Running
 			updates["started_at"] = gorm.Expr("COALESCE(started_at, ?)", now)
@@ -111,9 +106,6 @@ func (r *ConversationStore) claimCandidate(ctx context.Context, candidate stepCa
 			// stored their parts in the transcript column itself.
 			updates["parts"] = gorm.Expr(`CASE WHEN checkpoint_parts IS NOT NULL THEN checkpoint_parts
 				WHEN agent_messages IS NULL AND compacted_context IS NULL THEN NULL ELSE parts END`)
-		}
-		if leaseTTL != 0 {
-			updates["lease_owner"], updates["lease_expires_at"] = leaseOwner, now.Add(leaseTTL)
 		}
 		if err := tx.Model(&row{}).Where("id = ?", candidate.ID).UpdateColumns(updates).Error; err != nil {
 			return err
@@ -129,7 +121,7 @@ func (r *ConversationStore) claimCandidate(ctx context.Context, candidate stepCa
 }
 
 func (r *ConversationStore) NextEligibleRun(ctx context.Context, ownerID, sessionID string) (*run.Run, error) {
-	query := eligibleTurns(r.read.WithContext(ctx), time.Now().UTC(), true).
+	query := eligibleTurns(r.read.WithContext(ctx), time.Now().UTC()).
 		Where("candidate.owner_id = ? AND candidate.session_id = ?", ownerID, sessionID)
 	var records []row
 	if err := query.Select("candidate.*, s.project_id").Order("candidate.sequence").Limit(1).Find(&records).Error; err != nil {
@@ -148,7 +140,7 @@ const claimedTurnProject = `(SELECT project_id FROM agent_sessions
 // ListEligibleRuns also finds steps whose dispatch was lost after yielding or admission.
 func (r *ConversationStore) ListEligibleRuns(ctx context.Context, now time.Time, limit int) ([]run.Run, error) {
 	var records []row
-	err := eligibleTurns(r.read.WithContext(ctx), now, true).Select("candidate.id").
+	err := eligibleTurns(r.read.WithContext(ctx), now).Select("candidate.id").
 		Order("candidate.created_at, candidate.id").Limit(limit).Find(&records).Error
 	items := make([]run.Run, 0, len(records))
 	for _, record := range records {

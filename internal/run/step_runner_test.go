@@ -2,7 +2,6 @@ package run
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"slices"
 	"sync/atomic"
@@ -30,7 +29,7 @@ func (s *stepStoreFixture) ClaimStep(_ context.Context, id, owner string, now ti
 }
 
 func (s *stepStoreFixture) RenewLease(_ context.Context, id, owner string, expires time.Time) (bool, error) {
-	return s.renew(id, owner, expires), nil
+	return s.renew == nil || s.renew(id, owner, expires), nil
 }
 
 func (s *stepStoreFixture) SaveStepCheckpoint(_ context.Context, _, _ string, checkpoint StepCheckpoint) error {
@@ -67,22 +66,43 @@ func (f stepAgentFixture) RunStep(ctx context.Context, input Input, ws sandbox.W
 	return f(ctx, input, ws)
 }
 
-func (stepAgentFixture) Run(context.Context, Input, sandbox.Workspace) (Result, error) {
-	return Result{}, errors.New("called Run instead of RunStep")
+func stepRunnerFixture(store *stepStoreFixture, agent stepAgentFixture) StepRunner {
+	return StepRunner{
+		Stores: ServiceStores{
+			Steps: store, Execution: stepExecutionFixture{}, Projects: workspaceTestRepository{}, RunControl: &stepRemoteControl{},
+		},
+		Resolve: stepTarget(stepWorkspaceProvider(func(context.Context) (sandbox.Workspace, error) {
+			return &stubWorkspace{}, nil
+		}), agent),
+		Controls: &Controls{},
+		Logger:   slog.New(slog.DiscardHandler),
+	}
 }
 
-func stepRunnerFixture(store *stepStoreFixture, agent stepAgentFixture) StepRunner {
-	resolve := func(context.Context, string, string) (Target, error) {
-		provider := workerWorkspaceProvider(func(context.Context) (sandbox.Workspace, error) {
-			return timedWorkspace{close: func(context.Context) error { return nil }}, nil
-		})
+func stepTarget(provider stepWorkspaceProvider, agent stepAgentFixture) ResolveTarget {
+	return func(context.Context, string, string) (Target, error) {
 		return Target{Provider: provider, ResolveAgent: func(context.Context, string) (Agent, error) { return agent, nil }}, nil
 	}
-	return StepRunner{
-		Stores:   ServiceStores{Steps: store, Execution: workerWorkspaceRepository{}},
-		Projects: workspaceTestRepository{}, Resolve: resolve, Controls: &Controls{},
-		Logger: slog.New(slog.DiscardHandler),
-	}
+}
+
+type stepExecutionFixture struct{ ExecutionRepository }
+
+func (stepExecutionFixture) SessionProject(context.Context, string, string) (string, error) {
+	return "", nil
+}
+
+func (stepExecutionFixture) History(context.Context, Run, int) ([]Exchange, error) {
+	return nil, nil
+}
+
+type stepWorkspaceProvider func(context.Context) (sandbox.Workspace, error)
+
+func (stepWorkspaceProvider) Policies(string) []sandbox.Policy {
+	return []sandbox.Policy{sandbox.Shared}
+}
+
+func (p stepWorkspaceProvider) Acquire(ctx context.Context, _ sandbox.Spec) (sandbox.Workspace, error) {
+	return p(ctx)
 }
 
 func claimedStep(id string) *Run {
@@ -238,8 +258,8 @@ func (stepServiceRepository) SessionProject(context.Context, string, string) (st
 	return "", nil
 }
 
-func (stepServiceRepository) Policy(context.Context, string) (sandbox.Policy, error) {
-	return sandbox.Shared, nil
+func (stepServiceRepository) TurnAdmission(context.Context, string, string) (TurnAdmission, error) {
+	return TurnAdmission{Policy: sandbox.Shared}, nil
 }
 
 func (stepServiceRepository) Enqueue(_ context.Context, item Run, _ string, _ bool) (Run, error) {
@@ -265,7 +285,7 @@ func TestServiceDispatchesAdmittedTurnsAndThrottlesRecovery(t *testing.T) {
 		events := make(chan string, 8)
 		dispatch := recordStep(func(_ context.Context, event StepEvent) error { events <- event.RunID; return nil })
 		stores := ServiceStores{
-			Sessions: repo, Turns: repo, Transcripts: repo, Preferences: repo, Projects: repo, Steps: store, Dispatcher: dispatch,
+			Sessions: repo, Turns: repo, Transcripts: repo, Admission: repo, Projects: repo, Steps: store, Dispatcher: dispatch,
 		}
 		service := NewService(stores, runner.Resolve, func() string { return "admitted" }, runner.Controls, nil, DefaultWorkspaceTimeouts())
 		if _, err := service.Submit(t.Context(), "owner", "session", "Run this", Payload{}, false); err != nil {

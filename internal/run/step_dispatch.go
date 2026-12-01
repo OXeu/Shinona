@@ -89,14 +89,12 @@ func (d *LocalStepDispatcher) consume() {
 func (d *LocalStepDispatcher) poll() {
 	ticker := time.NewTicker(queueInterval)
 	defer ticker.Stop()
-	wake := d.runner.Controls.queueWake()
 	for d.ctx.Err() == nil {
 		d.sweep()
 		select {
 		case <-d.ctx.Done():
 			return
 		case <-ticker.C:
-		case <-wake:
 		}
 	}
 }

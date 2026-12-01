@@ -49,7 +49,7 @@ func TestRemoveProjectKeepsPendingTurnsOutOfTheDefaultWorkspace(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	claimed, err := repo.Conversations.ClaimNext(ctx, now)
+	claimed, err := repo.Conversations.ClaimStep(ctx, "", "test-worker", now, time.Hour)
 	if err != nil || claimed == nil || claimed.ID != "claimed" || claimed.ProjectID != project || claimed.StartedAt == nil {
 		t.Fatalf("claim did not capture its project: %+v, %v", claimed, err)
 	}
@@ -61,12 +61,12 @@ func TestRemoveProjectKeepsPendingTurnsOutOfTheDefaultWorkspace(t *testing.T) {
 	}, "", true); !errors.Is(err, run.ErrWorkspaceBusy) {
 		t.Fatalf("late submission to the old workspace: %v", err)
 	}
-	if err := repo.Conversations.Complete(ctx, claimed.ID, run.Completion{
+	if err := repo.Conversations.CompleteStep(ctx, claimed.ID, "test-worker", run.Completion{
 		Status: run.Stopped, UpdatedAt: now, Unstarted: true,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	next, err := repo.Conversations.ClaimNext(ctx, now)
+	next, err := repo.Conversations.ClaimStep(ctx, "", "test-worker", now, time.Hour)
 	if err != nil || next == nil || next.ID != "default-turn" || next.ProjectID != "" {
 		t.Fatalf("project removal affected default workspace scheduling: %+v, %v", next, err)
 	}

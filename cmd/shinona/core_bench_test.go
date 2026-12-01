@@ -103,7 +103,20 @@ func openBenchmarkDatabase(b testing.TB, path string) *sqlstore.Database {
 	return repo
 }
 
-func newBenchmarkAPI(b testing.TB, repo *sqlstore.Database, target run.Target, newID func() string) *benchmarkAPI {
+type benchmarkSteps func(run.StepRunner) *run.LocalStepDispatcher
+
+func startBenchmarkSteps(ctx context.Context, observe func(run.StepStore) run.StepStore) benchmarkSteps {
+	return func(runner run.StepRunner) *run.LocalStepDispatcher {
+		if observe != nil {
+			runner.Stores.Steps = observe(runner.Stores.Steps)
+		}
+		dispatcher := run.NewLocalStepDispatcher(ctx, runner, run.DefaultWorkerConcurrency)
+		dispatcher.Start()
+		return dispatcher
+	}
+}
+
+func newBenchmarkAPI(b testing.TB, repo *sqlstore.Database, target run.Target, newID func() string, startSteps benchmarkSteps) *benchmarkAPI {
 	b.Helper()
 	ctx := b.Context()
 	logger := slog.New(slog.DiscardHandler)
@@ -114,7 +127,15 @@ func newBenchmarkAPI(b testing.TB, repo *sqlstore.Database, target run.Target, n
 		}
 		return target, nil
 	}
-	service := run.NewService(repo.RunStores(), resolve, newID, controls, nil, run.DefaultWorkspaceTimeouts())
+	stores := repo.RunStores()
+	limits := run.DefaultWorkspaceTimeouts()
+	if startSteps != nil {
+		dispatcher := startSteps(run.StepRunner{Stores: stores, Resolve: resolve, Controls: controls, Workspace: limits, Logger: logger})
+		b.Cleanup(dispatcher.Close)
+		stores.Dispatcher = dispatcher
+	}
+	service := run.NewService(stores, resolve, newID, controls, nil, limits)
+	b.Cleanup(service.CloseStepSweeps)
 	accounts := auth.New(repo.Accounts, newID)
 	identity := auth.Identity{Issuer: "https://benchmark.example.invalid", Subject: "owner", Email: "benchmark@example.invalid"}
 	owner, err := accounts.OAuthUser(ctx, identity)
@@ -152,6 +173,11 @@ func newBenchmarkAPI(b testing.TB, repo *sqlstore.Database, target run.Target, n
 
 func newCoreBenchmarkAPI(b testing.TB, agent run.Agent) *benchmarkAPI {
 	b.Helper()
+	return newCoreBenchmarkAPIWithSteps(b, agent, nil)
+}
+
+func newCoreBenchmarkAPIWithSteps(b testing.TB, agent run.Agent, startSteps benchmarkSteps) *benchmarkAPI {
+	b.Helper()
 	var idsMu sync.Mutex
 	random := rand.NewChaCha8([32]byte{1, 2, 3, 4})
 	newID := func() string {
@@ -165,7 +191,7 @@ func newCoreBenchmarkAPI(b testing.TB, agent run.Agent) *benchmarkAPI {
 	}
 	databasePath := filepath.Join(b.TempDir(), "benchmark.db")
 	repo := openBenchmarkDatabase(b, databasePath)
-	api := newBenchmarkAPI(b, repo, benchmarkTarget("demo", demo.Provider{}, agent), newID)
+	api := newBenchmarkAPI(b, repo, benchmarkTarget("demo", demo.Provider{}, agent), newID, startSteps)
 	api.databasePath = databasePath
 
 	// Persist fixed timestamps for fixture writes. Requests still use the regular service.
@@ -324,12 +350,12 @@ func (a *benchmarkAPI) completedTurnWithPayload(b testing.TB, session, prompt st
 		b.Fatal(err)
 	}
 	started := queued.CreatedAt.Add(time.Millisecond)
-	item, err := a.repo.Conversations.ClaimNext(ctx, started)
+	item, err := a.repo.Conversations.ClaimStep(ctx, queued.ID, "test-worker", started, time.Hour)
 	if err != nil || item == nil || item.ID != queued.ID {
 		b.Fatalf("claim fixture turn %s: %v, %v", queued.ID, item, err)
 	}
 	completion := run.Completion{Result: result, Status: run.Succeeded, UpdatedAt: started.Add(time.Millisecond)}
-	if err := a.repo.Conversations.Complete(ctx, item.ID, completion); err != nil {
+	if err := a.repo.Conversations.CompleteStep(ctx, item.ID, "test-worker", completion); err != nil {
 		b.Fatal(err)
 	}
 	return *item
@@ -572,7 +598,7 @@ func benchmarkSubmitRun(b *testing.B, queue bool) {
 				slowestServerTiming = response.header.Values("Server-Timing")
 			}
 		}
-		if err := a.repo.Conversations.StopQueued(b.Context(), a.owner, session, result.ID, time.Now()); err != nil {
+		if err := a.repo.Conversations.RequestStop(b.Context(), a.owner, session, result.ID, time.Now()); err != nil {
 			b.Fatal(err)
 		}
 		b.StartTimer()
@@ -588,10 +614,11 @@ func benchmarkSubmitRun(b *testing.B, queue bool) {
 
 func (a *benchmarkAPI) claimTurn(b *testing.B, session string) {
 	b.Helper()
-	if _, err := a.service.Submit(b.Context(), a.owner, session, benchmarkPrompt, run.Payload{}, false); err != nil {
+	queued, err := a.service.Submit(b.Context(), a.owner, session, benchmarkPrompt, run.Payload{}, false)
+	if err != nil {
 		b.Fatal(err)
 	}
-	item, err := a.repo.Conversations.ClaimNext(b.Context(), time.Now())
+	item, err := a.repo.Conversations.ClaimStep(b.Context(), queued.ID, "test-worker", time.Now(), time.Hour)
 	if err != nil || item == nil || item.SessionID != session {
 		b.Fatalf("claim active turn: %v, %v", item, err)
 	}
@@ -602,22 +629,22 @@ type benchmarkSteeringAgent struct {
 	release chan struct{}
 }
 
-func (a benchmarkSteeringAgent) Run(ctx context.Context, input run.Input, _ sandbox.Workspace) (run.Result, error) {
+func (a benchmarkSteeringAgent) RunStep(ctx context.Context, input run.Input, _ sandbox.Workspace) (run.StepResult, error) {
 	select {
 	case a.input <- input:
 	case <-ctx.Done():
 	}
 	select {
 	case <-a.release:
-		return run.Result{}, nil
+		return run.StepResult{Outcome: run.StepDone}, nil
 	case <-ctx.Done():
-		return run.Result{}, ctx.Err()
+		return run.StepResult{Outcome: run.StepStopped}, ctx.Err()
 	}
 }
 
 func benchmarkSteering(b *testing.B) {
 	agent := benchmarkSteeringAgent{input: make(chan run.Input, 1), release: make(chan struct{})}
-	a := newCoreBenchmarkAPI(b, agent)
+	a := newCoreBenchmarkAPIWithSteps(b, agent, startBenchmarkSteps(b.Context(), nil))
 	body := a.requestBody(b, map[string]string{"prompt": benchmarkPrompt})
 	prepare := func() string {
 		session := a.session(b, "")
@@ -628,19 +655,6 @@ func benchmarkSteering(b *testing.B) {
 		return benchmarkSessionPath(session) + "/turns/" + url.PathEscape(active.ID) + "/steering"
 	}
 	path := prepare()
-	ctx, cancel := context.WithCancel(b.Context())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		run.NewWorker(
-			a.repo.Conversations, a.repo.Projects, a.resolve, a.logger, a.controls, run.DefaultWorkerConcurrency,
-			run.DefaultWorkspaceTimeouts(),
-		).Serve(ctx)
-	}()
-	b.Cleanup(func() {
-		cancel()
-		<-done
-	})
 	waitForTurn := func() run.Input {
 		select {
 		case input := <-agent.input:
@@ -655,11 +669,11 @@ func benchmarkSteering(b *testing.B) {
 	for b.Loop() {
 		a.rest(b, http.MethodPost, path, body, http.StatusNoContent, nil)
 		b.StopTimer()
-		if delivered := input.Steering.Drain(); len(delivered) != 1 || delivered[0] != benchmarkPrompt {
-			b.Fatalf("agent received unexpected steering: %v", delivered)
+		if delivered, err := input.DrainSteering(b.Context()); err != nil || len(delivered) != 1 || delivered[0] != benchmarkPrompt {
+			b.Fatalf("agent received unexpected steering: %v, %v", delivered, err)
 		}
 		messages++
-		// Delivered messages still count toward the per-turn limit.
+		// Rotate the fixture turn to bound the stored transcript.
 		if messages == 8 {
 			path = prepare()
 			select {

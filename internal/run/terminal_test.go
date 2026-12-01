@@ -371,7 +371,8 @@ func newTerminalTestService(t *testing.T) (*Service, *terminalTestProvider, *ter
 		projects: map[sessionKey]string{{terminalTestOwner, terminalTestSession}: terminalTestProject},
 	}}
 	resolve := func(context.Context, string, string) (Target, error) { return Target{Provider: provider}, nil }
-	service := NewService(ServiceStores{Sessions: repo, Projects: repo}, resolve,
+	control := controlCalls{account: func(context.Context, string, time.Time) error { return nil }}
+	service := NewService(ServiceStores{Sessions: repo, Projects: repo, RunControl: control}, resolve,
 		func() string { return terminalTestID }, &Controls{}, nil, DefaultWorkspaceTimeouts())
 	t.Cleanup(func() { _ = service.CloseTerminals(context.Background()) })
 	return service, provider, repo

@@ -37,7 +37,7 @@ func requestStop(tx *gorm.DB, item row, now time.Time) error {
 		}
 		return query.UpdateColumns(map[string]any{"stop_requested_at": now, "live_revision": nextLiveRevision()}).Error
 	}
-	return finishStep(tx, query, item, terminalStepColumns(run.Stopped, now), nil)
+	return finishStep(tx, query, item, terminalStepColumns(run.Stopped, now))
 }
 
 func (r *ConversationStore) StopRequested(ctx context.Context, runID string) (bool, error) {

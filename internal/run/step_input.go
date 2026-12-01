@@ -3,14 +3,11 @@ package run
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 )
 
-type steeringCheckpointer interface {
-	CheckpointSteering(ctx context.Context, id, holder string, build func([]string) (StepCheckpoint, error)) error
-}
-
-func (r *StepRunner) stepInput(controls *Controls, active *activeTurn, step *stepCancellation, holder string,
+func (r *StepRunner) stepInput(step *stepCancellation, holder string,
 	item Run, history []Exchange,
 ) Input {
 	checkpoint := item.Checkpoint
@@ -19,7 +16,7 @@ func (r *StepRunner) stepInput(controls *Controls, active *activeTurn, step *ste
 	}
 	input := Input{
 		RunID: item.ID, OwnerID: item.OwnerID, SessionID: item.SessionID, Prompt: item.Prompt,
-		History: history, Payload: item.Payload, Steering: &active.steering,
+		History: history, Payload: item.Payload,
 		Checkpoint: checkpoint, IsYieldCancel: func() bool {
 			if !step.yielded() {
 				return false
@@ -41,53 +38,26 @@ func (r *StepRunner) stepInput(controls *Controls, active *activeTurn, step *ste
 			return err
 		},
 	}
-	input.ReportParts = func(offset int, parts []TurnPart) {
-		if controls.reportParts(active, offset, parts) {
-			r.writeProgress(controls, active, holder)
-		}
-	}
-	input.ReportContext = func(usage ContextUsage) {
-		if controls.reportContext(active, usage) {
-			r.writeProgress(controls, active, holder)
-		}
-	}
-	input.FinalizeParts = func(count int) { controls.finalizeParts(active, count) }
+	var progressWrite sync.Mutex
 	input.OnProgress = func(parts []TurnPart, usage ContextUsage) {
-		controls.reportParts(active, 0, parts)
-		controls.reportContext(active, usage)
-		r.writeProgress(controls, active, holder)
+		progressWrite.Lock()
+		defer progressWrite.Unlock()
+		ctx, cancel := context.WithTimeout(step.ctx, time.Second)
+		defer cancel()
+		err := r.Stores.Steps.SaveLiveProgress(ctx, item.ID, holder, parts, usage)
+		if err != nil && ctx.Err() == nil && !errors.Is(err, ErrNotRunning) {
+			r.log().Warn("save step progress", "run_id", item.ID, "error", err)
+		}
 	}
 	input.DrainSteering = func(ctx context.Context) ([]string, error) {
-		if r.Stores.Steering == nil {
-			return active.steering.Drain(), nil
-		}
 		ctx, cancel := context.WithTimeout(ctx, completionWriteTimeout)
 		defer cancel()
-		if repo, ok := r.Stores.Steering.(leasedSteeringDrainer); ok {
-			return repo.DrainLeasedSteering(ctx, item.ID, holder)
-		}
-		return r.Stores.Steering.DrainSteering(ctx, item.ID)
+		return r.Stores.Steering.DrainLeasedSteering(ctx, item.ID, holder)
 	}
-	if repo, ok := r.Stores.Steering.(steeringCheckpointer); ok {
-		input.CheckpointSteering = func(ctx context.Context, build func([]string) (StepCheckpoint, error)) error {
-			ctx, cancel := context.WithTimeout(ctx, completionWriteTimeout)
-			defer cancel()
-			return repo.CheckpointSteering(ctx, item.ID, holder, build)
-		}
+	input.CheckpointSteering = func(ctx context.Context, build func([]string) (StepCheckpoint, error)) error {
+		ctx, cancel := context.WithTimeout(ctx, completionWriteTimeout)
+		defer cancel()
+		return r.Stores.Steering.CheckpointSteering(ctx, item.ID, holder, build)
 	}
 	return input
-}
-
-func (r *StepRunner) writeProgress(controls *Controls, active *activeTurn, holder string) {
-	active.progressWrite.Lock()
-	defer active.progressWrite.Unlock()
-	controls.mu.Lock()
-	progress := active.progress(controls.instance())
-	controls.mu.Unlock()
-	ctx, cancel := context.WithTimeout(active.ctx, min(completionWriteTimeout, time.Second))
-	defer cancel()
-	err := r.Stores.Steps.SaveLiveProgress(ctx, active.item.ID, holder, progress.Parts, progress.Context)
-	if err != nil && ctx.Err() == nil && !errors.Is(err, ErrNotRunning) {
-		r.log().Warn("save step progress", "run_id", active.item.ID, "error", err)
-	}
 }

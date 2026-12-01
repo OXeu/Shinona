@@ -60,3 +60,26 @@ func (s *piStep) liveTool(id string, update agent.AgentToolResult) {
 	s.progress(parts)
 	s.lastReport = time.Now()
 }
+
+func (s *piStep) progress(parts []run.TurnPart) {
+	s.progressMu.Lock()
+	defer s.progressMu.Unlock()
+	s.publishProgress(parts, run.ContextUsage{
+		Tokens: clampTokenCount(s.tokens + s.toolTokens), Window: clampTokenCount(s.window), Estimated: s.toolTokens > 0,
+	})
+}
+
+// Usage arrives from the provider's streaming goroutine.
+func (s *piStep) reportUsage(usage run.ContextUsage) {
+	s.progressMu.Lock()
+	defer s.progressMu.Unlock()
+	s.publishProgress(s.reportedParts, usage)
+}
+
+func (s *piStep) publishProgress(parts []run.TurnPart, usage run.ContextUsage) {
+	if s.input.OnProgress == nil || (usage == s.reportedUsage && slices.Equal(parts, s.reportedParts)) {
+		return
+	}
+	s.reportedParts, s.reportedUsage = slices.Clone(parts), usage
+	s.input.OnProgress(parts, usage)
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/sky-valley/pi/agent"
@@ -14,20 +15,23 @@ import (
 )
 
 type piStep struct {
-	input      run.Input
-	messages   []agent.AgentMessage
-	compacted  sessionHistory
-	view       partProjection
-	index      int
-	window     int
-	tokens     int
-	toolTokens int
-	usage      run.TokenUsage
-	saved      *run.StepCheckpoint
-	saveErr    error
-	failure    *ai.AssistantMessage
-	tools      *stepToolControl
-	lastReport time.Time
+	input         run.Input
+	messages      []agent.AgentMessage
+	compacted     sessionHistory
+	view          partProjection
+	index         int
+	window        int
+	tokens        int
+	toolTokens    int
+	usage         run.TokenUsage
+	saved         *run.StepCheckpoint
+	saveErr       error
+	failure       *ai.AssistantMessage
+	tools         *stepToolControl
+	lastReport    time.Time
+	progressMu    sync.Mutex
+	reportedParts []run.TurnPart
+	reportedUsage run.ContextUsage
 }
 
 func newPiStep(input run.Input, window int) (*piStep, error) {
@@ -69,6 +73,7 @@ func newPiStep(input run.Input, window int) (*piStep, error) {
 		// UI, which is omitted from the tool results stored for the model.
 		s.view.parts = slices.Clone(checkpoint.Parts)
 	}
+	s.reportedParts = slices.Clone(s.view.parts)
 	return s, nil
 }
 
@@ -187,14 +192,4 @@ func (s *piStep) finalParts(message *ai.AssistantMessage) []run.TurnPart {
 	full.addMessage(message, false)
 	start := max(0, len(s.view.parts)-len(full.parts))
 	return slices.Concat(s.view.parts[:start], suffix.parts)
-}
-
-func (s *piStep) progress(parts []run.TurnPart) {
-	if s.input.OnProgress != nil {
-		s.input.OnProgress(parts, run.ContextUsage{
-			Tokens: clampTokenCount(s.tokens + s.toolTokens), Window: clampTokenCount(s.window), Estimated: s.toolTokens > 0,
-		})
-	} else if s.input.ReportParts != nil {
-		s.input.ReportParts(0, parts)
-	}
 }

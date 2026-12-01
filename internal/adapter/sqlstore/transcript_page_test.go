@@ -117,30 +117,30 @@ func TestTranscriptUpdateReadsChangedTurnsAndKeepsPageMetadata(t *testing.T) {
 	if len(update.Versions) != run.TranscriptPageSize || update.Versions[0].ID != "turn-03" || update.NextBeforeSequence != 3 {
 		t.Fatalf("wrong page metadata: %+v", update)
 	}
-	// Matching SkipRunningID omits the unchanged running turn.
+	// Matching SkipRunningRevision omits the unchanged running turn.
 	skipped, err := repo.Conversations.TranscriptUpdate(ctx, owner, session, run.TranscriptUpdateQuery{
-		Known: known, SkipRunningID: last,
+		Known: known, SkipRunningRevision: (run.Run{ID: last}).DatabaseRevision(),
 	})
 	if err != nil || skipped == nil || len(skipped.ChangedTurns) != 0 ||
 		skipped.LastOptions == nil || skipped.LastOptions.Model != last {
-		t.Fatalf("expected SkipRunningID to omit unchanged running turn: %+v, %v", skipped, err)
+		t.Fatalf("expected SkipRunningRevision to omit unchanged running turn: %+v, %v", skipped, err)
 	}
-	// A mismatched SkipRunningID still loads the running turn.
+	// A mismatched SkipRunningRevision still loads the running turn.
 	unmatched, err := repo.Conversations.TranscriptUpdate(ctx, owner, session, run.TranscriptUpdateQuery{
-		Known: known, SkipRunningID: "other",
+		Known: known, SkipRunningRevision: "other",
 	})
 	if err != nil || unmatched == nil || len(unmatched.ChangedTurns) != 1 || unmatched.ChangedTurns[0].ID != last {
-		t.Fatalf("expected mismatched SkipRunningID to include running turn: %+v, %v", unmatched, err)
+		t.Fatalf("expected mismatched SkipRunningRevision to include running turn: %+v, %v", unmatched, err)
 	}
-	// Completing the turn invalidates SkipRunningID because the durable status changed.
+	// Completing the turn invalidates SkipRunningRevision because the durable status changed.
 	if err := repo.db.Exec(`UPDATE runs SET status = 'SUCCEEDED' WHERE session_id = ? AND status = 'RUNNING'`, session).Error; err != nil {
 		t.Fatal(err)
 	}
 	completed, err := repo.Conversations.TranscriptUpdate(ctx, owner, session, run.TranscriptUpdateQuery{
-		Known: known, SkipRunningID: last,
+		Known: known, SkipRunningRevision: (run.Run{ID: last}).DatabaseRevision(),
 	})
 	if err != nil || completed == nil || len(completed.ChangedTurns) != 1 || completed.ChangedTurns[0].Status != run.Succeeded {
-		t.Fatalf("completed turn must be returned even with SkipRunningID: %+v, %v", completed, err)
+		t.Fatalf("completed turn must be returned even with SkipRunningRevision: %+v, %v", completed, err)
 	}
 	known[last] = run.TurnVersion{ID: last, Status: run.Succeeded, UpdatedAt: now}
 	update, err = repo.Conversations.TranscriptUpdate(ctx, owner, session, run.TranscriptUpdateQuery{Known: known})
@@ -176,10 +176,10 @@ func TestTranscriptPageSequence(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if claimed, err := repo.Conversations.ClaimNext(ctx, now); err != nil || claimed == nil || claimed.ID != item.ID {
+		if claimed, err := repo.Conversations.ClaimStep(ctx, "", "test-worker", now, time.Hour); err != nil || claimed == nil || claimed.ID != item.ID {
 			t.Fatalf("claim turn %s: %v, %v", item.ID, claimed, err)
 		}
-		if err := repo.Conversations.Complete(ctx, item.ID, run.Completion{Status: run.Succeeded, UpdatedAt: now}); err != nil {
+		if err := repo.Conversations.CompleteStep(ctx, item.ID, "test-worker", run.Completion{Status: run.Succeeded, UpdatedAt: now}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -215,7 +215,7 @@ func TestTranscriptPageSequence(t *testing.T) {
 	check(older.NextBeforeSequence, 1, 5, 0)
 	check(0, 37, 66, 37)
 	check(31, 1, 30, 0)
-	if err := repo.Conversations.StopQueued(ctx, owner, session, "appended", now); err != nil {
+	if err := repo.Conversations.RequestStop(ctx, owner, session, "appended", now); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := repo.Conversations.RevertTurn(ctx, owner, session, older.Turns[0].ID, "appended", now); err != nil {

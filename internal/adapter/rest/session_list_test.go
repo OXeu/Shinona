@@ -350,10 +350,10 @@ func TestSessionListPolls(t *testing.T) {
 	if !active.Active || active.Unread {
 		t.Fatalf("unexpected active session flags: %+v", active)
 	}
-	if _, err := repo.Conversations.ClaimNext(t.Context(), now); err != nil {
+	if _, err := repo.Conversations.ClaimStep(t.Context(), "", "test-worker", now, time.Hour); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.Conversations.Complete(t.Context(), turn.ID, run.Completion{Status: run.Succeeded, UpdatedAt: time.Now().UTC()}); err != nil {
+	if err := repo.Conversations.CompleteStep(t.Context(), turn.ID, "test-worker", run.Completion{Status: run.Succeeded, UpdatedAt: time.Now().UTC()}); err != nil {
 		t.Fatal(err)
 	}
 	unreadTag, unread := updatedSession(activeTag)

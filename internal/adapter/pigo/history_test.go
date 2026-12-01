@@ -59,7 +59,7 @@ func TestAgentPersistsNewCompactionWithinTheSameMillisecond(t *testing.T) {
 		)
 		fixture.model.ContextWindow = 50_000
 		started := time.Now()
-		result, err := fixture.Run(t.Context(), run.Input{
+		result, err := runSteps(t.Context(), fixture, run.Input{
 			Prompt: "Read answer.txt.",
 			History: []run.Exchange{
 				{Prompt: strings.Repeat("Past requirements. ", 8_000), Output: "Previous answer."},

@@ -49,6 +49,16 @@ func openComposerRepository(t *testing.T, ctx context.Context) *sqlstore.Databas
 	return repository
 }
 
+func startTestSteps(ctx context.Context, stores run.ServiceStores, resolve run.ResolveTarget, controls *run.Controls,
+	limits run.WorkspaceTimeouts, slots int,
+) *run.LocalStepDispatcher {
+	dispatcher := run.NewLocalStepDispatcher(ctx, run.StepRunner{
+		Stores: stores, Resolve: resolve, Controls: controls, Workspace: limits, Logger: slog.New(slog.DiscardHandler),
+	}, slots)
+	dispatcher.Start()
+	return dispatcher
+}
+
 func TestWorkerSendsConversationHistoryToModel(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
@@ -65,7 +75,7 @@ func TestWorkerSendsConversationHistoryToModel(t *testing.T) {
 	requests := make(chan []modelMessage, 8)
 	const modelKey = "fake-model-api-key"
 	var rejectedOnce atomic.Bool
-	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	model := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Model    string
 			Messages []modelMessage
@@ -97,9 +107,14 @@ func TestWorkerSendsConversationHistoryToModel(t *testing.T) {
 		_, _ = io.WriteString(w, `data: {"id":"one","object":"chat.completion.chunk","model":"fixture","choices":[{"index":0,"delta":{"role":"assistant","content":"fixture reply"},"finish_reason":null}]}`+"\n\n"+
 			`data: {"id":"one","object":"chat.completion.chunk","model":"fixture","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`+"\n\n"+
 			"data: [DONE]\n\n")
-	}))
-	defer model.Close()
-	endpoint, err := pigo.NewEndpoint(model.URL+"/v1", modelKey, model.Client())
+	})
+	client := &http.Client{Transport: fixtureModelTransport(func(request *http.Request) (*http.Response, error) {
+		defer request.Body.Close()
+		response := httptest.NewRecorder()
+		model.ServeHTTP(response, request)
+		return response.Result(), nil
+	})}
+	endpoint, err := pigo.NewEndpoint("https://models.example.test/v1", modelKey, client)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,23 +124,17 @@ func TestWorkerSendsConversationHistoryToModel(t *testing.T) {
 		return run.Target{Name: "test", Provider: demo.Provider{}, ResolveAgent: func(context.Context, string) (run.Agent, error) { return agent, nil }}, nil
 	}
 	controls := &run.Controls{}
-	service := run.NewService(repository.RunStores(), resolve, uuid.NewString, controls, nil, run.DefaultWorkspaceTimeouts())
+	limits := run.DefaultWorkspaceTimeouts()
+	stores := repository.RunStores()
+	dispatcher := startTestSteps(ctx, stores, resolve, controls, limits, run.DefaultWorkerConcurrency)
+	defer dispatcher.Close()
+	stores.Dispatcher = dispatcher
+	service := run.NewService(stores, resolve, uuid.NewString, controls, nil, limits)
+	defer service.CloseStepSweeps()
 	session, err := service.CreateSession(ctx, "owner", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		run.NewWorker(
-			repository.Conversations, repository.Projects, resolve, slog.New(slog.DiscardHandler), controls, run.DefaultWorkerConcurrency,
-			run.DefaultWorkspaceTimeouts(),
-		).Serve(ctx)
-	}()
-	defer func() {
-		cancel()
-		<-done
-	}()
 	type expectedMessage struct{ role, text string }
 	first := expectedMessage{"user", "fixture initial prompt"}
 	reply := expectedMessage{"assistant", "fixture reply"}
@@ -228,17 +237,25 @@ func TestWorkerSendsConversationHistoryToModel(t *testing.T) {
 	}
 }
 
-func (a controlledAgent) Run(ctx context.Context, input run.Input, _ sandbox.Workspace) (run.Result, error) {
+func (a controlledAgent) RunStep(ctx context.Context, input run.Input, _ sandbox.Workspace) (run.StepResult, error) {
 	a.inputs <- input
 	if input.Prompt == "second" {
-		return run.Result{Output: "completed second"}, nil
+		return run.StepResult{Outcome: run.StepDone, Result: run.Result{Output: "completed second"}}, nil
 	}
 	select {
 	case <-ctx.Done():
-		return run.Result{}, ctx.Err()
+		return run.StepResult{Outcome: run.StepStopped}, ctx.Err()
 	case <-a.drain:
-		return run.Result{Output: input.Steering.Drain()[0], ContextTokens: 36, ContextWindow: 1024,
-			TokenUsage: &run.TokenUsage{Input: 16, Cached: 20, Output: 3}}, nil
+		delivered, err := input.DrainSteering(ctx)
+		if err != nil {
+			return run.StepResult{Outcome: run.StepFailed}, err
+		}
+		if len(delivered) != 1 {
+			return run.StepResult{Outcome: run.StepFailed}, errors.New("expected one steering message")
+		}
+		result := run.Result{Output: delivered[0], ContextTokens: 36, ContextWindow: 1024,
+			TokenUsage: &run.TokenUsage{Input: 16, Cached: 20, Output: 3}}
+		return run.StepResult{Outcome: run.StepDone, Result: result}, nil
 	}
 }
 
@@ -251,7 +268,13 @@ func TestWorkerQueueSteeringCancellationAndAttachmentMetadata(t *testing.T) {
 		return run.Target{Name: "demo", Provider: demo.Provider{}, ResolveAgent: func(context.Context, string) (run.Agent, error) { return agent, nil }}, nil
 	}
 	controls := &run.Controls{}
-	service := run.NewService(repository.RunStores(), resolve, uuid.NewString, controls, nil, run.DefaultWorkspaceTimeouts())
+	limits := run.DefaultWorkspaceTimeouts()
+	stores := repository.RunStores()
+	dispatcher := startTestSteps(ctx, stores, resolve, controls, limits, run.DefaultWorkerConcurrency)
+	defer dispatcher.Close()
+	stores.Dispatcher = dispatcher
+	service := run.NewService(stores, resolve, uuid.NewString, controls, nil, limits)
+	defer service.CloseStepSweeps()
 	session, err := service.CreateSession(ctx, "owner", "")
 	if err != nil {
 		t.Fatal(err)
@@ -266,28 +289,13 @@ func TestWorkerQueueSteeringCancellationAndAttachmentMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		run.NewWorker(
-			repository.Conversations, repository.Projects, resolve, slog.New(slog.DiscardHandler), controls, run.DefaultWorkerConcurrency,
-			run.DefaultWorkspaceTimeouts(),
-		).Serve(ctx)
-	}()
-	defer func() {
-		cancel()
-		<-done
-	}()
 
 	input := awaitInput(t, ctx, agent.inputs, "first")
 	if !slices.Equal(input.Payload.Images, images) {
 		t.Fatal("the running model did not receive the stored images in order")
 	}
-	if err := repository.Conversations.StopQueued(ctx, "owner", session.ID, first.ID, time.Now()); !errors.Is(err, run.ErrTurnClaimed) {
-		t.Fatalf("queued stop did not detect a claimed turn: %v", err)
-	}
-	if err := repository.Conversations.StopQueued(ctx, "other", session.ID, first.ID, time.Now()); !errors.Is(err, run.ErrNotRunning) {
-		t.Fatalf("queued stop exposed another account's claimed turn: %v", err)
+	if err := repository.Conversations.RequestStop(ctx, "other", session.ID, first.ID, time.Now()); !errors.Is(err, run.ErrNotRunning) {
+		t.Fatalf("stop exposed another account's claimed turn: %v", err)
 	}
 	second, err := service.Submit(ctx, "owner", session.ID, "second", run.Payload{}, true)
 	if err != nil {
@@ -347,7 +355,13 @@ func TestWorkerStopsRunningTurnAndRetainsQueue(t *testing.T) {
 		return run.Target{Name: "demo", Provider: demo.Provider{}, ResolveAgent: func(context.Context, string) (run.Agent, error) { return agent, nil }}, nil
 	}
 	controls := &run.Controls{}
-	service := run.NewService(repository.RunStores(), resolve, uuid.NewString, controls, nil, run.DefaultWorkspaceTimeouts())
+	limits := run.DefaultWorkspaceTimeouts()
+	stores := repository.RunStores()
+	dispatcher := startTestSteps(ctx, stores, resolve, controls, limits, run.DefaultWorkerConcurrency)
+	defer dispatcher.Close()
+	stores.Dispatcher = dispatcher
+	service := run.NewService(stores, resolve, uuid.NewString, controls, nil, limits)
+	defer service.CloseStepSweeps()
 	session, err := service.CreateSession(ctx, "owner", "")
 	if err != nil {
 		t.Fatal(err)
@@ -360,18 +374,6 @@ func TestWorkerStopsRunningTurnAndRetainsQueue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		run.NewWorker(
-			repository.Conversations, repository.Projects, resolve, slog.New(slog.DiscardHandler), controls, run.DefaultWorkerConcurrency,
-			run.DefaultWorkspaceTimeouts(),
-		).Serve(ctx)
-	}()
-	defer func() {
-		cancel()
-		<-done
-	}()
 	awaitInput(t, ctx, agent.inputs, "first")
 	if err := service.Stop(ctx, "owner", session.ID, first.ID); err != nil {
 		t.Fatal(err)

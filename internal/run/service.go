@@ -209,19 +209,12 @@ func (s *Service) Steer(ctx context.Context, owner, sessionID, id, prompt string
 		return err
 	}
 	message := SteeringMessage{ID: s.newID(), Text: prompt}
-	if s.stores.Steering != nil {
-		return s.stores.Steering.EnqueueSteering(ctx, owner, sessionID, id, message, time.Now().UTC())
-	}
-	return s.controls.updateSteering(owner, sessionID, id, func(mailbox *Steering) error {
-		return mailbox.enqueue(func() (SteeringMessage, error) { return message, nil })
-	})
+	return s.stores.Steering.EnqueueSteering(ctx, owner, sessionID, id, message, time.Now().UTC())
+
 }
 
 func (s *Service) Stop(ctx context.Context, owner, sessionID, id string) error {
 	s.sweepSteps(ctx)
-	if s.stores.RunControl == nil {
-		return s.controls.stop(ctx, s.stores.Turns, owner, sessionID, id)
-	}
 	if err := s.stores.RunControl.RequestStop(ctx, owner, sessionID, id, time.Now().UTC()); err != nil {
 		return err
 	}
@@ -316,9 +309,6 @@ func (s *Service) SetComposerDefaults(ctx context.Context, owner string, default
 }
 
 func (s *Service) stopAccountRuns(owner string) {
-	if s.stores.RunControl == nil {
-		return
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), completionWriteTimeout)
 	defer cancel()
 	if err := s.stores.RunControl.StopAccountRuns(ctx, owner, time.Now().UTC()); err != nil {

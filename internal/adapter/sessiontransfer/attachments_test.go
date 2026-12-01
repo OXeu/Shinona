@@ -46,10 +46,10 @@ func TestAttachmentServesOnlyTheOwnersVisibleTurn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if claimed, err := repo.Conversations.ClaimNext(ctx, now); err != nil || claimed == nil || claimed.ID != "turn" {
+	if claimed, err := repo.Conversations.ClaimStep(ctx, "", "test-worker", now, time.Hour); err != nil || claimed == nil || claimed.ID != "turn" {
 		t.Fatalf("claim fixture turn: %v, %v", claimed, err)
 	}
-	if err := repo.Conversations.Complete(ctx, "turn", run.Completion{Status: run.Succeeded, UpdatedAt: now}); err != nil {
+	if err := repo.Conversations.CompleteStep(ctx, "turn", "test-worker", run.Completion{Status: run.Succeeded, UpdatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
 	service := run.NewService(repo.RunStores(), nil, nil, &run.Controls{}, nil, run.DefaultWorkspaceTimeouts())

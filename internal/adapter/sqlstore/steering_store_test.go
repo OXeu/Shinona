@@ -48,7 +48,7 @@ func TestSteeringStoreMovesDrainsAndSnapshotsMessages(t *testing.T) {
 	}
 	if err := peer.QueueSteering(ctx, run.Run{
 		ID: "new-queue", OwnerID: runtimeOwner, SessionID: "session", CreatedAt: now, UpdatedAt: now,
-	}, toQueue.ID); err != nil {
+	}, active.ID, toQueue.ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -63,7 +63,7 @@ func TestSteeringStoreMovesDrainsAndSnapshotsMessages(t *testing.T) {
 	if err != nil || !slices.Equal(got, []string{"from-queue", last.Text}) {
 		t.Fatalf("drain got %v, %v", got, err)
 	}
-	if got, err := peer.DrainSteering(ctx, active.ID); err != nil || len(got) != 0 {
+	if got, err := worker.DrainLeasedSteering(ctx, active.ID, active.LeaseOwner); err != nil || len(got) != 0 {
 		t.Fatalf("double delivery: %v, %v", got, err)
 	}
 	last.Delivered = true
@@ -72,7 +72,7 @@ func TestSteeringStoreMovesDrainsAndSnapshotsMessages(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []run.SteeringMessage{{ID: "from-queue", Text: "from-queue", Delivered: true}, last, waiting}
-	messages, err := peer.ListSteering(ctx, active.ID)
+	messages, err := listSteering(peer.read.WithContext(ctx), active.ID)
 	if err != nil || !slices.Equal(messages, want) {
 		t.Fatalf("steering timeline: %+v, %v", messages, err)
 	}
@@ -87,11 +87,11 @@ func TestSteeringStoreMovesDrainsAndSnapshotsMessages(t *testing.T) {
 	if queued := page.Turns[2]; queued.ID != "new-queue" || queued.Prompt != toQueue.Text || queued.Status != run.Queued {
 		t.Fatalf("queued from steering: %+v", queued)
 	}
-	if err := worker.CompleteStep(ctx, item.ID, "worker", run.Completion{Status: run.Succeeded, UpdatedAt: now.Add(time.Second)}); err != nil {
+	if err := worker.CompleteStep(ctx, item.ID, "worker", run.Completion{Status: run.Failed, UpdatedAt: now.Add(time.Second)}); err != nil {
 		t.Fatal(err)
 	}
 	completed, err := readStep(db.db.WithContext(ctx), item.ID)
-	if err != nil || completed.Status != run.Succeeded || !slices.Equal(completed.Steering, want) {
+	if err != nil || completed.Status != run.Failed || !slices.Equal(completed.Steering, want) {
 		t.Fatalf("completion steering snapshot: %+v, %v", completed, err)
 	}
 }
@@ -101,7 +101,7 @@ func TestSteeringAndTurnQueueAdmissionsAreAtomic(t *testing.T) {
 	repo, ctx := db.Conversations, t.Context()
 	now := time.Now().UTC().Truncate(time.Second)
 	appendRuntimeTurn(t, repo, "session", "active", now, run.Payload{})
-	active := claimRuntimeTurn(t, repo, "active", "", now, 0)
+	active := claimRuntimeTurn(t, repo, "active", "worker", now, time.Minute)
 	for i := range 7 {
 		appendRuntimeTurn(t, repo, "session", fmt.Sprintf("queued-%d", i), now, run.Payload{})
 	}
@@ -119,19 +119,19 @@ func TestSteeringAndTurnQueueAdmissionsAreAtomic(t *testing.T) {
 		t.Fatalf("move into full steering queue: %v", err)
 	}
 	item := run.Run{ID: "new", SessionID: "session", OwnerID: runtimeOwner, CreatedAt: now, UpdatedAt: now}
-	if err := repo.QueueSteering(ctx, item, "steer-0"); !errors.Is(err, run.ErrQueueFull) {
+	if err := repo.QueueSteering(ctx, item, active.ID, "steer-0"); !errors.Is(err, run.ErrQueueFull) {
 		t.Fatalf("move into full turn queue: %v", err)
 	}
-	if _, err := repo.TakeQueued(ctx, runtimeOwner, "session", "queued-0", true, now); err != nil {
+	if _, err := repo.TakeQueued(ctx, runtimeOwner, "session", "queued-0", now); err != nil {
 		t.Fatalf("failed steering move lost its queued turn: %v", err)
 	}
-	if err := repo.QueueSteering(ctx, item, "steer-0"); err != nil {
+	if err := repo.QueueSteering(ctx, item, active.ID, "steer-0"); err != nil {
 		t.Fatalf("failed queuing move lost its steering message: %v", err)
 	}
 	if err := repo.EnqueueSteering(ctx, runtimeOwner, "session", active.ID, extra, now); err != nil {
 		t.Fatalf("move did not free a steering slot: %v", err)
 	}
-	if got, err := repo.DrainSteering(ctx, active.ID); err != nil || len(got) != 16 {
+	if got, err := repo.DrainLeasedSteering(ctx, active.ID, active.LeaseOwner); err != nil || len(got) != 16 {
 		t.Fatalf("drain should deliver the bounded batch: %v, %v", got, err)
 	}
 	afterDrain := run.SteeringMessage{ID: "after-drain", Text: "later"}

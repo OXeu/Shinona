@@ -3,7 +3,6 @@ package sqlstore_test
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"slices"
 	"testing"
 	"time"
@@ -48,21 +47,13 @@ func TestRemoteServiceObservesAndControlsWorker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		run.NewWorker(workerDB.Conversations, workerDB.Projects, resolve, slog.New(slog.DiscardHandler), controls, 1, limits).Serve(ctx)
-	}()
-	defer func() {
-		cancel()
-		<-done
-	}()
+	dispatcher := startTestSteps(ctx, workerDB.RunStores(), resolve, controls, limits, 1)
+	defer dispatcher.Close()
 
 	input := awaitInput(t, ctx, inputs, queued.Prompt)
 	parts := []run.TurnPart{{Kind: "text", Text: "working"}}
 	usage := run.ContextUsage{Tokens: 11, Window: 20}
-	input.ReportParts(0, parts)
-	input.ReportContext(usage)
+	input.OnProgress(parts, usage)
 	if err := service.Steer(ctx, "owner", session.ID, queued.ID, "remote steering"); err != nil {
 		t.Fatal(err)
 	}
@@ -122,9 +113,12 @@ func assertRemoteTranscriptSync(t *testing.T, ctx context.Context, service *run.
 	if err != nil || update == nil || len(update.ChangedTurns) != 0 || update.RunningRevision != query.RunningRevision {
 		t.Fatalf("unchanged live transcript: %+v, %v", update, err)
 	}
-	got := input.Steering.Drain()
-	if !slices.Equal(got, []string{"remote steering"}) || len(input.Steering.Finish(ctx)) != 0 {
-		t.Fatalf("worker did not consume steering exactly once: %v", got)
+	got, err := input.DrainSteering(ctx)
+	if err != nil || !slices.Equal(got, []string{"remote steering"}) {
+		t.Fatalf("worker did not consume steering: %v, %v", got, err)
+	}
+	if more, err := input.DrainSteering(ctx); err != nil || len(more) != 0 {
+		t.Fatalf("worker consumed steering twice: %v, %v", more, err)
 	}
 	update, err = service.TranscriptUpdate(ctx, "owner", session, query)
 	if err != nil || update == nil || len(update.ChangedTurns) != 1 || update.RunningRevision == query.RunningRevision {
@@ -140,10 +134,10 @@ type remoteControlAgent struct {
 	inputs chan run.Input
 }
 
-func (a remoteControlAgent) Run(ctx context.Context, input run.Input, _ sandbox.Workspace) (run.Result, error) {
+func (a remoteControlAgent) RunStep(ctx context.Context, input run.Input, _ sandbox.Workspace) (run.StepResult, error) {
 	a.inputs <- input
 	<-ctx.Done()
-	return run.Result{}, ctx.Err()
+	return run.StepResult{Outcome: run.StepStopped}, ctx.Err()
 }
 
 func awaitInput(t *testing.T, ctx context.Context, inputs <-chan run.Input, prompt string) run.Input {
@@ -178,4 +172,67 @@ func awaitTurn(t *testing.T, ctx context.Context, service *run.Service, session,
 		case <-ticker.C:
 		}
 	}
+}
+
+func TestDispatcherResumesDemoWhenSteeringRacesWithCompletion(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	db := openComposerRepository(t, ctx)
+	const owner, sessionID = "owner", "session"
+	now := time.Now().UTC()
+	if err := db.Conversations.CreateSession(ctx, run.Session{ID: sessionID, OwnerID: owner, CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	resolve := func(context.Context, string, string) (run.Target, error) {
+		return run.Target{Name: "demo", Provider: demo.Provider{}, ResolveAgent: func(context.Context, string) (run.Agent, error) {
+			return demo.Agent{}, nil
+		}}, nil
+	}
+	controls := &run.Controls{}
+	limits := run.DefaultWorkspaceTimeouts()
+	stores := db.RunStores()
+	steering := []run.SteeringMessage{{ID: "one", Text: "First follow-up."}, {ID: "two", Text: "Second follow-up."}}
+	// Inject steering after the model returns and before the completion transaction checks for it.
+	stores.Steps = steeringAtCompletion{StepStore: stores.Steps, before: func(write context.Context, id string) error {
+		if len(steering) == 0 {
+			return nil
+		}
+		message := steering[0]
+		steering = steering[1:]
+		return stores.Steering.EnqueueSteering(write, owner, sessionID, id, message, time.Now().UTC())
+	}}
+	dispatcher := startTestSteps(ctx, stores, resolve, controls, limits, 1)
+	defer dispatcher.Close()
+	stores.Dispatcher = dispatcher
+	service := run.NewService(stores, resolve, uuid.NewString, controls, nil, limits)
+	defer service.CloseStepSweeps()
+	if _, err := service.SetPolicy(ctx, owner, sandbox.Fresh); err != nil {
+		t.Fatal(err)
+	}
+	queued, err := service.Submit(ctx, owner, sessionID, "Original prompt.", run.Payload{}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := awaitTurn(t, ctx, service, sessionID, queued.ID, run.Succeeded)
+	finished := page.Turns[0]
+	const output = "Demo response · 0 earlier turns in context\n\nOriginal prompt.\nFirst follow-up.\nSecond follow-up."
+	want := []run.SteeringMessage{
+		{ID: "one", Text: "First follow-up.", Delivered: true},
+		{ID: "two", Text: "Second follow-up.", Delivered: true},
+	}
+	if finished.Output != output || !slices.Equal(finished.Steering, want) {
+		t.Fatalf("completion output = %q, steering = %+v", finished.Output, finished.Steering)
+	}
+}
+
+type steeringAtCompletion struct {
+	run.StepStore
+	before func(context.Context, string) error
+}
+
+func (s steeringAtCompletion) CompleteStep(ctx context.Context, id, holder string, completion run.Completion) error {
+	if err := s.before(ctx, id); err != nil {
+		return err
+	}
+	return s.StepStore.CompleteStep(ctx, id, holder, completion)
 }

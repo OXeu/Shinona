@@ -27,11 +27,9 @@ func (c controlCalls) StopAccountRuns(ctx context.Context, owner string, now tim
 func TestStopWritesRequestBeforeCancelingLocalTurn(t *testing.T) {
 	ctx := t.Context()
 	controls := &Controls{}
-	active, err := controls.claim(ctx, claimRepository{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer active.cancel()
+	turnCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	active := controls.register(*claimedStep("turn"), turnCtx, cancel)
 	var called bool
 	control := controlCalls{stop: func(got context.Context, owner, session, id string, at time.Time) error {
 		called = true

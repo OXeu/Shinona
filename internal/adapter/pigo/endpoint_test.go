@@ -24,6 +24,17 @@ func (f completionTransport) RoundTrip(request *http.Request) (*http.Response, e
 	return f(request)
 }
 
+func completionFixtureClient(handler http.Handler) *http.Client {
+	return &http.Client{Transport: completionTransport(func(request *http.Request) (*http.Response, error) {
+		if request.Body != nil {
+			defer request.Body.Close()
+		}
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		return response.Result(), nil
+	})}
+}
+
 func TestEndpointUsesPiMetadataOnlyForCatalogOrigin(t *testing.T) {
 	const modelID = "gpt-4o"
 	known := ai.GetModel(completionProvider, modelID)
@@ -93,7 +104,7 @@ func TestAgentUsesStableProviderCacheRoutingPerConversation(t *testing.T) {
 	ask := func(owner, session, prompt string) string {
 		t.Helper()
 		input := run.Input{OwnerID: owner, SessionID: session, Prompt: prompt}
-		result, err := New(endpoint, "fixture", nil).Run(ctx, input, &recordingWorkspace{})
+		result, err := runSteps(ctx, New(endpoint, "fixture", nil), input, &recordingWorkspace{})
 		if err != nil || result.Output != "OK" {
 			t.Fatalf("completion failed: %q, %v", result.Output, err)
 		}
@@ -244,12 +255,15 @@ func TestCompatibleEndpointCatalogAndComposerPayload(t *testing.T) {
 	}
 	httpClient.Timeout = 10 * time.Millisecond
 	var readings []run.ContextUsage
-	result, err := New(endpoint, "default", nil).Run(ctx, run.Input{
+	result, err := runSteps(ctx, New(endpoint, "default", nil), run.Input{
 		Payload: run.Payload{
 			Options: run.Options{Model: "vision", Permission: run.ReadOnly, Thinking: "high"},
 			Images:  []run.Image{{MediaType: "image/png", Data: "iVBORw0KGgo="}},
 		},
-		ReportContext: func(usage run.ContextUsage) {
+		OnProgress: func(_ []run.TurnPart, usage run.ContextUsage) {
+			if usage.Tokens == 0 || usage.Estimated || (len(readings) != 0 && readings[len(readings)-1] == usage) {
+				return
+			}
 			readings = append(readings, usage)
 			if usage == (run.ContextUsage{Tokens: 131, Window: 32000}) {
 				close(reportedUsage)

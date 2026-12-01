@@ -323,11 +323,11 @@ func TestWebhookRESTLifecycle(t *testing.T) {
 func completePinTurn(t *testing.T, db *sqlstore.Database, sessionID string, status run.Status) run.Run {
 	t.Helper()
 	now := time.Now().UTC()
-	turn, err := db.Conversations.ClaimNext(t.Context(), now)
+	turn, err := db.Conversations.ClaimStep(t.Context(), "", "test-worker", now, time.Hour)
 	if err != nil || turn == nil || turn.SessionID != sessionID {
 		t.Fatalf("claim Pin Agent turn: %+v, %v", turn, err)
 	}
-	if err := db.Conversations.Complete(t.Context(), turn.ID, run.Completion{Status: status, UpdatedAt: now}); err != nil {
+	if err := db.Conversations.CompleteStep(t.Context(), turn.ID, "test-worker", run.Completion{Status: status, UpdatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
 	return *turn
@@ -373,7 +373,7 @@ func TestPinAgentQueueSteeringPreservesOptions(t *testing.T) {
 	f.request(t, "alice", http.MethodPost, path, map[string]string{"prompt": "run"}, http.StatusAccepted)
 	ctx, now := t.Context(), time.Now().UTC()
 	store := f.db.Conversations
-	active, err := store.ClaimNext(ctx, now)
+	active, err := store.ClaimStep(ctx, "", "test-worker", now, time.Hour)
 	if err != nil || active == nil || active.SessionID != agent.SessionID {
 		t.Fatalf("claim Pin Agent turn: %+v, %v", active, err)
 	}
@@ -383,7 +383,7 @@ func TestPinAgentQueueSteeringPreservesOptions(t *testing.T) {
 	}
 	f.request(t, "alice", http.MethodPost, path+"/"+active.ID+"/steering/"+message.ID+"/queue",
 		map[string]any{"options": map[string]string{"model": "queued-model"}}, http.StatusNoContent)
-	if err := store.Complete(ctx, active.ID, run.Completion{Status: run.Succeeded, UpdatedAt: time.Now().UTC()}); err != nil {
+	if err := store.CompleteStep(ctx, active.ID, "test-worker", run.Completion{Status: run.Succeeded, UpdatedAt: time.Now().UTC()}); err != nil {
 		t.Fatal(err)
 	}
 	queued := completePinTurn(t, f.db, agent.SessionID, run.Succeeded)

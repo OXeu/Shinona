@@ -216,7 +216,8 @@ func TestRuntimeSettingsAuthorizeRedactAndSwitchProviders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.Submit(ctx, "owner", session.ID, "Stored provider", run.Payload{}, false); err != nil {
+	queued, err := service.Submit(ctx, "owner", session.ID, "Stored provider", run.Payload{}, false)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := app.Update(ctx, []settings.Change{{Key: "mode", Value: new("envd")}}); err == nil {
@@ -225,7 +226,7 @@ func TestRuntimeSettingsAuthorizeRedactAndSwitchProviders(t *testing.T) {
 	if policies := app.Resolve("").Provider.Policies("owner"); len(policies) != 1 || policies[0] != sandbox.Shared {
 		t.Fatalf("E2B policies: %v", policies)
 	}
-	item, err := repository.Conversations.ClaimNext(ctx, session.UpdatedAt)
+	item, err := repository.Conversations.ClaimStep(ctx, queued.ID, "test-worker", queued.CreatedAt, time.Hour)
 	if err != nil || item == nil || item.Backend != "e2b" || item.Policy != sandbox.Shared || app.Resolve(item.Backend).Provider == nil {
 		t.Fatalf("queued turn lost its E2B provider: %+v, %v", item, err)
 	}

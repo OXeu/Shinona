@@ -75,13 +75,10 @@ func (s *piStep) checkpointSteering(ctx context.Context, build func([]string) (r
 	if s.input.CheckpointSteering != nil {
 		return s.input.CheckpointSteering(ctx, build)
 	}
-	var texts []string
-	var err error
-	if s.input.DrainSteering != nil {
-		texts, err = s.input.DrainSteering(ctx)
-	} else {
-		texts = s.input.Steering.Drain()
+	if s.input.DrainSteering == nil {
+		return nil
 	}
+	texts, err := s.input.DrainSteering(ctx)
 	if err != nil || len(texts) == 0 {
 		return err
 	}

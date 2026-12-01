@@ -51,7 +51,7 @@ func TestAgentReportsModelInactivityWithPartialOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	endpoint.completionIdle = 150 * time.Millisecond
-	result, err := New(endpoint, "fixture", nil).Run(ctx, run.Input{Prompt: "Explain."}, &recordingWorkspace{})
+	result, err := runSteps(ctx, New(endpoint, "fixture", nil), run.Input{Prompt: "Explain."}, &recordingWorkspace{})
 	if !errors.Is(err, run.ErrModelIdle) || len(result.Parts) != 1 || result.Parts[0].Text != "Partial answer." {
 		t.Fatalf("model idle timeout should preserve the partial response: %+v, %v", result.Parts, err)
 	}
@@ -86,7 +86,7 @@ func TestAgentAllowsGenerationReportedBeforeVisibleOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	endpoint.completionIdle = 150 * time.Millisecond
-	result, err := New(endpoint, "fixture", nil).Run(ctx, run.Input{Prompt: "Explain."}, &recordingWorkspace{})
+	result, err := runSteps(ctx, New(endpoint, "fixture", nil), run.Input{Prompt: "Explain."}, &recordingWorkspace{})
 	if err != nil || result.Output != "Answer." || result.ContextTokens != 22 {
 		t.Fatalf("model generating before its first visible answer: %q, context tokens=%d, %v", result.Output, result.ContextTokens, err)
 	}
@@ -142,7 +142,7 @@ func assertModelFinishesWithoutDoneFrame(t *testing.T, http2 bool) {
 		t.Fatal(err)
 	}
 	endpoint.completionIdle = 180 * time.Millisecond
-	result, err := New(endpoint, "fixture", nil).Run(ctx, run.Input{Prompt: "Explain."}, &recordingWorkspace{})
+	result, err := runSteps(ctx, New(endpoint, "fixture", nil), run.Input{Prompt: "Explain."}, &recordingWorkspace{})
 	if err != nil || result.Output != "Finished answer." || result.ContextTokens != 25 {
 		t.Fatalf("declared completion lost its answer or trailing usage: %q, context tokens=%d, %v", result.Output, result.ContextTokens, err)
 	}
@@ -164,7 +164,7 @@ func TestAgentPreservesStreamErrorsAfterDeclaredStop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := New(endpoint, "fixture", nil).Run(t.Context(), run.Input{Prompt: "Explain."}, &recordingWorkspace{})
+	result, err := runSteps(t.Context(), New(endpoint, "fixture", nil), run.Input{Prompt: "Explain."}, &recordingWorkspace{})
 	if !errors.Is(err, run.ErrModelResponse) || !strings.Contains(err.Error(), "provider could not finalize the response") ||
 		len(result.Parts) != 1 || result.Parts[0].Text != "Answer." {
 		t.Fatalf("stream error after a declared stop: %+v, %v", result.Parts, err)
@@ -197,7 +197,7 @@ func TestModelStreamLimitPreservesPreviouslyDeliveredOutput(t *testing.T) {
 				t.Fatal(err)
 			}
 			endpoint.streamLimit = limit
-			result, err := New(endpoint, "fixture", nil).Run(t.Context(), run.Input{Prompt: "Explain."}, &recordingWorkspace{})
+			result, err := runSteps(t.Context(), New(endpoint, "fixture", nil), run.Input{Prompt: "Explain."}, &recordingWorkspace{})
 			if !tc.limited {
 				if err != nil || result.Output != "Partial answer." {
 					t.Fatalf("completion at the size limit: output=%q, error=%v", result.Output, err)
@@ -222,7 +222,7 @@ func TestModelHTTPErrorBodyHasAnIndependentSizeLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = New(endpoint, "fixture", nil).Run(t.Context(), run.Input{Prompt: "Explain."}, &recordingWorkspace{})
+	_, err = runSteps(t.Context(), New(endpoint, "fixture", nil), run.Input{Prompt: "Explain."}, &recordingWorkspace{})
 	if !errors.Is(err, run.ErrModelResponse) || !strings.Contains(err.Error(), "response size limit") ||
 		!strings.Contains(err.Error(), "400") {
 		t.Fatalf("expected a bounded model error with its HTTP status, got %d error bytes", len(fmt.Sprint(err)))

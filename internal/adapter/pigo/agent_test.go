@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
-	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -18,98 +16,14 @@ import (
 	"github.com/OXeu/shinona/internal/sandbox"
 )
 
-func TestWorkerRecordsPiTurnInterruptedDuringShutdown(t *testing.T) {
-	ctx, timeout := context.WithTimeout(t.Context(), 30*time.Second)
-	defer timeout()
-	lifetime, shutdown := context.WithCancel(ctx)
-	defer shutdown()
-	started := make(chan struct{}, 1)
-	client := &http.Client{Transport: completionTransport(func(request *http.Request) (*http.Response, error) {
-		defer request.Body.Close()
-		started <- struct{}{}
-		<-request.Context().Done()
-		return nil, request.Context().Err()
-	})}
-	endpoint, err := NewEndpoint("https://models.example.test/v1", "fixture", client)
-	if err != nil {
-		t.Fatal(err)
-	}
-	repo := &interruptedTurnRepository{completed: make(chan run.Completion, 1)}
-	resolve := func(context.Context, string, string) (run.Target, error) {
-		return run.Target{
-			Provider: interruptedTurnProvider{},
-			ResolveAgent: func(context.Context, string) (run.Agent, error) {
-				return New(endpoint, "fixture", nil), nil
-			},
-		}, nil
-	}
-	worker := run.NewWorker(repo, repo, resolve, slog.New(slog.DiscardHandler), &run.Controls{}, 1, run.DefaultWorkspaceTimeouts())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		worker.Serve(lifetime)
-	}()
-	select {
-	case <-started:
-		shutdown()
-	case <-ctx.Done():
-		t.Fatal("Pi never started the model request")
-	}
-	select {
-	case <-done:
-	case <-ctx.Done():
-		t.Fatal("worker did not stop after canceling Pi")
-	}
-	select {
-	case completion := <-repo.completed:
-		if completion.Status != run.Failed || len(completion.Parts) != 1 || completion.Parts[0].Text != run.FailureInterrupted {
-			t.Fatalf("Pi turn completed with %+v", completion)
+func runSteps(ctx context.Context, agent *Agent, input run.Input, workspace sandbox.Workspace) (run.Result, error) {
+	for {
+		step, err := agent.RunStep(ctx, input, workspace)
+		if err != nil || step.Outcome != run.StepContinue {
+			return step.Result, err
 		}
-	default:
-		t.Fatal("worker did not persist the interrupted turn")
+		input.Checkpoint = step.Checkpoint
 	}
-}
-
-type interruptedTurnRepository struct {
-	run.WorkerRepository
-	run.ProjectSandboxRepository
-	claimed   bool
-	completed chan run.Completion
-}
-
-func (r *interruptedTurnRepository) ClaimNext(context.Context, time.Time) (*run.Run, error) {
-	if r.claimed {
-		return nil, nil
-	}
-	r.claimed = true
-	return &run.Run{ID: "turn", OwnerID: "owner", SessionID: "session", Policy: sandbox.Shared, Prompt: "Start."}, nil
-}
-
-func (*interruptedTurnRepository) SessionProject(context.Context, string, string) (string, error) {
-	return "", nil
-}
-
-func (*interruptedTurnRepository) ProjectSandboxConfig(context.Context, string, string) (*run.ProjectSandboxConfig, error) {
-	return nil, nil
-}
-
-func (*interruptedTurnRepository) History(context.Context, run.Run, int) ([]run.Exchange, error) {
-	return nil, nil
-}
-
-func (r *interruptedTurnRepository) Complete(_ context.Context, _ string, completion run.Completion) error {
-	r.completed <- completion
-	return nil
-}
-
-type interruptedTurnProvider struct{}
-
-func (interruptedTurnProvider) Policies(string) []sandbox.Policy {
-	return []sandbox.Policy{sandbox.Shared}
-}
-
-func (interruptedTurnProvider) Acquire(context.Context, sandbox.Spec) (sandbox.Workspace, error) {
-	return &recordingWorkspace{}, nil
 }
 
 func TestAgentContinuesAfterToolTimeout(t *testing.T) {
@@ -124,7 +38,7 @@ func TestAgentContinuesAfterToolTimeout(t *testing.T) {
 		defer cancel()
 		workspace := &timedWorkspace{}
 		started := time.Now()
-		result, err := fixture.Run(ctx, run.Input{Prompt: "Inspect the workspace."}, workspace)
+		result, err := runSteps(ctx, fixture, run.Input{Prompt: "Inspect the workspace."}, workspace)
 		if err != nil || result.Output != "I can answer from the partial output." {
 			t.Fatalf("expected a final answer after the tool timeout: %q, %v", result.Output, err)
 		}
@@ -145,7 +59,7 @@ func TestAgentContinuesAfterToolTimeout(t *testing.T) {
 
 type timedWorkspace struct{ sandbox.Workspace }
 
-func (*timedWorkspace) Exec(ctx context.Context, _ sandbox.Command) (sandbox.Result, error) {
+func (*timedWorkspace) ExecDurable(ctx context.Context, _ string, _ sandbox.Command, _ sandbox.DurableExecOptions) (sandbox.Result, error) {
 	<-ctx.Done()
 	return sandbox.Result{Stdout: "partial stdout", Stderr: "partial stderr"}, ctx.Err()
 }
@@ -166,9 +80,9 @@ func TestAgentToolsUseProvidedWorkspace(t *testing.T) {
 	)
 	workspace := &recordingWorkspace{}
 	var liveTool bool
-	output, err := agent.Run(t.Context(), run.Input{
+	output, err := runSteps(t.Context(), agent, run.Input{
 		Prompt: "Create and read example.txt.",
-		ReportParts: func(_ int, parts []run.TurnPart) {
+		OnProgress: func(parts []run.TurnPart, _ run.ContextUsage) {
 			for _, part := range parts {
 				if part.Tool == "read" && part.Status == string(run.Running) {
 					liveTool = true
@@ -219,7 +133,7 @@ func TestPiValidatesWorkspaceToolArguments(t *testing.T) {
 		ai.AssistantMessage{Content: ai.ContentList{ai.TextContent{Text: "The write was rejected."}}},
 	)
 	workspace := &recordingWorkspace{}
-	result, err := fixture.Run(t.Context(), run.Input{Prompt: "Write a file."}, workspace)
+	result, err := runSteps(t.Context(), fixture, run.Input{Prompt: "Write a file."}, workspace)
 	if err != nil || workspace.path != "" || len(result.Parts) != 1 ||
 		result.Parts[0].Status != string(run.Failed) || !strings.Contains(result.Parts[0].Output, "content") {
 		t.Fatalf("expected Pi to reject the write before touching the workspace: path=%q, parts=%+v, error=%v", workspace.path, result.Parts, err)
@@ -240,17 +154,19 @@ func TestLongAgentLoopKeepsReportingNewToolActivity(t *testing.T) {
 	responses = append(responses, ai.AssistantMessage{Content: ai.ContentList{ai.TextContent{Text: "Final answer."}}})
 	fixture := scriptedAgent(t, responses...)
 	lastInput := fmt.Sprintf(`{"path":"step-%d"}`, calls-1)
-	var liveTools, endedTools, publishedParts, finalizedParts int
+	var liveTools, endedTools int
 	var progress []run.TurnPart
-	result, err := fixture.Run(t.Context(), run.Input{
+	result, err := runSteps(t.Context(), fixture, run.Input{
 		Prompt: "Run the inspection.",
-		ReportParts: func(offset int, suffix []run.TurnPart) {
-			if offset < finalizedParts {
-				t.Fatalf("Pi changed previously finalized parts: offset %d, finalized %d", offset, finalizedParts)
+		OnProgress: func(parts []run.TurnPart, _ run.ContextUsage) {
+			finished := 2 * endedTools
+			if len(parts) < finished || !slices.Equal(parts[:finished], progress[:finished]) {
+				t.Fatalf("Pi changed checkpointed parts after %d completed tools", endedTools)
 			}
-			publishedParts += len(suffix)
-			progress = append(progress[:offset], suffix...)
-			parts := progress
+			if slices.Equal(parts, progress) {
+				return
+			}
+			progress = slices.Clone(parts)
 			if len(parts) == 0 || parts[len(parts)-1].Kind != "tool" {
 				return
 			}
@@ -277,24 +193,14 @@ func TestLongAgentLoopKeepsReportingNewToolActivity(t *testing.T) {
 				endedTools++
 			}
 		},
-		FinalizeParts: func(count int) {
-			if count != len(progress) || count <= finalizedParts {
-				t.Fatalf("Pi finalized %d parts after %d of %d", count, finalizedParts, len(progress))
-			}
-			finalizedParts = count
-		},
 	}, &recordingWorkspace{path: fmt.Sprintf("step-%d", calls-1), text: "hello"})
 	if err != nil || result.Output != "Final answer." || liveTools != calls || endedTools != calls || len(result.Parts) != 2*calls {
 		t.Fatalf("long turn did not preserve activity: output=%q, started=%d, ended=%d, saved=%d, error=%v",
 			result.Output, liveTools, endedTools, len(result.Parts), err)
 	}
-	if publishedParts > 5*calls+1 {
-		t.Fatalf("published %d parts for %d tools, expected only the changed suffixes", publishedParts, calls)
+	if len(progress) != 2*calls+1 || progress[len(progress)-1].Text != "Final answer." {
+		t.Fatalf("expected live snapshots to contain all finished tools, thoughts and the final reply, got %d parts", len(progress))
 	}
-	if finalizedParts != 2*calls+1 {
-		t.Fatalf("expected finished tools, thoughts and final reply to be finalized, got %d parts", finalizedParts)
-	}
-	t.Logf("published %d parts for %d tools", publishedParts, calls)
 	last := result.Parts[len(result.Parts)-1]
 	if last.Input != lastInput || last.Status != string(run.Succeeded) || last.Output != "hello" {
 		t.Fatalf("latest completed tool is missing: %+v", last)
@@ -316,13 +222,19 @@ func (w *recordingWorkspace) WriteFile(_ context.Context, path string, data []by
 	return nil
 }
 
-func (w *recordingWorkspace) Exec(_ context.Context, command sandbox.Command) (sandbox.Result, error) {
+func (w *recordingWorkspace) ExecDurable(_ context.Context, key string, command sandbox.Command,
+	_ sandbox.DurableExecOptions,
+) (sandbox.Result, error) {
 	expected := sandbox.Shell("-c", "cat example.txt")
-	if command.Program != expected.Program || !slices.Equal(command.Args, expected.Args) {
+	if key != "tool-3" || command.Program != expected.Program || !slices.Equal(command.Args, expected.Args) {
 		return sandbox.Result{}, errors.New("unexpected command")
 	}
 	w.executed = true
 	return sandbox.Result{Stdout: w.text}, nil
+}
+
+func (*recordingWorkspace) Exec(context.Context, sandbox.Command) (sandbox.Result, error) {
+	return sandbox.Result{}, errors.New("expected a durable command")
 }
 
 func (*recordingWorkspace) Close(context.Context) error { return nil }

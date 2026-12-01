@@ -23,9 +23,6 @@ type stepToolControl struct {
 func runBash(ctx context.Context, ws sandbox.Workspace, step *stepToolControl, id string,
 	command sandbox.Command, update agent.ToolUpdateFunc,
 ) (sandbox.Result, error) {
-	if step == nil {
-		return ws.Exec(ctx, command)
-	}
 	// Tool IDs are provider-generated and may repeat across turns in a project.
 	key := id
 	if step.runID != "" {

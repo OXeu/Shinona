@@ -15,9 +15,9 @@ import (
 
 func TestPendingMessageActions(t *testing.T) {
 	agent := benchmarkSteeringAgent{input: make(chan run.Input, 1), release: make(chan struct{})}
-	a := newCoreBenchmarkAPI(t, agent)
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
+	a := newCoreBenchmarkAPIWithSteps(t, agent, startBenchmarkSteps(ctx, nil))
 	session := a.session(t, "")
 	submit := func(prompt string, images ...run.Image) run.Run {
 		t.Helper()
@@ -49,15 +49,6 @@ func TestPendingMessageActions(t *testing.T) {
 		return data
 	}
 	first := submit("active")
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		run.NewWorker(
-			a.repo.Conversations, a.repo.Projects, a.resolve, a.logger, a.controls, run.DefaultWorkerConcurrency,
-			run.DefaultWorkspaceTimeouts(),
-		).Serve(ctx)
-	}()
-	defer func() { cancel(); <-done }()
 	var input run.Input
 	select {
 	case input = <-agent.input:
@@ -98,8 +89,8 @@ func TestPendingMessageActions(t *testing.T) {
 	if err := json.Unmarshal(data, &draft); err != nil || draft.Prompt != withImage.Prompt || !slices.Equal(draft.Images, []run.Image{image}) {
 		t.Fatalf("unexpected queued draft: %+v, %v", draft, err)
 	}
-	if delivered := input.Steering.Drain(); !slices.Equal(delivered, []string{promote.Prompt}) {
-		t.Fatalf("unexpected delivered steering: %v", delivered)
+	if delivered, err := input.DrainSteering(ctx); err != nil || !slices.Equal(delivered, []string{promote.Prompt}) {
+		t.Fatalf("unexpected delivered steering: %v, %v", delivered, err)
 	}
 	request(http.MethodDelete, activeSteering+"/"+promote.ID, nil, http.StatusConflict)
 	request(http.MethodDelete, path(turns[2].ID)+"/queue", nil, http.StatusOK)

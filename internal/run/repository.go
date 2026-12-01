@@ -2,7 +2,6 @@ package run
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/OXeu/shinona/internal/sandbox"
@@ -55,14 +54,13 @@ type TranscriptRepository interface {
 }
 
 type TurnRepository interface {
-	queuedTurnStopper
 	FindTurn(ctx context.Context, ownerID, sessionID, id string) (Run, error)
 	RunningTurnSystem(ctx context.Context, ownerID, sessionID string) (*SystemMessage, error)
 	// Enqueue checks ownership, project membership, and the per-session queue bound atomically.
 	Enqueue(ctx context.Context, item Run, firstTitle string, queue bool) (Run, error)
 	// EnqueueRetry also verifies that the retry target is still the latest failed turn.
 	EnqueueRetry(ctx context.Context, item Run, options RetryOptions) (Run, error)
-	TakeQueued(ctx context.Context, ownerID, sessionID, id string, textOnly bool, now time.Time) (PendingDraft, error)
+	TakeQueued(ctx context.Context, ownerID, sessionID, id string, now time.Time) (PendingDraft, error)
 	RevertTurn(ctx context.Context, ownerID, sessionID, turnID, expectedHeadID string, now time.Time) (RevertedTurn, error)
 }
 
@@ -85,12 +83,6 @@ type PreferenceRepository interface {
 	SetPolicy(ctx context.Context, ownerID string, choice sandbox.Policy) error
 }
 
-type WorkerRepository interface {
-	turnClaimer
-	ExecutionRepository
-	Complete(ctx context.Context, id string, completion Completion) error
-}
-
 type ExecutionRepository interface {
 	sessionProjectReader
 	LoadTurnImages(ctx context.Context, turn Run) ([]Image, error)
@@ -105,23 +97,4 @@ type ProjectSandboxRepository interface {
 
 type sessionProjectReader interface {
 	SessionProject(ctx context.Context, ownerID, sessionID string) (string, error)
-}
-
-type turnClaimer interface {
-	// ClaimNext claims a queued session head without a step lease. It skips
-	// archived sessions, reverted turns, and projects with an unexpired
-	// exclusive sandbox lock. Other sessions in the same project can run
-	// concurrently. StepStore.ClaimStep with a lease and ListEligibleRuns
-	// also consider resumable running heads under the same ordering and lock rules.
-	// The claimed turn includes the project's ID from the claim transaction.
-	// Stored image contents are loaded separately once execution starts.
-	ClaimNext(ctx context.Context, now time.Time) (*Run, error)
-}
-
-// ErrTurnClaimed signals that a queued stop raced with the scheduler.
-var ErrTurnClaimed = errors.New("the turn has already been claimed")
-
-type queuedTurnStopper interface {
-	// StopQueued atomically stops a queued turn and distinguishes a running turn.
-	StopQueued(ctx context.Context, ownerID, sessionID, id string, now time.Time) error
 }

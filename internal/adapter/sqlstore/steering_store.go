@@ -45,7 +45,7 @@ func scopedSteeringRun(db *gorm.DB, ownerID, sessionID, runID string) *gorm.DB {
 }
 
 func bumpSteeringRevision(tx *gorm.DB, id string) error {
-	return requireRunningUpdate(runningStep(tx, id, "").UpdateColumn("live_revision", nextLiveRevision()))
+	return requireRunningUpdate(runningStep(tx, id).UpdateColumn("live_revision", nextLiveRevision()))
 }
 
 func (r *ConversationStore) EnqueueSteering(ctx context.Context, ownerID, sessionID, runID string,
@@ -117,7 +117,7 @@ func removeSteering(tx *gorm.DB, runID, messageID string) (steeringRow, error) {
 	return message, bumpSteeringRevision(tx, runID)
 }
 
-func (r *ConversationStore) QueueSteering(ctx context.Context, item run.Run, messageID string) error {
+func (r *ConversationStore) QueueSteering(ctx context.Context, item run.Run, runID, messageID string) error {
 	if len(item.Payload.Images) != 0 {
 		return run.ErrImages
 	}
@@ -127,15 +127,15 @@ func (r *ConversationStore) QueueSteering(ctx context.Context, item run.Run, mes
 			return err
 		}
 		var message steeringRow
-		err = tx.Select("run_id").Take(&message, "id = ? AND owner_id = ? AND session_id = ? AND delivered = ?",
-			messageID, item.OwnerID, item.SessionID, false).Error
+		err = pendingSteering(tx, runID).Select("id").Take(&message, "id = ? AND owner_id = ? AND session_id = ?",
+			messageID, item.OwnerID, item.SessionID).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return run.ErrNotRunning
 		}
 		if err != nil {
 			return err
 		}
-		return queueSteeringMessage(tx, session, item, message.RunID, messageID)
+		return queueSteeringMessage(tx, session, item, runID, messageID)
 	})
 }
 
@@ -184,16 +184,12 @@ func (r *ConversationStore) SteerQueued(ctx context.Context, ownerID, sessionID,
 	})
 }
 
-func (r *ConversationStore) DrainSteering(ctx context.Context, runID string) ([]string, error) {
-	return r.DrainLeasedSteering(ctx, runID, "")
-}
-
 // DrainLeasedSteering fences a worker whose lease was taken over.
 func (r *ConversationStore) DrainLeasedSteering(ctx context.Context, runID, leaseOwner string) ([]string, error) {
 	var texts []string
 	err := r.coordinationTransaction(ctx, func(tx *gorm.DB) error {
 		texts = nil
-		if err := lockSteeringRun(runningStep(tx, runID, leaseOwner)); err != nil {
+		if err := lockSteeringRun(ownedStep(tx, runID, leaseOwner)); err != nil {
 			return err
 		}
 		err := pendingSteering(tx, runID).Order("sequence").Pluck("text", &texts).Error
@@ -232,10 +228,6 @@ func (r *ConversationStore) CheckpointSteering(ctx context.Context, runID, lease
 		}
 		return pendingSteering(tx, runID).UpdateColumn("delivered", true).Error
 	})
-}
-
-func (r *ConversationStore) ListSteering(ctx context.Context, runID string) ([]run.SteeringMessage, error) {
-	return listSteering(r.read.WithContext(ctx), runID)
 }
 
 func listSteering(db *gorm.DB, runID string) ([]run.SteeringMessage, error) {

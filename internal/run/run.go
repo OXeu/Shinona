@@ -166,12 +166,12 @@ type TurnVersion struct {
 	Status    Status
 }
 
-func (v TurnVersion) NeedsSync(known map[string]TurnVersion, skipRunningID string) bool {
+func (v TurnVersion) NeedsSync(known map[string]TurnVersion, skipRunning bool) bool {
 	previous, ok := known[v.ID]
 	if !ok || v.Status != previous.Status || !SameInstant(v.UpdatedAt, previous.UpdatedAt) {
 		return true
 	}
-	return v.Status == Running && (skipRunningID == "" || v.ID != skipRunningID)
+	return v.Status == Running && !skipRunning
 }
 
 func SameInstant(left, right time.Time) bool {
@@ -193,7 +193,6 @@ type TranscriptSyncQuery struct {
 type TranscriptUpdateQuery struct {
 	Known               map[string]TurnVersion
 	IncludeEarlierTurn  bool
-	SkipRunningID       string
 	SkipRunningRevision string
 }
 
@@ -205,21 +204,6 @@ type TranscriptUpdate struct {
 	NextBeforeSequence int
 	RunningRevision    string
 	EarlierTurn        *TurnVersion // Outside Versions. ChangedTurns carries its body when needed.
-}
-
-func (u *TranscriptUpdate) HasRunningTurn(id string) bool {
-	if id == "" {
-		return false
-	}
-	if u.EarlierTurn != nil && u.EarlierTurn.ID == id && u.EarlierTurn.Status == Running {
-		return true
-	}
-	for _, version := range u.Versions {
-		if version.ID == id && version.Status == Running {
-			return true
-		}
-	}
-	return false
 }
 
 type Attachment struct {
@@ -287,11 +271,9 @@ type Run struct {
 
 type Completion struct {
 	Result
-	Steering      []SteeringMessage
-	Status        Status
-	UpdatedAt     time.Time
-	AwaitSteering bool // Reject a final answer if steering arrived during completion.
-	Unstarted     bool // The claim was stopped before it began.
+	Status    Status
+	UpdatedAt time.Time
+	Unstarted bool // The claim was stopped before it began.
 }
 
 type Exchange struct {
@@ -310,7 +292,8 @@ type Input struct {
 	DrainSteering  func(context.Context) ([]string, error)
 	SaveCheckpoint func(context.Context, StepCheckpoint) error
 	IsYieldCancel  func() bool
-	OnProgress     func([]TurnPart, ContextUsage)
+	// OnProgress synchronously consumes the current parts and context usage.
+	OnProgress func([]TurnPart, ContextUsage)
 	// CheckpointSteering commits delivery and its resulting checkpoint together.
 	CheckpointSteering func(context.Context, func([]string) (StepCheckpoint, error)) error
 
@@ -319,13 +302,6 @@ type Input struct {
 	Prompt    string
 	History   []Exchange
 	Payload   Payload
-	Steering  *Steering
-	// ReportParts replaces the displayed suffix starting at offset. The
-	// callback consumes the parts before returning.
-	ReportParts func(offset int, parts []TurnPart)
-	// FinalizeParts marks the first count parts as immutable for this run.
-	FinalizeParts func(count int)
-	ReportContext func(ContextUsage)
 }
 
 // ContextUsage is a transient reading for the current model request.
@@ -344,7 +320,7 @@ type TokenUsage struct {
 }
 
 type Agent interface {
-	Run(ctx context.Context, input Input, workspace sandbox.Workspace) (Result, error)
+	RunStep(ctx context.Context, input Input, workspace sandbox.Workspace) (StepResult, error)
 }
 
 // Target supplies the sandbox and agent used by one backend. Resolving an empty

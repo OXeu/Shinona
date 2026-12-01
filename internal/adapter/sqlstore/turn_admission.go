@@ -141,34 +141,8 @@ func prepareRetry(tx *gorm.DB, session sessionRow, item *run.Run, retry run.Retr
 	return nil
 }
 
-func (r *ConversationStore) StopQueued(ctx context.Context, owner, sessionID, id string, now time.Time) error {
-	return r.transaction(ctx, func(tx *gorm.DB) error {
-		turn := func() *gorm.DB { return conversationTurns(tx, owner, sessionID).Where("id = ?", id) }
-		result := turn().Where("status = ?", run.Queued).
-			Updates(map[string]any{"status": run.Stopped, "updated_at": now})
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected == 0 {
-			var record row
-			err := turn().Select("status").Take(&record).Error
-			switch {
-			case errors.Is(err, gorm.ErrRecordNotFound):
-				return run.ErrNotRunning
-			case err != nil:
-				return err
-			case record.Status == run.Running:
-				return run.ErrTurnClaimed
-			default:
-				return run.ErrNotRunning
-			}
-		}
-		return sessionScope(tx, owner).Where("id = ?", sessionID).UpdateColumn("updated_at", now).Error
-	})
-}
-
 func (r *ConversationStore) TakeQueued(ctx context.Context, owner, sessionID, id string,
-	textOnly bool, now time.Time,
+	now time.Time,
 ) (run.PendingDraft, error) {
 	var draft run.PendingDraft
 	var attachments []runAttachmentRow
@@ -180,9 +154,6 @@ func (r *ConversationStore) TakeQueued(ctx context.Context, owner, sessionID, id
 		item, err := findQueuedTurn(tx, owner, sessionID, id)
 		if err != nil {
 			return err
-		}
-		if textOnly && len(item.Payload.Images) > 0 {
-			return run.ErrImages
 		}
 		attachments, err = readRunAttachments(tx, item.ID, item.Payload.Images)
 		if err != nil {

@@ -235,47 +235,57 @@ func TestPiStepCarriesCompactionThroughLaterSteps(t *testing.T) {
 }
 
 func TestPiStepCheckpointsSteeringBetweenRequestsAndAtFinish(t *testing.T) {
+	const prompt = "The initial prompt."
+	betweenSteps := []string{"First tool instruction.", "Second tool instruction."}
+	atFinish := []string{"First follow-up.", "Second follow-up."}
+	assertOrdered := func(encoded string, want ...string) {
+		t.Helper()
+		previous := -1
+		for _, text := range want {
+			position := strings.Index(encoded, text)
+			if position <= previous || strings.Count(encoded, text) != 1 {
+				t.Errorf("missing, duplicate, or out-of-order message %q in %s", text, encoded)
+			}
+			previous = position
+		}
+	}
 	var requests atomic.Int32
 	endpoint := stepEndpoint(t, func(body stepRequest) string {
+		messages := string(body.Messages)
 		switch requests.Add(1) {
 		case 1:
+			assertOrdered(messages, prompt)
 			return stepTools(stepToolCall("read", "read", `{"path":"answer.txt"}`))
 		case 2:
-			if !strings.Contains(string(body.Messages), "Between steps.") {
-				t.Error("second model request omitted steering")
-			}
+			assertOrdered(messages, slices.Concat([]string{prompt}, betweenSteps)...)
 			return stepAnswer("First answer.")
 		default:
-			for _, text := range []string{"The initial prompt.", "Between steps.", "At the end."} {
-				if strings.Count(string(body.Messages), text) != 1 {
-					t.Errorf("resumed model request duplicated or omitted %q", text)
-				}
-			}
+			assertOrdered(messages, slices.Concat([]string{prompt}, betweenSteps, atFinish)...)
 			return stepAnswer("Final answer.")
 		}
 	})
 	var waiting []string
-	input := run.Input{Prompt: "The initial prompt.", DrainSteering: func(context.Context) ([]string, error) {
+	input := run.Input{Prompt: prompt, DrainSteering: func(context.Context) ([]string, error) {
 		batch := waiting
 		waiting = nil
 		return batch, nil
 	}, SaveCheckpoint: func(_ context.Context, c run.StepCheckpoint) error {
-		if data := string(c.AgentMessages); strings.Contains(data, "First answer.") && !strings.Contains(data, "At the end.") {
-			waiting = append(waiting, "At the end.")
+		if data := string(c.AgentMessages); strings.Contains(data, "First answer.") && !strings.Contains(data, atFinish[0]) {
+			waiting = atFinish
 		}
 		return nil
 	}}
 	ws := &recordingWorkspace{path: "answer.txt", text: "tool output"}
 	first := runPiStep(t, endpoint, input, ws, run.StepContinue)
 	input.Checkpoint = first.Checkpoint
-	waiting = []string{"Between steps."}
+	waiting = betweenSteps
 	second := runPiStep(t, endpoint, input, ws, run.StepContinue)
 	input.Checkpoint = second.Checkpoint
 	last := runPiStep(t, endpoint, input, ws, run.StepDone)
 	encoded := string(last.Result.AgentMessages)
-	if strings.Contains(encoded, input.Prompt) || strings.Count(encoded, "Between steps.") != 1 ||
-		strings.Count(encoded, "At the end.") != 1 || last.Result.Output != "Final answer." {
-		t.Fatalf("resumed transcript = %s", encoded)
+	assertOrdered(encoded, slices.Concat(betweenSteps, atFinish)...)
+	if strings.Contains(encoded, prompt) || last.Result.Output != "Final answer." || requests.Load() != 3 {
+		t.Fatalf("resumed transcript = %s, model requests = %d", encoded, requests.Load())
 	}
 }
 

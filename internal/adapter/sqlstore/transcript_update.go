@@ -95,14 +95,9 @@ func (v transcriptVersion) needsSync(query run.TranscriptUpdateQuery) bool {
 }
 
 func needsTranscriptSync(version run.TurnVersion, liveRevision int64, query run.TranscriptUpdateQuery) bool {
-	skipID := query.SkipRunningID
-	if version.Status == run.Running && query.SkipRunningRevision != "" {
-		skipID = ""
-		if (run.Run{ID: version.ID, LiveRevision: liveRevision}).DatabaseRevision() == query.SkipRunningRevision {
-			skipID = version.ID
-		}
-	}
-	return version.NeedsSync(query.Known, skipID)
+	skipRunning := version.Status == run.Running && query.SkipRunningRevision != "" &&
+		(run.Run{ID: version.ID, LiveRevision: liveRevision}).DatabaseRevision() == query.SkipRunningRevision
+	return version.NeedsSync(query.Known, skipRunning)
 }
 
 // readTranscriptVersions selects a contiguous suffix of the latest page

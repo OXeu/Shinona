@@ -11,7 +11,7 @@ import (
 // A project is one sandbox, and many sessions can use it at the same time.
 // The queue must not let a running turn hold back a turn from another session
 // of the same project. This includes the default project.
-func TestClaimNextDoesNotSerializeSessionsInOneProject(t *testing.T) {
+func TestClaimStepDoesNotSerializeSessionsInOneProject(t *testing.T) {
 	for _, project := range []struct {
 		name string
 		id   string
@@ -43,7 +43,7 @@ func TestClaimNextDoesNotSerializeSessionsInOneProject(t *testing.T) {
 			}
 			claimed := make(map[string]bool)
 			for range 2 {
-				claim, err := repo.Conversations.ClaimNext(ctx, now)
+				claim, err := repo.Conversations.ClaimStep(ctx, "", "test-worker", now, time.Hour)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -62,7 +62,7 @@ func TestClaimNextDoesNotSerializeSessionsInOneProject(t *testing.T) {
 // The turn order inside one session still counts. A later turn of the same
 // session must wait for the earlier turn, and that wait must not spread to
 // other sessions in the same project.
-func TestClaimNextKeepsTurnOrderWithinOneSessionOnly(t *testing.T) {
+func TestClaimStepKeepsTurnOrderWithinOneSessionOnly(t *testing.T) {
 	ctx := t.Context()
 	repo, err := Open(ctx, dbtest.DSNNamed(t, "queue-order"))
 	if err != nil {
@@ -86,7 +86,7 @@ func TestClaimNextKeepsTurnOrderWithinOneSessionOnly(t *testing.T) {
 	}
 	claimed := make([]string, 0, 2)
 	for range 2 {
-		claim, err := repo.Conversations.ClaimNext(ctx, now)
+		claim, err := repo.Conversations.ClaimStep(ctx, "", "test-worker", now, time.Hour)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -101,7 +101,7 @@ func TestClaimNextKeepsTurnOrderWithinOneSessionOnly(t *testing.T) {
 	if contains(claimed, "first-2") {
 		t.Fatalf("a later turn of the same session ran before the earlier turn finished: %+v", claimed)
 	}
-	if claim, err := repo.Conversations.ClaimNext(ctx, now); err != nil || claim != nil {
+	if claim, err := repo.Conversations.ClaimStep(ctx, "", "test-worker", now, time.Hour); err != nil || claim != nil {
 		t.Fatalf("expected the later turn to wait for the earlier turn in its session: %+v, %v", claim, err)
 	}
 }

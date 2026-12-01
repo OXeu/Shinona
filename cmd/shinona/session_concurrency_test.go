@@ -24,21 +24,9 @@ func TestWorkerRunsManySessionsOfOneProjectAtTheSameTime(t *testing.T) {
 	} {
 		t.Run(project.name, func(t *testing.T) {
 			agent := benchmarkSteeringAgent{input: make(chan run.Input, 8), release: make(chan struct{})}
-			a := newCoreBenchmarkAPI(t, agent)
 			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 			defer cancel()
-			done := make(chan struct{})
-			go func() {
-				defer close(done)
-				run.NewWorker(
-					a.repo.Conversations, a.repo.Projects, a.resolve, a.logger, a.controls, run.DefaultWorkerConcurrency,
-					run.DefaultWorkspaceTimeouts(),
-				).Serve(ctx)
-			}()
-			t.Cleanup(func() {
-				cancel()
-				<-done
-			})
+			a := newCoreBenchmarkAPIWithSteps(t, agent, startBenchmarkSteps(ctx, nil))
 
 			projectID := ""
 			if project.named {

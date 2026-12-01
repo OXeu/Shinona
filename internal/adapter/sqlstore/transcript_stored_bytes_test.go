@@ -57,10 +57,12 @@ func TestRunStoredBytesAcrossLifecycle(t *testing.T) {
 	check("restore progress", repo.SaveLiveProgress(ctx, item.ID, "second-worker", parts, run.ContextUsage{Tokens: 23}))
 	result := checkpoint.Result()
 	result.Output = "完成 🎉"
-	completion := run.Completion{
-		Status: run.Succeeded, UpdatedAt: now.Add(3 * time.Second), Result: result,
-		Steering: []run.SteeringMessage{{ID: "message", Text: "続けて"}},
+	message := run.SteeringMessage{ID: "message", Text: "続けて"}
+	check("enqueue steering", repo.EnqueueSteering(ctx, item.OwnerID, item.SessionID, item.ID, message, now.Add(2*time.Second)))
+	if _, err := repo.DrainLeasedSteering(ctx, item.ID, "second-worker"); err != nil {
+		t.Fatal(err)
 	}
+	completion := run.Completion{Status: run.Succeeded, UpdatedAt: now.Add(3 * time.Second), Result: result}
 	check("complete turn", repo.CompleteStep(ctx, item.ID, "second-worker", completion))
 
 	now = now.Add(4 * time.Second)

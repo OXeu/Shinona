@@ -166,15 +166,16 @@ func TestDelayedCompletionPreservesNewerSessionActivity(t *testing.T) {
 	finished := now.Add(time.Second)
 	queuedAt := now.Add(2 * time.Second)
 	for _, item := range []run.Run{
-		{ID: "finishing", OwnerID: owner, SessionID: session, Status: run.Running, CreatedAt: now, UpdatedAt: now},
+		{ID: "finishing", OwnerID: owner, SessionID: session, Status: run.Queued, CreatedAt: now, UpdatedAt: now},
 		{ID: "queued", OwnerID: owner, SessionID: session, Status: run.Queued, CreatedAt: queuedAt, UpdatedAt: queuedAt},
 	} {
 		if _, err := repo.Conversations.Enqueue(ctx, item, "", true); err != nil {
 			t.Fatal(err)
 		}
 	}
+	claimRuntimeTurn(t, repo.Conversations, "finishing", "test-worker", now, time.Hour)
 	completion := run.Completion{Status: run.Succeeded, UpdatedAt: finished, Result: run.Result{Output: "done"}}
-	if err := repo.Conversations.Complete(ctx, "finishing", completion); err != nil {
+	if err := repo.Conversations.CompleteStep(ctx, "finishing", "test-worker", completion); err != nil {
 		t.Fatal(err)
 	}
 	list, err := repo.Conversations.SessionListSnapshot(ctx, owner, nil, 1)
@@ -262,7 +263,7 @@ func TestHistoryStartsAtLatestEligibleCompaction(t *testing.T) {
 	payload := run.Payload{Images: []run.Image{{Name: "photo.png", MediaType: "image/png"}}}
 	rows := []row{
 		{ID: "old", OwnerID: "owner", SessionID: "session", Sequence: 1, Status: run.Succeeded, Prompt: "old"},
-		{ID: "compact", OwnerID: "owner", SessionID: "session", Sequence: 2, Status: run.Running, Prompt: "compacted", Payload: payload},
+		{ID: "compact", OwnerID: "owner", SessionID: "session", Sequence: 2, Status: run.Running, LeaseOwner: "test-worker", Prompt: "compacted", Payload: payload},
 		{ID: "failed", OwnerID: "owner", SessionID: "session", Sequence: 3, Status: run.Failed, CompactedContext: checkpoint},
 		{ID: "retry", OwnerID: "owner", SessionID: "session", Sequence: 4, RetryOf: "failed", Status: run.Succeeded, Prompt: "retry", Payload: payload},
 		{ID: "reverted", OwnerID: "owner", SessionID: "session", Sequence: 5, Status: run.Succeeded, RevertedAt: &reverted, CompactedContext: checkpoint},
@@ -278,7 +279,7 @@ func TestHistoryStartsAtLatestEligibleCompaction(t *testing.T) {
 		}
 	}
 	result := run.Result{CompactedContext: checkpoint, AgentMessages: []byte(`[{"role":"assistant","content":"original"}]`)}
-	if err := repo.Conversations.Complete(ctx, "compact", run.Completion{Result: result, Status: run.Succeeded, UpdatedAt: reverted}); err != nil {
+	if err := repo.Conversations.CompleteStep(ctx, "compact", "test-worker", run.Completion{Result: result, Status: run.Succeeded, UpdatedAt: reverted}); err != nil {
 		t.Fatal(err)
 	}
 	history, err := repo.Conversations.History(ctx, run.Run{OwnerID: "owner", SessionID: "session", Sequence: 7}, 0)
@@ -333,10 +334,10 @@ func TestSessionActionsAndUnreadTransitions(t *testing.T) {
 	if err := repo.Conversations.MarkSessionRead(ctx, "alice", entry.ID, 1, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := repo.Conversations.ClaimNext(ctx, now); err != nil {
+	if _, err := repo.Conversations.ClaimStep(ctx, "", "test-worker", now, time.Hour); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.Conversations.Complete(ctx, turn.ID, run.Completion{Status: run.Succeeded, UpdatedAt: now}); err != nil {
+	if err := repo.Conversations.CompleteStep(ctx, turn.ID, "test-worker", run.Completion{Status: run.Succeeded, UpdatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
 	assertSessionFlags(t, repo, false, true)

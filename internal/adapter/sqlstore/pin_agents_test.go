@@ -240,7 +240,7 @@ func assertPinAgentTurns(t *testing.T, db *Database, service *run.Service, agent
 	if hops, err := service.ActiveTurnPathHops(ctx, pinOwner, agent.SessionID); err != nil || len(hops) != 0 {
 		t.Fatalf("queued turn reported active hops: %v, %v", hops, err)
 	}
-	claimed, err := db.Conversations.ClaimNext(ctx, first.CreatedAt)
+	claimed, err := db.Conversations.ClaimStep(ctx, "", "test-worker", first.CreatedAt, time.Hour)
 	if err != nil || claimed == nil || claimed.ID != first.ID {
 		t.Fatalf("claim: %+v, %v", claimed, err)
 	}
@@ -260,7 +260,7 @@ func assertPinAgentTurns(t *testing.T, db *Database, service *run.Service, agent
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("wait with a deadline: %v", err)
 	}
-	if err := db.Conversations.StopQueued(ctx, pinOwner, agent.SessionID, second.ID, time.Now().UTC()); err != nil {
+	if err := db.Conversations.RequestStop(ctx, pinOwner, agent.SessionID, second.ID, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	waitCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
@@ -270,7 +270,7 @@ func assertPinAgentTurns(t *testing.T, db *Database, service *run.Service, agent
 		timer := time.NewTimer(25 * time.Millisecond)
 		defer timer.Stop()
 		<-timer.C
-		finished <- db.Conversations.Complete(waitCtx, first.ID, run.Completion{
+		finished <- db.Conversations.CompleteStep(waitCtx, first.ID, "test-worker", run.Completion{
 			Status: run.Succeeded, UpdatedAt: time.Now().UTC(), Result: run.Result{Output: "reply"},
 		})
 	}()

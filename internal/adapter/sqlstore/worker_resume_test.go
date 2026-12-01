@@ -3,7 +3,6 @@ package sqlstore_test
 import (
 	"context"
 	"io"
-	"log/slog"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -20,9 +19,9 @@ import (
 	"github.com/OXeu/shinona/internal/sandbox"
 )
 
-type resumeModelTransport func(*http.Request) (*http.Response, error)
+type fixtureModelTransport func(*http.Request) (*http.Response, error)
 
-func (f resumeModelTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+func (f fixtureModelTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 	return f(request)
 }
 
@@ -38,7 +37,7 @@ func TestWorkerResumesPiTurnOnAnotherInstanceAfterShutdown(t *testing.T) {
 
 	started := make(chan struct{})
 	var requests atomic.Int32
-	client := &http.Client{Transport: resumeModelTransport(func(request *http.Request) (*http.Response, error) {
+	client := &http.Client{Transport: fixtureModelTransport(func(request *http.Request) (*http.Response, error) {
 		defer request.Body.Close()
 		body, err := io.ReadAll(request.Body)
 		if err != nil {
@@ -87,17 +86,7 @@ func TestWorkerResumesPiTurnOnAnotherInstanceAfterShutdown(t *testing.T) {
 	}
 
 	startWorker := func(database *sqlstore.Database) func() {
-		workerCtx, stop := context.WithCancel(ctx)
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			run.NewWorker(database.Conversations, database.Projects, resolve,
-				slog.New(slog.DiscardHandler), &run.Controls{}, 1, limits).Serve(workerCtx)
-		}()
-		return func() {
-			stop()
-			<-done
-		}
+		return startTestSteps(ctx, database.RunStores(), resolve, &run.Controls{}, limits, 1).Close
 	}
 	stopFirst := startWorker(db)
 	defer stopFirst()

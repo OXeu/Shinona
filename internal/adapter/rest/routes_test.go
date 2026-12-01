@@ -183,10 +183,10 @@ func TestConversationLifecycleAndOwnership(t *testing.T) {
 	}
 	checkCode(t, perform(t, router, "alice", "POST", path+"/turns", body, 409), "ACTIVE_TURN")
 	now := time.Now().UTC()
-	if _, err := repo.Conversations.ClaimNext(t.Context(), now); err != nil {
+	if _, err := repo.Conversations.ClaimStep(t.Context(), "", "test-worker", now, time.Hour); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.Conversations.Complete(t.Context(), first.ID, run.Completion{Status: run.Succeeded, UpdatedAt: now,
+	if err := repo.Conversations.CompleteStep(t.Context(), first.ID, "test-worker", run.Completion{Status: run.Succeeded, UpdatedAt: now,
 		Result: run.Result{Output: "complete", Parts: []run.TurnPart{{Kind: "thinking", Text: "Review the request."}}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -299,11 +299,11 @@ func TestTranscriptPaginationAndHTTPCompression(t *testing.T) {
 		if _, err := repo.Conversations.Enqueue(t.Context(), item, "History", false); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := repo.Conversations.ClaimNext(t.Context(), now); err != nil {
+		if _, err := repo.Conversations.ClaimStep(t.Context(), "", "test-worker", now, time.Hour); err != nil {
 			t.Fatal(err)
 		}
 		turn := run.Result{Output: strings.Repeat("history result\n", 500)}
-		if err := repo.Conversations.Complete(t.Context(), id, run.Completion{Result: turn, Status: run.Succeeded, UpdatedAt: now}); err != nil {
+		if err := repo.Conversations.CompleteStep(t.Context(), id, "test-worker", run.Completion{Result: turn, Status: run.Succeeded, UpdatedAt: now}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -401,10 +401,10 @@ func TestTranscriptPaginationAndHTTPCompression(t *testing.T) {
 	if _, err := repo.Conversations.Enqueue(t.Context(), replacement, "History", false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := repo.Conversations.ClaimNext(t.Context(), now); err != nil {
+	if _, err := repo.Conversations.ClaimStep(t.Context(), "", "test-worker", now, time.Hour); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.Conversations.Complete(t.Context(), replacement.ID, run.Completion{Status: run.Succeeded, UpdatedAt: now}); err != nil {
+	if err := repo.Conversations.CompleteStep(t.Context(), replacement.ID, "test-worker", run.Completion{Status: run.Succeeded, UpdatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
 	replaced := decodeTranscript(t, perform(t, router, "alice", "GET", path, nil, 200))
@@ -434,10 +434,10 @@ func TestLatestTranscriptIncludesDisplacedStartedTurnWithoutMovingCursor(t *test
 			t.Fatal(err)
 		}
 		if i == 0 {
-			if _, err := repo.Conversations.ClaimNext(ctx, now); err != nil {
+			if _, err := repo.Conversations.ClaimStep(ctx, "", "test-worker", now, time.Hour); err != nil {
 				t.Fatal(err)
 			}
-		} else if err := repo.Conversations.StopQueued(ctx, owner, session, id, now); err != nil {
+		} else if err := repo.Conversations.RequestStop(ctx, owner, session, id, now); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -452,7 +452,7 @@ func TestLatestTranscriptIncludesDisplacedStartedTurnWithoutMovingCursor(t *test
 	if older.GetEarlierTurn() != nil || len(older.GetTurns()) != 1 || !proto.Equal(older.GetTurns()[0], page.GetEarlierTurn()) {
 		t.Fatalf("older page did not reach the same turn: %v", older)
 	}
-	if err := repo.Conversations.Complete(ctx, page.EarlierTurn.Id, run.Completion{
+	if err := repo.Conversations.CompleteStep(ctx, page.EarlierTurn.Id, "test-worker", run.Completion{
 		Result: run.Result{Output: "Finished outside the latest page."}, Status: run.Succeeded, UpdatedAt: now.Add(time.Second),
 	}); err != nil {
 		t.Fatal(err)
@@ -512,10 +512,10 @@ func TestTranscriptResponsesWorkWithHTTPCachesDisabled(t *testing.T) {
 	path := "/sessions/" + session.ID
 	turn := decode[turnResponse](t, perform(t, router, "alice", http.MethodPost, path+"/turns", map[string]string{"prompt": "Run a turn."}, 202))
 	now := time.Now().UTC()
-	if _, err := repo.Conversations.ClaimNext(t.Context(), now); err != nil {
+	if _, err := repo.Conversations.ClaimStep(t.Context(), "", "test-worker", now, time.Hour); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.Conversations.Complete(t.Context(), turn.ID, run.Completion{Status: run.Succeeded, UpdatedAt: now,
+	if err := repo.Conversations.CompleteStep(t.Context(), turn.ID, "test-worker", run.Completion{Status: run.Succeeded, UpdatedAt: now,
 		Result: run.Result{Output: "Hello"},
 	}); err != nil {
 		t.Fatal(err)
@@ -624,13 +624,13 @@ type syncTestAgent struct {
 	finish  chan run.Result
 }
 
-func (a syncTestAgent) Run(ctx context.Context, input run.Input, _ sandbox.Workspace) (run.Result, error) {
+func (a syncTestAgent) RunStep(ctx context.Context, input run.Input, _ sandbox.Workspace) (run.StepResult, error) {
 	a.started <- input
 	select {
 	case result := <-a.finish:
-		return result, nil
+		return run.StepResult{Outcome: run.StepDone, Result: result}, nil
 	case <-ctx.Done():
-		return run.Result{}, ctx.Err()
+		return run.StepResult{Outcome: run.StepStopped}, ctx.Err()
 	}
 }
 
@@ -691,21 +691,16 @@ func TestTranscriptSyncIncrementalAndStopCode(t *testing.T) {
 			return agent, nil
 		}}, nil
 	}
-	service := run.NewService(repo.RunStores(), resolve, uuid.NewString, controls, nil, run.DefaultWorkspaceTimeouts())
+	stores := repo.RunStores()
+	logger := slog.New(slog.DiscardHandler)
+	dispatcher := run.NewLocalStepDispatcher(t.Context(), run.StepRunner{Stores: stores, Resolve: resolve, Controls: controls, Logger: logger}, 2)
+	dispatcher.Start()
+	t.Cleanup(dispatcher.Close)
+	stores.Dispatcher = dispatcher
+	service := run.NewService(stores, resolve, uuid.NewString, controls, nil, run.DefaultWorkspaceTimeouts())
+	t.Cleanup(service.CloseStepSweeps)
 	router := gin.New()
-	Register(router.Group(Prefix), service, fixtureSettings(), slog.New(slog.DiscardHandler), DefaultConfig())
-
-	workerCtx, stopWorker := context.WithCancel(t.Context())
-	workerDone := make(chan struct{})
-	go func() {
-		defer close(workerDone)
-		run.NewWorker(repo.Conversations, repo.Projects, resolve, slog.New(slog.DiscardHandler), controls, 2,
-			run.DefaultWorkspaceTimeouts()).Serve(workerCtx)
-	}()
-	t.Cleanup(func() {
-		stopWorker()
-		<-workerDone
-	})
+	Register(router.Group(Prefix), service, fixtureSettings(), logger, DefaultConfig())
 
 	created := decode[sessionSummary](t, perform(t, router, "alice", "POST", "/sessions", map[string]string{}, 201))
 	path := "/sessions/" + created.ID
@@ -746,7 +741,7 @@ func TestTranscriptSyncIncrementalAndStopCode(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("second turn did not start")
 	}
-	input.ReportParts(0, []run.TurnPart{{Kind: "text", Text: "Working"}})
+	input.OnProgress([]run.TurnPart{{Kind: "text", Text: "Working"}}, run.ContextUsage{})
 
 	activeSync := decodeTranscriptSync(t, performTranscriptSync(t, router, "alice", created.ID, &sessionpb.TranscriptSyncRequest{
 		KnownTurns: knownTurnVersions(initial.Turns...),
@@ -772,7 +767,7 @@ func TestTranscriptSyncIncrementalAndStopCode(t *testing.T) {
 	}
 
 	// Updating parts advances running_revision and triggers delivery on the next sync.
-	input.ReportParts(0, []run.TurnPart{{Kind: "text", Text: strings.Repeat("Working closely ", 80)}})
+	input.OnProgress([]run.TurnPart{{Kind: "text", Text: strings.Repeat("Working closely ", 80)}}, run.ContextUsage{})
 	updated := decodeTranscriptSync(t, performTranscriptSync(t, router, "alice", created.ID, &sessionpb.TranscriptSyncRequest{
 		KnownTurns:      known,
 		RunningRevision: activeSync.GetRunningRevision(),
@@ -849,10 +844,10 @@ func TestTranscriptSyncIncrementalAndStopCode(t *testing.T) {
 		}
 		if i == 0 {
 			earlierID = id
-			if _, err := repo.Conversations.ClaimNext(t.Context(), now); err != nil {
+			if _, err := repo.Conversations.ClaimStep(t.Context(), "", "test-worker", now, time.Hour); err != nil {
 				t.Fatal(err)
 			}
-		} else if err := repo.Conversations.StopQueued(t.Context(), "alice", displacedID, id, now); err != nil {
+		} else if err := repo.Conversations.RequestStop(t.Context(), "alice", displacedID, id, now); err != nil {
 			t.Fatal(err)
 		}
 	}

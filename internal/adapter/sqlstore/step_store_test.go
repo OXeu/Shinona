@@ -105,7 +105,7 @@ func TestLiveProgressUsesRevisionAndKeepsDurableVersion(t *testing.T) {
 
 	known := map[string]run.TurnVersion{id: {ID: id, Status: item.Status, UpdatedAt: item.UpdatedAt}}
 	update, err := repo.TranscriptUpdate(ctx, runtimeOwner, "session", run.TranscriptUpdateQuery{
-		Known: known, SkipRunningID: id, SkipRunningRevision: claimed.DatabaseRevision(),
+		Known: known, SkipRunningRevision: claimed.DatabaseRevision(),
 	})
 	if err != nil || update == nil || len(update.ChangedTurns) != 1 || update.ChangedTurns[0].LiveRevision != revision {
 		t.Fatalf("stale running revision skipped a change: %+v, %v", update, err)

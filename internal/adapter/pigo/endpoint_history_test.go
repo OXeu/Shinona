@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,7 +16,7 @@ import (
 )
 
 func TestCompatibleEndpointReplaysAcrossModelChanges(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	client := completionFixtureClient(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var request struct{ Messages json.RawMessage }
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 			t.Error(err)
@@ -30,12 +29,11 @@ func TestCompatibleEndpointReplaysAcrossModelChanges(t *testing.T) {
 		_, _ = fmt.Fprint(w, `data: {"choices":[{"index":0,"delta":{"content":"Current reply."},"finish_reason":"stop"}]}`+
 			"\n\ndata: [DONE]\n\n")
 	}))
-	defer server.Close()
-	endpoint, err := NewEndpoint(server.URL, "fixture", server.Client())
+	endpoint, err := NewEndpoint("https://models.example.test/v1", "fixture", client)
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := New(endpoint, "current-model", nil).Run(t.Context(), run.Input{
+	result, err := runSteps(t.Context(), New(endpoint, "current-model", nil), run.Input{
 		Prompt: "Continue.",
 		History: []run.Exchange{{Prompt: "Start.", AgentMessages: []byte(`[
 			{"role":"assistant","api":"openai-completions","provider":"openai","model":"previous-model","stopReason":"stop","content":[
@@ -114,9 +112,7 @@ func TestAgentRestoresPiCompactedContext(t *testing.T) {
 		}
 		_, _ = fmt.Fprint(w, "data: [DONE]\n\n")
 	})
-	server := httptest.NewServer(mux)
-	defer server.Close()
-	endpoint, err := NewEndpoint(server.URL, "fixture", server.Client())
+	endpoint, err := NewEndpoint("https://models.example.test", "fixture", completionFixtureClient(mux))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +125,7 @@ func TestAgentRestoresPiCompactedContext(t *testing.T) {
 		{Prompt: "Inspect the workspace.", Output: strings.Repeat(oldDetail, 5000)},
 		{Prompt: "Keep the test context.", Output: "Keep this recent message. " + strings.Repeat("recent ", 12000)},
 	}
-	result, err := New(endpoint, "fixture", nil).Run(ctx, run.Input{Prompt: "Continue.", History: history}, &recordingWorkspace{})
+	result, err := runSteps(ctx, New(endpoint, "fixture", nil), run.Input{Prompt: "Continue.", History: history}, &recordingWorkspace{})
 	if err != nil || result.Output != "Current answer." || summaries.Load() == 0 || len(result.CompactedContext) == 0 {
 		t.Fatalf("Pi did not compact the original context: output=%q, summaries=%d, error=%v", result.Output, summaries.Load(), err)
 	}
@@ -144,7 +140,7 @@ func TestAgentRestoresPiCompactedContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	legacyRun, err := New(endpoint, "fixture", nil).Run(ctx, run.Input{Prompt: "Legacy follow-up.",
+	legacyRun, err := runSteps(ctx, New(endpoint, "fixture", nil), run.Input{Prompt: "Legacy follow-up.",
 		History: []run.Exchange{{CompactedContext: legacy}}}, &recordingWorkspace{})
 	if err != nil || legacyRun.Output != "Current answer." || summaries.Load() != summaryCount || len(legacyRun.CompactedContext) != 0 {
 		t.Fatalf("could not resume the original snapshot format: output=%q, summaries=%d, error=%v", legacyRun.Output, summaries.Load(), err)
@@ -155,7 +151,7 @@ func TestAgentRestoresPiCompactedContext(t *testing.T) {
 	// Without the measured usage after compaction, Pi estimates this prompt
 	// plus the saved history above its window and summarizes again on resume.
 	followUp := "Follow up. " + strings.Repeat("follow-up ", 8200)
-	resumed, err := New(endpoint, "fixture", nil).Run(ctx, run.Input{Prompt: followUp, History: history}, &recordingWorkspace{})
+	resumed, err := runSteps(ctx, New(endpoint, "fixture", nil), run.Input{Prompt: followUp, History: history}, &recordingWorkspace{})
 	if err != nil || resumed.Output != "Current answer." || summaries.Load() != summaryCount {
 		t.Fatalf("restoring the saved Pi context summarized the same messages again or failed: output=%q, summaries=%d, error=%v",
 			resumed.Output, summaries.Load(), err)
@@ -171,7 +167,7 @@ func TestAgentRestoresPiCompactedContext(t *testing.T) {
 		run.Exchange{Prompt: "Retain the latest instructions.", Output: "Ready."},
 	)
 	input := run.Input{Prompt: "Continue the investigation.", History: history}
-	extended, err := New(endpoint, "fixture", nil).Run(ctx, input, &recordingWorkspace{})
+	extended, err := runSteps(ctx, New(endpoint, "fixture", nil), input, &recordingWorkspace{})
 	if err != nil || extended.Output != "Current answer." || summaries.Load() == summaryCount ||
 		!strings.Contains(string(extended.CompactedContext), extendedSummary) {
 		t.Fatalf("Pi did not extend the saved checkpoint: output=%q, summaries=%d, error=%v", extended.Output, summaries.Load(), err)

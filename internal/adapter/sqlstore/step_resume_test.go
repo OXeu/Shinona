@@ -47,7 +47,7 @@ func TestStepSteeringDeliveryAndCheckpointCommitTogether(t *testing.T) {
 	if err := repo.EnqueueSteering(ctx, item.OwnerID, item.SessionID, item.ID, message, now); err != nil {
 		t.Fatal(err)
 	}
-	completion := run.Completion{Status: run.Succeeded, AwaitSteering: true, UpdatedAt: now}
+	completion := run.Completion{Status: run.Succeeded, UpdatedAt: now}
 	if err := repo.CompleteStep(ctx, item.ID, "worker", completion); !errors.Is(err, run.ErrPendingSteering) {
 		t.Fatalf("completion raced with steering: %v", err)
 	}
@@ -57,7 +57,7 @@ func TestStepSteeringDeliveryAndCheckpointCommitTogether(t *testing.T) {
 	}); !errors.Is(err, failedSave) {
 		t.Fatalf("unexpected checkpoint failure: %v", err)
 	}
-	if messages, err := repo.ListSteering(ctx, item.ID); err != nil || !slices.Equal(messages, []run.SteeringMessage{message}) {
+	if messages, err := listSteering(db.read.WithContext(ctx), item.ID); err != nil || !slices.Equal(messages, []run.SteeringMessage{message}) {
 		t.Fatalf("steering was consumed by rolled-back delivery: %+v, %v", messages, err)
 	}
 	if err := repo.CheckpointSteering(ctx, item.ID, "worker", func(texts []string) (run.StepCheckpoint, error) {
@@ -69,7 +69,7 @@ func TestStepSteeringDeliveryAndCheckpointCommitTogether(t *testing.T) {
 		t.Fatal(err)
 	}
 	message.Delivered = true
-	if messages, err := repo.ListSteering(ctx, item.ID); err != nil || !slices.Equal(messages, []run.SteeringMessage{message}) {
+	if messages, err := listSteering(db.read.WithContext(ctx), item.ID); err != nil || !slices.Equal(messages, []run.SteeringMessage{message}) {
 		t.Fatalf("committed steering = %+v, %v", messages, err)
 	}
 	claimed, err := readStep(db.db.WithContext(ctx), item.ID)

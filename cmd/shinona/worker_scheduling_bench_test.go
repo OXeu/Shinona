@@ -24,61 +24,52 @@ type benchmarkTimedAgent struct {
 	intervals chan benchmarkAgentInterval
 }
 
-func (a benchmarkTimedAgent) Run(ctx context.Context, input run.Input, _ sandbox.Workspace) (run.Result, error) {
+func (a benchmarkTimedAgent) RunStep(ctx context.Context, input run.Input, _ sandbox.Workspace) (run.StepResult, error) {
 	start := time.Now()
 	timer := time.NewTimer(25 * time.Millisecond)
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
-		return run.Result{}, ctx.Err()
+		return run.StepResult{Outcome: run.StepStopped}, ctx.Err()
 	case <-timer.C:
 		a.intervals <- benchmarkAgentInterval{prompt: input.Prompt, start: start, end: time.Now(), history: len(input.History)}
-		return run.Result{}, nil
+		return run.StepResult{Outcome: run.StepDone}, nil
 	}
 }
 
 type benchmarkSchedulingRepository struct {
-	run.WorkerRepository
+	run.StepStore
 	completions chan run.Status
 }
 
 type schedulingTestRepository struct {
-	run.WorkerRepository
+	run.StepStore
 	idle chan struct{}
 }
 
-func (r schedulingTestRepository) ClaimNext(ctx context.Context, now time.Time) (*run.Run, error) {
-	item, err := r.WorkerRepository.ClaimNext(ctx, now)
-	if item == nil && err == nil {
+func (r schedulingTestRepository) ListEligibleRuns(ctx context.Context, now time.Time, limit int) ([]run.Run, error) {
+	items, err := r.StepStore.ListEligibleRuns(ctx, now, limit)
+	if len(items) == 0 && err == nil {
 		select {
 		case r.idle <- struct{}{}:
 		default:
 		}
 	}
-	return item, err
+	return items, err
 }
 
 func TestWorkerRunsIndependentSessionsWithoutWaiting(t *testing.T) {
 	agent := benchmarkSteeringAgent{input: make(chan run.Input, 4), release: make(chan struct{})}
-	a := newCoreBenchmarkAPI(t, agent)
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
-	repo := schedulingTestRepository{a.repo.Conversations, make(chan struct{}, 1)}
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		run.NewWorker(
-			repo, a.repo.Projects, a.resolve, a.logger, a.controls, run.DefaultWorkerConcurrency,
-			run.DefaultWorkspaceTimeouts(),
-		).Serve(ctx)
-	}()
-	t.Cleanup(func() {
-		cancel()
-		<-done
-	})
+	defer cancel()
+	idle := make(chan struct{}, 1)
+	a := newCoreBenchmarkAPIWithSteps(t, agent, startBenchmarkSteps(ctx, func(store run.StepStore) run.StepStore {
+		return schedulingTestRepository{StepStore: store, idle: idle}
+	}))
 	select {
-	case <-repo.idle:
+	case <-idle:
 	case <-ctx.Done():
-		t.Fatal("worker did not reach the idle queue")
+		t.Fatal("dispatcher did not reach the idle queue")
 	}
 	project, err := a.service.CreateProject(ctx, a.owner, "Independent workspace")
 	if err != nil {
@@ -130,8 +121,8 @@ func TestWorkerRunsIndependentSessionsWithoutWaiting(t *testing.T) {
 	close(agent.release)
 }
 
-func (r benchmarkSchedulingRepository) Complete(ctx context.Context, id string, completion run.Completion) error {
-	err := r.WorkerRepository.Complete(ctx, id, completion)
+func (r benchmarkSchedulingRepository) CompleteStep(ctx context.Context, id, holder string, completion run.Completion) error {
+	err := r.StepStore.CompleteStep(ctx, id, holder, completion)
 	if err != nil {
 		r.completions <- run.Failed
 	} else {
@@ -153,7 +144,11 @@ func benchmarkWorkerScheduling(b *testing.B) {
 
 func benchmarkWorkerPair(b *testing.B, sameSession bool) {
 	agent := benchmarkTimedAgent{intervals: make(chan benchmarkAgentInterval, 2)}
-	a := newCoreBenchmarkAPI(b, agent)
+	ctx := b.Context()
+	completions := make(chan run.Status, 2)
+	a := newCoreBenchmarkAPIWithSteps(b, agent, startBenchmarkSteps(ctx, func(store run.StepStore) run.StepStore {
+		return benchmarkSchedulingRepository{StepStore: store, completions: completions}
+	}))
 	secondOwner := a.owner
 	if !sameSession {
 		accounts := auth.New(a.repo.Accounts, uuid.NewString)
@@ -163,20 +158,6 @@ func benchmarkWorkerPair(b *testing.B, sameSession bool) {
 		}
 		secondOwner = account.ID
 	}
-	repo := benchmarkSchedulingRepository{WorkerRepository: a.repo.Conversations, completions: make(chan run.Status, 2)}
-	ctx, cancel := context.WithCancel(b.Context())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		run.NewWorker(
-			repo, a.repo.Projects, a.resolve, a.logger, a.controls, run.DefaultWorkerConcurrency,
-			run.DefaultWorkspaceTimeouts(),
-		).Serve(ctx)
-	}()
-	b.Cleanup(func() {
-		cancel()
-		<-done
-	})
 	var overlap int
 	var startDelay time.Duration
 	for b.Loop() {
@@ -201,7 +182,7 @@ func benchmarkWorkerPair(b *testing.B, sameSession bool) {
 		timeout := time.NewTimer(5 * time.Second)
 		for range 2 {
 			select {
-			case status := <-repo.completions:
+			case status := <-completions:
 				if status != run.Succeeded {
 					b.Fatalf("fixture run ended with status %s", status)
 				}

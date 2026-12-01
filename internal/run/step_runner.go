@@ -20,7 +20,6 @@ const (
 // StepRunner claims and executes one durable step per event.
 type StepRunner struct {
 	Stores     ServiceStores
-	Projects   ProjectSandboxRepository
 	Resolve    ResolveTarget
 	Controls   *Controls
 	Dispatcher StepDispatcher
@@ -92,46 +91,21 @@ func (r *StepRunner) executeClaimed(parent context.Context, controls *Controls, 
 			err = errors.New("agent turn failed unexpectedly")
 		}
 	}()
-	projects := r.Projects
-	if projects == nil {
-		projects = r.Stores.Projects
-	}
 	limits := r.Workspace
 	if limits == (WorkspaceTimeouts{}) {
 		limits = DefaultWorkspaceTimeouts()
 	}
-	repo := r.Stores.Execution
-	if repo == nil {
-		repo, _ = r.Stores.Steps.(ExecutionRepository)
+	execution := turnWorkspace{
+		repo: r.Stores.Execution, projects: r.Stores.Projects, resolve: r.Resolve, controls: controls, limits: limits, logger: r.log(),
 	}
-	if repo == nil {
-		repo, _ = r.Stores.Turns.(ExecutionRepository)
-	}
-	execution := turnWorkspace{repo: repo, projects: projects, resolve: r.Resolve, controls: controls, limits: limits, logger: r.log()}
 	detached := context.WithoutCancel(parent)
-	_, err = execution.run(step.ctx, detached, active,
-		func(agent Agent, ws sandbox.Workspace, item Run, history []Exchange, retained bool) (Result, error) {
-			input := r.stepInput(controls, active, step, holder, item, history)
-			if resumable, ok := agent.(StepAgent); ok && retained {
-				stopBudget := step.startBudget(r.StepBudget)
-				defer stopBudget()
-				result, err = resumable.RunStep(step.ctx, input, ws)
-				return result.Result, err
-			}
-			// A fresh, non-project workspace may be destroyed on Close.
-			// Keep its full turn in one acquisition.
-			if item.Checkpoint != nil && !retained {
-				return Result{}, errWorkspaceSetup
-			}
-			if r.Stores.Steering != nil {
-				active.useStoredSteering(r.Stores.Steering, r.log())
-			}
-			result.Result, err = agent.Run(step.ctx, input, ws)
-			if err == nil {
-				result.Outcome = StepDone
-			}
-			return result.Result, err
-		})
+	err = execution.run(step.ctx, detached, active, func(agent Agent, ws sandbox.Workspace, item Run, history []Exchange) error {
+		input := r.stepInput(step, holder, item, history)
+		stopBudget := step.startBudget(r.StepBudget)
+		defer stopBudget()
+		result, err = agent.RunStep(step.ctx, input, ws)
+		return err
+	})
 	return result, err
 }
 
@@ -185,11 +159,6 @@ func (r *StepRunner) completeStep(dispatchCtx, ctx context.Context, item Run, ho
 		completion.Parts = append(completion.Parts, TurnPart{
 			Kind: "failure", Text: turnFailureReason(active.ctx, runErr), Output: details,
 		})
-	default:
-		completion.AwaitSteering = r.Stores.Steering != nil && active.steering.drainDB == nil
-	}
-	if r.Stores.Steering == nil {
-		completion.Steering = active.steering.close(ctx)
 	}
 	err := r.Stores.Steps.CompleteStep(ctx, item.ID, holder, completion)
 	if errors.Is(err, ErrPendingSteering) {

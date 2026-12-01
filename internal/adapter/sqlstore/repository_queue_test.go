@@ -73,7 +73,7 @@ func TestRetryCopiesStoredAttachmentsInSQLite(t *testing.T) {
 	}
 }
 
-func TestClaimNextSkipsWriterWhenNothingCanRun(t *testing.T) {
+func TestClaimStepSkipsWriterWhenNothingCanRun(t *testing.T) {
 	dbtest.SkipUnlessSQLite(t, "the read pool probe is SQLite specific")
 	ctx := t.Context()
 	repo, err := Open(ctx, dbtest.DSNNamed(t, "queue"))
@@ -90,7 +90,7 @@ func TestClaimNextSkipsWriterWhenNothingCanRun(t *testing.T) {
 		defer tx.Rollback()
 		probe, stop := context.WithTimeout(t.Context(), time.Second)
 		defer stop()
-		if item, err := repo.Conversations.ClaimNext(probe, time.Now().UTC()); err != nil || item != nil {
+		if item, err := repo.Conversations.ClaimStep(probe, "", "test-worker", time.Now().UTC(), time.Hour); err != nil || item != nil {
 			t.Fatalf("empty claim waited for the writer: %+v, %v", item, err)
 		}
 	}
@@ -100,25 +100,26 @@ func TestClaimNextSkipsWriterWhenNothingCanRun(t *testing.T) {
 	newSession(t, repo, "owner", "waiting-session")
 	now := time.Now().UTC()
 	for _, item := range []run.Run{
-		{ID: "running", OwnerID: "owner", SessionID: "running-session", Status: run.Running, CreatedAt: now, UpdatedAt: now},
+		{ID: "running", OwnerID: "owner", SessionID: "running-session", Status: run.Queued, CreatedAt: now, UpdatedAt: now},
 		{ID: "waiting", OwnerID: "owner", SessionID: "waiting-session", Status: run.Queued, CreatedAt: now, UpdatedAt: now},
 	} {
 		if _, err := repo.Conversations.Enqueue(ctx, item, "", false); err != nil {
 			t.Fatal(err)
 		}
 	}
+	claimRuntimeTurn(t, repo.Conversations, "running", "test-worker", now, time.Hour)
 	// A turn of another session does not wait for the running session, even
 	// when both sessions use the default project.
-	if claim, err := repo.Conversations.ClaimNext(ctx, now); err != nil || claim == nil || claim.ID != "waiting" {
+	if claim, err := repo.Conversations.ClaimStep(ctx, "", "test-worker", now, time.Hour); err != nil || claim == nil || claim.ID != "waiting" {
 		t.Fatalf("the waiting session was blocked by the running session: %+v, %v", claim, err)
 	}
-	if err := repo.Conversations.Complete(ctx, "running", run.Completion{Status: run.Succeeded, UpdatedAt: now}); err != nil {
+	if err := repo.Conversations.CompleteStep(ctx, "running", "test-worker", run.Completion{Status: run.Succeeded, UpdatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
 	t.Run("idle after every turn is claimed", assertIdle)
 }
 
-func TestClaimNextRechecksEligibilityAfterRead(t *testing.T) {
+func TestClaimStepRechecksEligibilityAfterRead(t *testing.T) {
 	dbtest.SkipUnlessSQLite(t, "the read pool probe is SQLite specific")
 	ctx := t.Context()
 	repo, err := Open(ctx, dbtest.DSNNamed(t, "queue-race"))
@@ -144,7 +145,9 @@ func TestClaimNextRechecksEligibilityAfterRead(t *testing.T) {
 		t.Fatal(tx.Error)
 	}
 	defer tx.Rollback()
-	if err := tx.Model(&row{}).Where("id = ?", "first").UpdateColumn("status", run.Running).Error; err != nil {
+	if err := tx.Model(&row{}).Where("id = ?", "first").UpdateColumns(map[string]any{
+		"status": run.Running, "lease_owner": "other-worker", "lease_expires_at": now.Add(time.Hour),
+	}).Error; err != nil {
 		t.Fatal(err)
 	}
 	before := writer.Stats().WaitCount
@@ -156,7 +159,7 @@ func TestClaimNextRechecksEligibilityAfterRead(t *testing.T) {
 	}
 	result := make(chan claimResult, 1)
 	go func() {
-		turn, err := repo.Conversations.ClaimNext(limit, now)
+		turn, err := repo.Conversations.ClaimStep(limit, "", "test-worker", now, time.Hour)
 		result <- claimResult{turn, err}
 	}()
 	// The read probe sees two queued turns in independent sessions, so it sends
@@ -183,7 +186,7 @@ func TestClaimNextRechecksEligibilityAfterRead(t *testing.T) {
 	}
 }
 
-func TestClaimNextDefersAttachmentReads(t *testing.T) {
+func TestClaimStepDefersAttachmentReads(t *testing.T) {
 	ctx := t.Context()
 	repo, err := Open(ctx, dbtest.DSNNamed(t, "claim"))
 	if err != nil {
@@ -205,7 +208,7 @@ func TestClaimNextDefersAttachmentReads(t *testing.T) {
 	if err := repo.db.WithContext(ctx).Model(&runAttachmentRow{}).Where("turn_id = ?", item.ID).UpdateColumn("position", 1).Error; err != nil {
 		t.Fatal(err)
 	}
-	claimed, err := repo.Conversations.ClaimNext(ctx, now.Add(time.Second))
+	claimed, err := repo.Conversations.ClaimStep(ctx, "", "test-worker", now.Add(time.Second), time.Hour)
 	if err != nil || claimed == nil || claimed.ID != item.ID || claimed.Status != run.Running {
 		t.Fatalf("attachment content interfered with claiming the turn: %+v, %v", claimed, err)
 	}
@@ -223,7 +226,7 @@ func TestClaimNextDefersAttachmentReads(t *testing.T) {
 	if _, err := repo.Conversations.Enqueue(ctx, other, "", false); err != nil {
 		t.Fatal(err)
 	}
-	next, err := repo.Conversations.ClaimNext(ctx, now.Add(2*time.Second))
+	next, err := repo.Conversations.ClaimStep(ctx, "", "test-worker", now.Add(2*time.Second), time.Hour)
 	if err != nil || next == nil || next.ID != other.ID {
 		t.Fatalf("damaged attachment blocked another account's queue: %+v, %v", next, err)
 	}

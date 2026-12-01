@@ -13,22 +13,31 @@ import (
 
 type Agent struct{}
 
-func (Agent) Run(ctx context.Context, input run.Input, _ sandbox.Workspace) (run.Result, error) {
+func (Agent) RunStep(ctx context.Context, input run.Input, _ sandbox.Workspace) (run.StepResult, error) {
 	if err := ctx.Err(); err != nil {
-		return run.Result{}, err
+		return run.StepResult{Outcome: run.StepStopped}, err
+	}
+	var checkpoint run.StepCheckpoint
+	if input.Checkpoint != nil {
+		checkpoint = *input.Checkpoint
+	}
+	steers, err := input.DrainSteering(ctx)
+	if err != nil {
+		return run.StepResult{Outcome: run.StepYielded, StepIndex: checkpoint.StepIndex, Checkpoint: input.Checkpoint}, err
+	}
+	for _, text := range steers {
+		checkpoint.Parts = append(checkpoint.Parts, run.TurnPart{Kind: "text", Text: text})
 	}
 	parts := []string{input.Prompt}
-	for steers := input.Steering.Finish(ctx); len(steers) > 0; steers = input.Steering.Finish(ctx) {
-		parts = append(parts, steers...)
-	}
-	if err := ctx.Err(); err != nil {
-		return run.Result{}, err
+	for _, part := range checkpoint.Parts {
+		parts = append(parts, part.Text)
 	}
 	for _, image := range input.Payload.Images {
 		parts = append(parts, image.Name)
 	}
-	return run.Result{Output: fmt.Sprintf("Demo response · %d earlier turns in context\n\n%s",
-		len(input.History), strings.Join(parts, "\n"))}, nil
+	result := run.Result{Output: fmt.Sprintf("Demo response · %d earlier turns in context\n\n%s",
+		len(input.History), strings.Join(parts, "\n"))}
+	return run.StepResult{Outcome: run.StepDone, StepIndex: checkpoint.StepIndex, Checkpoint: &checkpoint, Result: result}, nil
 }
 
 type Provider struct{}

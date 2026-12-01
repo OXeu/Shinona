@@ -43,14 +43,14 @@ func TestLatestTranscriptCacheTracksPersistedHeadAndSummary(t *testing.T) {
 	}
 	claim := func(turnID string) {
 		t.Helper()
-		item, err := writer.Conversations.ClaimNext(ctx, now)
+		item, err := writer.Conversations.ClaimStep(ctx, "", "test-worker", now, time.Hour)
 		if err != nil || item == nil || item.ID != turnID {
 			t.Fatalf("claim %s: %v, %v", turnID, item, err)
 		}
 	}
 	complete := func(turnID string) {
 		t.Helper()
-		if err := writer.Conversations.Complete(ctx, turnID, run.Completion{
+		if err := writer.Conversations.CompleteStep(ctx, turnID, "test-worker", run.Completion{
 			Result: run.Result{
 				Output: "Done", Parts: []run.TurnPart{{Kind: "text", Text: "Original"}},
 				TokenUsage: &run.TokenUsage{Input: 3},

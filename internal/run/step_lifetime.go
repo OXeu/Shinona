@@ -47,9 +47,6 @@ func (s *stepCancellation) startBudget(budget time.Duration) func() {
 }
 
 func (r *StepRunner) stopRequested(ctx context.Context, id string) bool {
-	if r.Stores.RunControl == nil {
-		return false
-	}
 	ctx, cancel := context.WithTimeout(ctx, workerStopPoll)
 	defer cancel()
 	stopped, err := r.Stores.RunControl.StopRequested(ctx, id)
@@ -67,9 +64,7 @@ func (r *StepRunner) watchStep(parent context.Context, step *stepCancellation, i
 	ctx, cancel := context.WithCancel(context.WithoutCancel(parent))
 	var watchers sync.WaitGroup
 	watchers.Go(func() { r.watchStepLease(ctx, step, item, holder, ttl) })
-	if r.Stores.RunControl != nil {
-		watchers.Go(func() { r.watchStepStop(ctx, step, item.ID) })
-	}
+	watchers.Go(func() { r.watchStepStop(ctx, step, item.ID) })
 	return func() {
 		stopParent()
 		cancel()

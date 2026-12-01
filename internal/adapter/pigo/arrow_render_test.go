@@ -26,10 +26,10 @@ func TestArrowJSOnlyRunsWhenSelected(t *testing.T) {
 				json.Unmarshal([]byte(part.Output), &files) == nil && files["main.js"] == source
 		}
 		var reportedDisplay bool
-		result, err := fixture.Run(t.Context(), run.Input{
+		result, err := runSteps(t.Context(), fixture, run.Input{
 			Prompt:  "Show the total.",
 			Payload: run.Payload{Options: run.Options{Permission: run.ReadOnly, ArrowJS: enabled}},
-			ReportParts: func(_ int, parts []run.TurnPart) {
+			OnProgress: func(parts []run.TurnPart, _ run.ContextUsage) {
 				reportedDisplay = reportedDisplay || slices.ContainsFunc(parts, isDisplay)
 			},
 		}, &recordingWorkspace{})

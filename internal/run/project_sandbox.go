@@ -320,16 +320,14 @@ func (s *Service) changeProjectSandbox(ctx context.Context, owner, id string,
 	ctx, cancel := context.WithTimeout(ctx, s.workspace.Lifecycle)
 	defer cancel()
 	spec := sandbox.Spec{RunID: s.newID(), OwnerID: owner, ProjectID: id, Policy: sandbox.Shared}
-	if s.stores.ProjectLocks != nil {
-		acquired, err := s.stores.ProjectLocks.AcquireProjectLock(ctx, owner, id, spec.RunID, time.Now().UTC(), s.workspace.Lifecycle)
-		if err != nil {
-			return err
-		}
-		if !acquired {
-			return ErrWorkspaceBusy
-		}
-		defer s.releaseProjectLock(ctx, spec)
+	acquired, err := s.stores.ProjectLocks.AcquireProjectLock(ctx, owner, id, spec.RunID, time.Now().UTC(), s.workspace.Lifecycle)
+	if err != nil {
+		return err
 	}
+	if !acquired {
+		return ErrWorkspaceBusy
+	}
+	defer s.releaseProjectLock(ctx, spec)
 	_, config, err := s.projectSandboxConfig(ctx, owner, id)
 	if err != nil {
 		return err

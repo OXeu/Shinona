@@ -126,7 +126,7 @@ type benchmarkSandbox struct {
 
 func newBenchmarkSandbox(b *testing.B, repo *sqlstore.Database, name string, provider sandbox.ManagedProjectProvider) *benchmarkSandbox {
 	b.Helper()
-	api := newBenchmarkAPI(b, repo, benchmarkTarget(name, provider, demo.Agent{}), uuid.NewString)
+	api := newBenchmarkAPI(b, repo, benchmarkTarget(name, provider, demo.Agent{}), uuid.NewString, nil)
 	project, err := api.service.CreateProject(b.Context(), api.owner, "Sandbox benchmark")
 	if err != nil {
 		b.Fatal(err)

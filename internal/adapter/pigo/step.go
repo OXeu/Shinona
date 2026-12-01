@@ -12,8 +12,6 @@ import (
 	"github.com/OXeu/shinona/internal/sandbox"
 )
 
-var _ run.StepAgent = (*Agent)(nil)
-
 func (a *Agent) RunStep(ctx context.Context, input run.Input, workspace sandbox.Workspace) (run.StepResult, error) {
 	model, reasoning := a.selectedModel(input.Payload.Options)
 	if len(input.Payload.Images) > 0 && !slices.Contains(model.Input, "image") {
@@ -82,7 +80,7 @@ func (a *Agent) executePiStep(ctx context.Context, s *piStep, workspace sandbox.
 }
 
 func (a *Agent) runModelStep(ctx context.Context, s *piStep, model ai.Model, reasoning agent.ThinkingLevel, loadout toolLoadout) error {
-	session, prompt, err := a.newSession(s.input, model, reasoning, loadout)
+	session, prompt, err := a.newSession(s.input, model, reasoning, loadout, s.reportUsage)
 	if err != nil {
 		return err
 	}

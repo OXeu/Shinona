@@ -17,16 +17,16 @@ type sessionHistory struct {
 	checkpoint int // Index of the first message after the saved compaction.
 }
 
-func (h sessionHistory) load(session *coding.Session, prompt ai.SystemMessage) int {
+func (h sessionHistory) load(session *coding.Session, prompt ai.SystemMessage) {
 	messages := slices.Concat([]agent.AgentMessage{prompt}, h.messages)
 	if h.checkpoint == 0 {
 		session.LoadHistory(messages)
-		return len(messages)
+		return
 	}
 	summary, ok := savedPiSummary(h.messages[0])
 	if !ok {
 		session.LoadHistory(messages)
-		return len(messages)
+		return
 	}
 	// Restore the boundary through Pi so later compaction updates its prior
 	// summary. Rebuild the prompt with the current permissions and tools.
@@ -43,7 +43,6 @@ func (h sessionHistory) load(session *coding.Session, prompt ai.SystemMessage) i
 		entries[i] = coding.ProjectedSessionEntry{SourceEntry: &sources[i], Messages: messages[i+1 : i+2]}
 	}
 	session.LoadBranch(coding.BranchProjection{BranchContext: coding.BranchContext{Messages: messages}, Entries: entries})
-	return len(messages)
 }
 
 // Stored contexts include Pi's rendered summary as their first user message.

@@ -41,5 +41,3 @@ type row struct {
 }
 
 func (row) TableName() string { return "runs" }
-
-var _ run.WorkerRepository = (*ConversationStore)(nil)

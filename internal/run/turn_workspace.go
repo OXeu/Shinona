@@ -26,10 +26,10 @@ type turnWorkspace struct {
 }
 
 func (w turnWorkspace) run(ctx, cleanup context.Context, active *activeTurn,
-	execute func(Agent, sandbox.Workspace, Run, []Exchange, bool) (Result, error),
-) (Result, error) {
+	execute func(Agent, sandbox.Workspace, Run, []Exchange) error,
+) error {
 	if err := ctx.Err(); err != nil {
-		return Result{}, err
+		return err
 	}
 	startup, cancelStartup := context.WithTimeout(ctx, w.limits.Lifecycle)
 	defer cancelStartup()
@@ -37,12 +37,12 @@ func (w turnWorkspace) run(ctx, cleanup context.Context, active *activeTurn,
 	spec := sandbox.Spec{OwnerID: item.OwnerID, SessionID: item.SessionID, ProjectID: item.ProjectID, Policy: sandbox.Shared}
 	release, err := w.lockTurnProject(startup, item, spec.ProjectKey())
 	if err != nil {
-		return Result{}, err
+		return err
 	}
 	defer release()
 	spec, target, err := projectTarget(startup, w.projects, w.resolve, spec, item.Backend, true)
 	if err != nil {
-		return Result{}, fmt.Errorf("load workspace project: %w", err)
+		return fmt.Errorf("load workspace project: %w", err)
 	}
 	spec.RunID = item.ID
 	var projectID *string
@@ -53,24 +53,24 @@ func (w turnWorkspace) run(ctx, cleanup context.Context, active *activeTurn,
 		spec.Policy = item.Policy
 	}
 	if !slices.Contains(target.Policies(item.OwnerID), spec.Policy) {
-		return Result{}, ErrPolicy
+		return ErrPolicy
 	}
 	agent, err := target.ResolveAgent(startup, item.OwnerID)
 	if err != nil {
-		return Result{}, err
+		return err
 	}
 	if len(item.Payload.Images) != 0 {
 		item.Payload.Images, err = w.repo.LoadTurnImages(startup, item)
 		if err != nil {
-			return Result{}, fmt.Errorf("load turn attachments: %w", err)
+			return fmt.Errorf("load turn attachments: %w", err)
 		}
 	}
 	history, err := w.repo.History(startup, item, 0)
 	if err != nil {
-		return Result{}, fmt.Errorf("load conversation: %w", err)
+		return fmt.Errorf("load conversation: %w", err)
 	}
 	if err := startup.Err(); err != nil {
-		return Result{}, err
+		return err
 	}
 	// Providers can use Acquire's context to maintain the lease after startup.
 	lease, cancelLease := context.WithCancel(context.WithoutCancel(ctx))
@@ -82,19 +82,19 @@ func (w turnWorkspace) run(ctx, cleanup context.Context, active *activeTurn,
 	startupErr := startup.Err()
 	cancelStartup()
 	if err != nil {
-		return Result{}, fmt.Errorf("%w: %w", errWorkspaceSetup, errors.Join(err, startupErr))
+		return fmt.Errorf("%w: %w", errWorkspaceSetup, errors.Join(err, startupErr))
 	}
 	defer w.closeTurnWorkspace(cleanup, item.ID, workspace)
 	if startupErr != nil {
 		w.controls.beginCompletion(active)
-		return Result{}, startupErr
+		return startupErr
 	}
 	detach := w.controls.publishWorkspace(active, workspace, projectID)
 	defer detach()
 	// Freeze the outcome before draining borrowed readers or closing the
 	// workspace. Neither cleanup step should accept a late stop request.
 	defer w.controls.beginCompletion(active)
-	return execute(agent, workspace, item, history, project || spec.Policy != sandbox.Fresh)
+	return execute(agent, workspace, item, history)
 }
 
 func (w turnWorkspace) lockTurnProject(ctx context.Context, item Run, key sandbox.ProjectKey) (func(), error) {

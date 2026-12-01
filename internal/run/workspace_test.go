@@ -66,7 +66,7 @@ func TestProjectSandboxUsesConfiguredLifecycleTimeout(t *testing.T) {
 			return ctx.Err()
 		}}
 		resolve := func(context.Context, string, string) (Target, error) { return Target{Provider: provider}, nil }
-		service := NewService(ServiceStores{Projects: repo}, resolve, func() string { return "lease" }, &Controls{}, nil, limits)
+		service := NewService(ServiceStores{Projects: repo, ProjectLocks: unlockedProjectFixture{}}, resolve, func() string { return "lease" }, &Controls{}, nil, limits)
 		if err := service.ResetProjectSandbox(t.Context(), "owner", "", false, nil); !errors.Is(err, context.DeadlineExceeded) || time.Since(start) != limits.Lifecycle {
 			t.Fatalf("project reset finished after %v with %v", time.Since(start), err)
 		}
@@ -96,7 +96,7 @@ func TestRemovingProjectAndSwitchingProviderAllowFullSandboxLifecycle(t *testing
 					}
 					return Target{Name: name, Provider: timedWorkspaceProvider{}}, nil
 				}
-				service := NewService(ServiceStores{Projects: repo}, resolve, func() string { return "operation" }, &Controls{}, nil, limits)
+				service := NewService(ServiceStores{Projects: repo, ProjectLocks: unlockedProjectFixture{}}, resolve, func() string { return "operation" }, &Controls{}, nil, limits)
 				start := time.Now()
 				var err error
 				wantProvider := sandbox.ProviderE2B
@@ -391,3 +391,13 @@ type stubWorkspace struct {
 }
 
 func (*stubWorkspace) Close(context.Context) error { return nil }
+
+type unlockedProjectFixture struct{}
+
+func (unlockedProjectFixture) AcquireProjectLock(context.Context, string, string, string, time.Time, time.Duration) (bool, error) {
+	return true, nil
+}
+
+func (unlockedProjectFixture) ReleaseProjectLock(context.Context, string, string, string) error {
+	return nil
+}

@@ -96,11 +96,11 @@ func TestPinAgentPluginToolSourceWiring(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			options := run.Options{CustomTools: true, A2A: tc.a2a, Webhook: tc.hook}
-			result, err := resolved.Run(t.Context(), run.Input{
+			step, err := resolved.RunStep(t.Context(), run.Input{
 				OwnerID: "alice", SessionID: tc.session, Prompt: "Test", Payload: run.Payload{Options: options},
 			}, workspace)
-			if err != nil || result.Output != "OK" {
-				t.Fatalf("run with plugin tools: output %q, error %v", result.Output, err)
+			if err != nil || step.Outcome != run.StepDone || step.Result.Output != "OK" {
+				t.Fatalf("run with plugin tools: output %q, outcome %v, error %v", step.Result.Output, step.Outcome, err)
 			}
 			select {
 			case payload := <-requests:

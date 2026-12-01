@@ -14,7 +14,6 @@ const (
 
 func (s *Service) dispatchStep(ctx context.Context, id string) {
 	if s.stores.Dispatcher == nil {
-		s.controls.wakeQueue()
 		return
 	}
 	dispatch, cancel := context.WithTimeout(context.WithoutCancel(ctx), stepDispatchTimeout)
@@ -26,10 +25,6 @@ func (s *Service) dispatchStep(ctx context.Context, id string) {
 
 func (s *Service) dispatchEligible(ctx context.Context, owner, session string) {
 	if s.stores.Dispatcher == nil {
-		s.controls.wakeQueue()
-		return
-	}
-	if s.stores.Steps == nil {
 		return
 	}
 	next, err := s.stores.Steps.NextEligibleRun(ctx, owner, session)
@@ -41,7 +36,7 @@ func (s *Service) dispatchEligible(ctx context.Context, owner, session string) {
 }
 
 func (s *Service) sweepSteps(ctx context.Context) {
-	if s.stores.Steps == nil || s.stores.Dispatcher == nil {
+	if s.stores.Dispatcher == nil {
 		return
 	}
 	s.stepSweepMu.Lock()

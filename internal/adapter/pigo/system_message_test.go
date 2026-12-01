@@ -40,15 +40,6 @@ func TestSystemMessageReachesModelWithXML(t *testing.T) {
 		t.Errorf("model history input = %s, want %s", got, want)
 	}
 
-	for _, mode := range []string{"Run", "RunStep"} {
-		t.Run(mode, func(t *testing.T) {
-			testSystemMessageTurn(t, mode)
-		})
-	}
-}
-
-func testSystemMessageTurn(t *testing.T, mode string) {
-	t.Helper()
 	const pluginPrompt = "Use the notice tool to acknowledge notices."
 	const customPrompt = "Respond only to events from this project."
 	const toolName = "plugin_notice"
@@ -96,21 +87,14 @@ func testSystemMessageTurn(t *testing.T, mode string) {
 		return []run.Tool{tool}, pluginPrompt, func() error { releases++; return nil }, nil
 	})
 	adapter := New(endpoint, "fixture", nil).WithPluginTools(source)
-	if mode == "Run" {
-		result, err := adapter.Run(t.Context(), input, nil)
-		if err != nil || result.Output != answer || opens != 1 || releases != 1 {
-			t.Fatalf("Run output = %q, err = %v, opened = %d, released = %d", result.Output, err, opens, releases)
-		}
-	} else {
-		first, err := adapter.RunStep(t.Context(), input, nil)
-		if err != nil || first.Outcome != run.StepContinue || first.Checkpoint == nil || opens != 1 || releases != 1 {
-			t.Fatalf("first step outcome = %v, err = %v, opened = %d, released = %d", first.Outcome, err, opens, releases)
-		}
-		input.Checkpoint = first.Checkpoint
-		last, err := adapter.RunStep(t.Context(), input, nil)
-		if err != nil || last.Outcome != run.StepDone || last.Result.Output != answer || opens != 2 || releases != 2 {
-			t.Fatalf("resumed step = %+v, err = %v, opened = %d, released = %d", last, err, opens, releases)
-		}
+	first, err := adapter.RunStep(t.Context(), input, nil)
+	if err != nil || first.Outcome != run.StepContinue || first.Checkpoint == nil || opens != 1 || releases != 1 {
+		t.Fatalf("first step outcome = %v, err = %v, opened = %d, released = %d", first.Outcome, err, opens, releases)
+	}
+	input.Checkpoint = first.Checkpoint
+	last, err := adapter.RunStep(t.Context(), input, nil)
+	if err != nil || last.Outcome != run.StepDone || last.Result.Output != answer || opens != 2 || releases != 2 {
+		t.Fatalf("resumed step = %+v, err = %v, opened = %d, released = %d", last, err, opens, releases)
 	}
 	if requests.Load() != 2 || executions.Load() != 1 {
 		t.Fatalf("model requests = %d, plugin executions = %d", requests.Load(), executions.Load())
@@ -262,7 +246,7 @@ func TestPluginToolReleaseOnError(t *testing.T) {
 			adapter.remote = mcpToolSourceFunc(func(context.Context, string, []string) ([]run.Tool, func() error, error) {
 				return nil, func() error { releases = append(releases, "MCP"); return nil }, nil
 			})
-			_, err := adapter.Run(t.Context(), run.Input{Payload: run.Payload{Options: run.Options{
+			_, err := runSteps(t.Context(), adapter, run.Input{Payload: run.Payload{Options: run.Options{
 				CustomTools: true, MCPServers: []string{"fixture"},
 			}}}, nil)
 			if err == nil || (test.wantErr != nil && !errors.Is(err, test.wantErr)) || !strings.Contains(err.Error(), test.wantDetail) {

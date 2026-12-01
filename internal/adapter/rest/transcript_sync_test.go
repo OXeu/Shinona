@@ -133,15 +133,22 @@ func TestTranscriptSyncTag(t *testing.T) {
 	check("enqueue another turn", func() error { return enqueue("take", run.Queued) })
 	check("add a newer queue head", func() error { return enqueue("stop", run.Queued) })
 	check("take a non-head queued turn", func() error {
-		_, err := repo.Conversations.TakeQueued(ctx, owner, created.ID, "take", false, now)
+		_, err := repo.Conversations.TakeQueued(ctx, owner, created.ID, "take", now)
 		return err
 	})
 	check("stop queued turn", func() error {
-		return repo.Conversations.StopQueued(ctx, owner, created.ID, "stop", now)
+		return repo.Conversations.RequestStop(ctx, owner, created.ID, "stop", now)
 	})
 	check("enqueue for steering", func() error { return enqueue("queued-steer", run.Queued) })
 	check("steer queued turn", func() error {
 		return repo.Conversations.SteerQueued(ctx, owner, created.ID, "queued-steer", "first", now)
+	})
+	check("deliver steering", func() error {
+		got, err := repo.Conversations.DrainLeasedSteering(ctx, "first", "worker")
+		if err == nil && !slices.Equal(got, []string{"steer", "queued-steer"}) {
+			t.Fatalf("steering delivery = %v", got)
+		}
+		return err
 	})
 	idle := check("complete", func() error {
 		return repo.Conversations.CompleteStep(ctx, "first", "worker", run.Completion{Status: run.Succeeded, UpdatedAt: now})

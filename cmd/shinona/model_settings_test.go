@@ -171,7 +171,16 @@ func TestAccountModelSettingsReachComposerAndWorker(t *testing.T) {
 		return run.Target{Name: "demo", Provider: demo.Provider{}, ResolveAgent: app.resolveAgent}, nil
 	}
 	controls := &run.Controls{}
-	service := run.NewService(repo.RunStores(), resolve, uuid.NewString, controls, nil, run.DefaultWorkspaceTimeouts())
+	stores := repo.RunStores()
+	limits := run.DefaultWorkspaceTimeouts()
+	dispatcher := run.NewLocalStepDispatcher(t.Context(), run.StepRunner{
+		Stores: stores, Resolve: resolve, Controls: controls, Workspace: limits, Logger: slog.New(slog.DiscardHandler),
+	}, run.DefaultWorkerConcurrency)
+	dispatcher.Start()
+	defer dispatcher.Close()
+	stores.Dispatcher = dispatcher
+	service := run.NewService(stores, resolve, uuid.NewString, controls, nil, limits)
+	defer service.CloseStepSweeps()
 	for _, owner := range []string{"alice", "bob"} {
 		session, err := service.CreateSession(t.Context(), owner, "")
 		if err != nil {
@@ -181,16 +190,6 @@ func TestAccountModelSettingsReachComposerAndWorker(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	workerCtx, cancel := context.WithCancel(t.Context())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		run.NewWorker(
-			repo.Conversations, repo.Projects, resolve, slog.New(slog.DiscardHandler), controls, run.DefaultWorkerConcurrency,
-			run.DefaultWorkspaceTimeouts(),
-		).Serve(workerCtx)
-	}()
-	defer func() { cancel(); <-done }()
 	executed := map[string]bool{}
 	timeout := time.After(5 * time.Second)
 	for range 2 {

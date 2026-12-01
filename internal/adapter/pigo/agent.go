@@ -3,7 +3,6 @@ package pigo
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 
@@ -65,29 +64,6 @@ func New(endpoint *Endpoint, modelID string, remote ToolSource) *Agent {
 func (a *Agent) WithPluginTools(source PluginToolSource) *Agent {
 	a.plugins = source
 	return a
-}
-
-func (a *Agent) Run(ctx context.Context, input run.Input, workspace sandbox.Workspace) (run.Result, error) {
-	model, reasoning := a.selectedModel(input.Payload.Options)
-	result := run.Result{ContextWindow: model.ContextWindow}
-	if len(input.Payload.Images) > 0 && !slices.Contains(model.Input, "image") {
-		return result, fmt.Errorf("%w: the selected model does not accept images", run.ErrModelResponse)
-	}
-	loadout, closeTools, err := a.openTools(ctx, input, workspace, nil)
-	if err != nil {
-		return result, err
-	}
-	defer closeTools()
-
-	history, err := conversationHistory(input.History, model)
-	if err != nil {
-		return result, fmt.Errorf("load agent messages: %w", err)
-	}
-	if err := ctx.Err(); err != nil {
-		return result, err
-	}
-	execution, err := a.runSession(ctx, input, model, reasoning, loadout, history)
-	return turnResult(ctx, result, execution, err)
 }
 
 func (a *Agent) selectedModel(options run.Options) (ai.Model, agent.ThinkingLevel) {
@@ -193,43 +169,6 @@ func (a *Agent) openTools(ctx context.Context, input run.Input, workspace sandbo
 		loadout.tools[index] = withToolTimeout(tool)
 	}
 	return loadout, loadout.close, nil
-}
-
-func turnResult(ctx context.Context, result run.Result, execution sessionExecution, err error) (run.Result, error) {
-	messages := execution.messages
-	var message *ai.AssistantMessage
-	if len(messages) > 0 {
-		message = assistantMessage(messages[len(messages)-1])
-	}
-	if err == nil && message != nil && message.StopReason == ai.StopAborted {
-		err = ctx.Err()
-	}
-	answered := err == nil && successfulResponse(message)
-	result.Parts = transcriptParts(messages, answered)
-	var usage run.TokenUsage
-	for _, entry := range messages {
-		if message := assistantMessage(entry); message != nil {
-			if used := contextTokens(message.Usage); used > 0 {
-				result.ContextTokens = used
-			}
-			usage.Input = addTokenCount(usage.Input, message.Usage.Input)
-			usage.Input = addTokenCount(usage.Input, message.Usage.CacheWrite)
-			usage.Cached = addTokenCount(usage.Cached, message.Usage.CacheRead)
-			usage.Output = addTokenCount(usage.Output, message.Usage.Output)
-		}
-	}
-	if usage != (run.TokenUsage{}) {
-		result.TokenUsage = &usage
-	}
-	var encodeErr error
-	result.AgentMessages, encodeErr = encodeTurnMessages(messages)
-	if encodeErr == nil && execution.compacted != nil {
-		result.CompactedContext, encodeErr = encodeCompactedContext(execution.compacted, execution.afterCompaction)
-	}
-	if encodeErr != nil {
-		return result, errors.Join(err, fmt.Errorf("save agent messages: %w", encodeErr))
-	}
-	return finalAnswer(result, message, err)
 }
 
 func finalAnswer(result run.Result, message *ai.AssistantMessage, err error) (run.Result, error) {

@@ -35,13 +35,19 @@ func (dispatch admissionDispatcher) DispatchStep(ctx context.Context, event run.
 	return dispatch(ctx, event)
 }
 
+type admissionStepStore struct{ run.StepStore }
+
+func (admissionStepStore) ListEligibleRuns(context.Context, time.Time, int) ([]run.Run, error) {
+	return nil, nil
+}
+
 func TestTurnAdmissionQueryCounts(t *testing.T) {
 	app, repo, _ := settingsTestApp(t, settings.Values{settings.E2BAPIKey: "fixture-key"})
 	ctx := auth.WithUser(t.Context(), auth.User{ID: "alice"})
 	mcp := &countedAdmissionMCP{MCPRepository: repo.Settings}
 	app.mcpRuntime.repo = mcp
 	stores := repo.RunStores()
-	stores.Steps = nil
+	stores.Steps = admissionStepStore{StepStore: stores.Steps}
 	var dispatched atomic.Int32
 	stores.Dispatcher = admissionDispatcher(func(context.Context, run.StepEvent) error {
 		dispatched.Add(1)
@@ -50,6 +56,7 @@ func TestTurnAdmissionQueryCounts(t *testing.T) {
 	service := run.NewService(
 		stores, app.ResolveForAccount, uuid.NewString, &run.Controls{}, app.ProjectTargets, run.DefaultWorkspaceTimeouts(),
 	)
+	t.Cleanup(service.CloseStepSweeps)
 	service.SetAdmissionTargetResolver(app.ResolveForAdmission)
 	api := gin.New()
 	rest.Register(api.Group(rest.Prefix), service, app.restSettings(), slog.New(slog.DiscardHandler), rest.DefaultConfig())

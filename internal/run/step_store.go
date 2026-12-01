@@ -30,10 +30,10 @@ func (c StepCheckpoint) Result() Result {
 type SteeringRepository interface {
 	EnqueueSteering(ctx context.Context, ownerID, sessionID, runID string, message SteeringMessage, now time.Time) error
 	TakeSteering(ctx context.Context, ownerID, sessionID, runID, messageID string) (PendingDraft, error)
-	QueueSteering(ctx context.Context, item Run, messageID string) error
+	QueueSteering(ctx context.Context, item Run, runID, messageID string) error
 	SteerQueued(ctx context.Context, ownerID, sessionID, queuedTurnID, targetRunID string, now time.Time) error
-	DrainSteering(ctx context.Context, runID string) ([]string, error)
-	ListSteering(ctx context.Context, runID string) ([]SteeringMessage, error)
+	DrainLeasedSteering(ctx context.Context, runID, leaseOwner string) ([]string, error)
+	CheckpointSteering(ctx context.Context, runID, leaseOwner string, build func([]string) (StepCheckpoint, error)) error
 }
 
 type RunControlRepository interface {
@@ -44,9 +44,8 @@ type RunControlRepository interface {
 }
 
 type StepStore interface {
-	// ClaimStep claims a queued session head. With a lease owner and a positive
-	// TTL, it can also resume a running head with no active lease or pending
-	// stop request. An unexpired exclusive project sandbox lock blocks either claim.
+	// ClaimStep leases a queued session head or resumes a running head with no
+	// active lease or pending stop. An unexpired exclusive project lock blocks either claim.
 	ClaimStep(ctx context.Context, targetRunID, leaseOwner string, now time.Time, leaseTTL time.Duration) (*Run, error)
 	RenewLease(ctx context.Context, runID, leaseOwner string, expiresAt time.Time) (bool, error)
 	SaveLiveProgress(ctx context.Context, runID, leaseOwner string, parts []TurnPart, usage ContextUsage) error

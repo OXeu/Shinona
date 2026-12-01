@@ -35,10 +35,10 @@ func TestConcurrentTurnEditsKeepAdmissionAndHistoryChecksAtomic(t *testing.T) {
 	if _, err := stores[0].Enqueue(ctx, item, item.Prompt, false); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := stores[0].ClaimNext(ctx, now); err != nil || got == nil || got.ID != item.ID {
+	if got, err := stores[0].ClaimStep(ctx, "", "test-worker", now, time.Hour); err != nil || got == nil || got.ID != item.ID {
 		t.Fatalf("claim original = %+v, %v", got, err)
 	}
-	if err := stores[0].Complete(ctx, item.ID, run.Completion{Status: run.Failed, UpdatedAt: now}); err != nil {
+	if err := stores[0].CompleteStep(ctx, item.ID, "test-worker", run.Completion{Status: run.Failed, UpdatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
 	editConcurrently := func(expected error, edit func(int, *ConversationStore) error) {
@@ -70,7 +70,7 @@ func TestConcurrentTurnEditsKeepAdmissionAndHistoryChecksAtomic(t *testing.T) {
 	if err != nil || state == nil || state.Session.TurnCount != 2 || !state.Session.Active {
 		t.Fatalf("retry did not become the single active head: %+v, %v", state, err)
 	}
-	if err := stores[0].StopQueued(ctx, owner, sessionID, state.HeadID, now); err != nil {
+	if err := stores[0].RequestStop(ctx, owner, sessionID, state.HeadID, now); err != nil {
 		t.Fatal(err)
 	}
 	if err := stores[0].db.Exec("UPDATE runs SET payload = ? WHERE id = ?", "{invalid", state.HeadID).Error; err != nil {
@@ -119,11 +119,11 @@ func TestRevertTurnRestoresDraftAndRemovesLaterTurnsFromContext(t *testing.T) {
 	}
 	complete := func(item run.Run) {
 		t.Helper()
-		claimed, err := repo.Conversations.ClaimNext(ctx, now)
+		claimed, err := repo.Conversations.ClaimStep(ctx, "", "test-worker", now, time.Hour)
 		if err != nil || claimed == nil || claimed.ID != item.ID {
 			t.Fatalf("claim %s: %+v, %v", item.ID, claimed, err)
 		}
-		if err := repo.Conversations.Complete(ctx, item.ID, run.Completion{
+		if err := repo.Conversations.CompleteStep(ctx, item.ID, "test-worker", run.Completion{
 			Result: run.Result{Output: item.Prompt + " reply"}, Status: run.Succeeded, UpdatedAt: now,
 		}); err != nil {
 			t.Fatal(err)
