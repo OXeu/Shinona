@@ -199,13 +199,20 @@ These REST endpoints use sandbox peek to return results asynchronously. Append a
 | `/api/v1/projects/{id}` | `DELETE` |
 | `/api/v1/settings/ssh` | `POST /connection-test` |
 
-Before starting background work, the server validates the request format and performs route-specific checks. Workspace inspections and root updates also check session ownership up front. Commit and project operations and tests that use a saved SSH server check resource ownership in the background. The server starts the operation and returns `202 Accepted` with `{"peekId":"...","status":"pending"}` without waiting for sandbox warm-up or execution to finish.
+The server validates the request format before starting background work. Workspace inspections, `PUT /api/v1/sessions/{id}/workspace/root`,
+and workspace commits verify session ownership synchronously. Workspace commits check session ownership again in the background.
+Project operations and connection tests for saved SSH servers check resource ownership in the background.
+The server returns `202 Accepted` with `{"peekId":"...","status":"pending"}` while the operation runs independently of the request.
+The server stores the final response in memory. Background workspace inspections batch sandbox work into a single command.
+`GET /api/v1/sessions/{id}/workspace/root` reads the saved working directory from the database synchronously.
 
-Poll `GET /api/v1/sandbox/peek/{peekId}` from the same account with no request body. The web app uses exponential backoff starting at 100 ms and capped at 3 seconds. A pending poll returns the same `202` response. The first poll to collect the finished result returns the operation's HTTP status and body, including `X-Shinona-Error-Code` for errors, and removes the entry.
+Poll `GET /api/v1/sandbox/peek/{peekId}` from the same account with no request body. The web app uses exponential backoff starting at 100 ms
+and capped at 3 seconds. Each poll immediately looks up the entry in memory, without sandbox or database calls in the peek handler. It
+returns the same `202` response while the operation is running. The first poll to collect the finished result returns the operation's
+HTTP status and body, including `X-Shinona-Error-Code` for errors, and removes the entry.
 
-Peek entries live in the server process. If a poll reaches a different instance or the entry has expired or already been consumed, it returns `404 PEEK_NOT_FOUND`. The web app automatically resends the initial request on that error, up to three restarts.
-
-Workspace inspections run as single-command durable jobs inside the sandbox. The server starts the job with `StartDurableCommand` and uses `ProbeDurableCommand` on later polls if it is still running. `GET /api/v1/sessions/{id}/workspace/root` reads the saved working directory from the database synchronously.
+Peek entries live in the server process. A poll returns `404 PEEK_NOT_FOUND` if it reaches another instance, belongs to another account, or
+references an expired or consumed entry. The web app automatically resends the initial request on that error, up to three restarts.
 
 ### E2B Cloud and self-hosted E2B
 
@@ -213,7 +220,7 @@ Configure the E2B API key in **Settings → Sandbox**. The E2B template defaults
 
 Outbound access follows the E2B project or self-hosted network configuration. Shinona requests private ingress to obtain a traffic access token on self-hosted runtimes that issue credentials for private sandbox URLs. [E2B network controls](https://e2b.dev/resources/run-ai-generated-code-safely)
 
-For workspace inspections and their probes, E2B reuses a warm sandbox handle when the sandbox ID and idle timeout match, skipping a control-plane `Connect` call. The handle is cached for half the idle timeout, up to two minutes. If a warm inspection encounters a transport failure while its context is still active, Shinona discards the handle and retries through the normal connection path.
+For background workspace inspections, E2B reuses a warm sandbox handle when the sandbox ID and idle timeout match, skipping a control-plane `Connect` call. The handle is cached for half the idle timeout, up to two minutes. If a warm inspection encounters a transport failure while its context is still active, Shinona discards the handle and retries through the normal connection path.
 
 Shinona saves the sandbox ID and its private data-plane tokens in the database for each account, project, and E2B control plane. Sessions without a named project use the account's default workspace. Configure the fallback active window and expiration action under **Settings → Sandbox** with **Timeout in seconds** and **On timeout**. Their startup values are `SHINONA_E2B_TIMEOUT` (300 seconds) and `SHINONA_E2B_ON_TIMEOUT` (`pause`). Each project can override either value. Shinona requests this window when connecting or creating a sandbox and renews it while an agent holds the workspace. Detached terminal shells follow the sandbox's idle lifetime. E2B runtime limits still apply. On expiration, **Pause** preserves the filesystem and memory, and **Kill** terminates the sandbox. The action is set when the sandbox is created. [E2B sandbox persistence](https://docs.e2b.dev/sandbox/persistence)
 
@@ -239,6 +246,8 @@ User-configured SSH hosts use public network addresses by default. An operator c
 The SSH provider keeps one container per account and project across runs and SSH connections. It creates new containers as UID and GID 0 (root) with an owned home and workspace, all Linux capabilities dropped, and no-new-privileges enabled. The default limits are 2 CPUs, 4 GiB of memory with no additional swap, and 512 processes. Operators can override these settings for shared and personal SSH providers using the `SHINONA_SSH_CONTAINER_*` startup variables.
 
 The default Docker image is `buildpack-deps:bookworm-scm` and the default working directory is `/workspace`. Custom images need `sh`, `sleep`, `setsid`, and standard file utilities. Preloaded workspace files need permissions that let the configured user read or modify them. Include a user entry for the configured UID if tools need to resolve its name. Terminal shells run detached inside the sandbox and use Bash when installed, otherwise `sh`. The terminal runner uses `python3` when available and falls back to `script` from util-linux together with `stty`. The repository panel requires Git.
+
+The `script` backend supports `tty` implementations that omit the trailing newline. It records the device path with a newline and can still resize terminals whose previously recorded paths end at EOF.
 
 Shinona applies resource limits to existing containers when they next run. Their original user and capabilities remain in effect until the project sandbox is recreated. Export any workspace files you want to retain before using **Recreate sandbox**.
 
@@ -298,7 +307,7 @@ Firefox displays phase durations in the Network Timings panel in a secure contex
 | API | Business phases |
 | --- | --- |
 | Sign-in and OAuth | Session lookup and creation, OIDC token exchange and verification, MCP resource and issuer discovery, registration, and grant persistence. |
-| REST | Model discovery reports upstream HTTP, catalog decoding, normalization, and caller wait time. Workspace peek polls can report sandbox acquisition and command execution when they probe a durable job. Background work runs outside HTTP request timing. |
+| REST | Model discovery reports upstream HTTP, catalog decoding, normalization, and caller wait time. Sandbox work runs outside HTTP request timing. |
 | Database-backed APIs | `sqlite`, `mysql`, or `postgres` records SQL statement timing across the request. |
 | Transcript and attachments | Transcript admission wait, retrieval, stored turn JSON decoding (`transcript_json`), cache hits, and Protobuf encoding. Attachments report retrieval and image decoding. |
 | Terminals | `GET /api/terminal/v1` measures session lookup and tab listing (`terminal_list`). Under the same prefix, `/poll`, `/create`, `/close`, `/input`, and `/resize` report `terminal_poll`, `terminal_register`, `terminal_close`, `pty_input`, and `pty_resize`, respectively. |
@@ -339,7 +348,12 @@ Tools with object schemas accept an optional positive integer `timeout` in secon
 
 The database stores conversations, thinking previews, and tool previews. Prompts are limited to 8,000 Unicode code points, image attachments to four images totaling 4 MiB per submission, and REST JSON request bodies to 6 MiB. The built-in workspace tools are text read, text write, and the `bash` command tool. The command tool uses Bash when available and falls back to `sh`. File tool operations are capped at 64 KiB and command output at 16 KiB per stream.
 
-The API listens on `SHINONA_ADDR`. Each interactive terminal runs inside its project sandbox, which retains up to 256 KiB of output history per terminal. The browser uses adaptive HTTP short polling (`/api/terminal/v1/poll`) for output and also receives available output with input replies (`/api/terminal/v1/input`). Terminal requests are stateless at the API layer, so any SCF instance can serve them without process affinity or billed time for a long-lived SSE connection. OIDC sign-in throttling uses per-process state.
+The API listens on `SHINONA_ADDR`. Each interactive terminal runs inside its project sandbox, which retains up to 256 KiB of output history
+per terminal. The browser uses adaptive HTTP short polling (`GET /api/terminal/v1/poll`) for output and also receives available output with
+input replies (`/api/terminal/v1/input`). After authentication, warm polls read a per-instance rolling in-memory output buffer without
+database or sandbox exec calls. A background worker feeds the buffer and stops after 30 seconds without a poll. Any SCF instance can serve
+terminal requests. A cold poll, including after a switch to an instance without a cached entry, verifies session ownership and returns
+`starting` without waiting for the local worker to fetch output. OIDC sign-in throttling uses per-process state.
 
 Existing pre-login runs stay private until an operator assigns them. Stop the server, use the same database, and run `go run ./cmd/shinona adopt-legacy USER_ID`. Each old run becomes its own conversation. Old unfinished runs are imported as failed. The command preserves completed prompts and results.
 
