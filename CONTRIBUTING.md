@@ -12,6 +12,10 @@ Use `v-if` for conditional rendering and `v-show` when content should stay mount
 
 The style lint rejects `outline-offset` in CSS and Vue styles and checks JavaScript and TypeScript style properties such as `outlineOffset`. The shared toaster renders Ding's state through Vue and uses the app's styles.
 
+Declare `defineAsyncComponent` wrappers at module scope so all instances share the same loader state. Pass the session action dialog's abort signal through the session API to HTTP requests for pinning, renaming, and archiving so unmounting cancels them.
+
+Route instance settings field edits, clears, and resets through `updateDraft` so they share the same draft normalization and invalidation. Use the same file icon mapping in the workspace Files and Changes views so a filename has a consistent icon in both.
+
 ## Translations
 
 Use `t` from `web/src/shared/i18n` for interface text, accessibility labels, and toast messages. Add new keys to all three catalogs and use named placeholders for variable text. Use the locale-aware time formatter in session views. Catalog tests check for missing keys and inconsistent placeholders.
@@ -30,6 +34,8 @@ Both builds must stay green. Use `//go:build !nosqlite` for tests that require t
 
 
 `SHINONA_DATABASE` accepts a SQLite path, `mysql://user:password@host:port/database`, or a `postgres://` or `postgresql://` URL. Define application tables and indexes in `internal/adapter/sqlstore/schema`, which renders them for each engine. `internal/adapter/sqlstore` manages engine-specific `schema_migrations` bookkeeping, legacy bootstrap migrations, the `instance_state` seed row, and session-list revision triggers.
+
+The MySQL write callbacks truncate timestamps to microsecond precision before persistence. They accept pointer destinations and apply truncation to the underlying row or each row in a batch.
 
 `SHINONA_TEST_MYSQL_DSN` and `SHINONA_TEST_POSTGRES_DSN` name the servers. The account in each DSN must be able to create and drop test
 databases. The MySQL image grants a named user one database only, so CI connects as `root`. PostgreSQL makes the user from
