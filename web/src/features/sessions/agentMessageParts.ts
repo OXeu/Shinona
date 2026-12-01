@@ -1,10 +1,11 @@
+import type { IconName } from '../../shared/ui/icons'
 import type { Turn, TurnPart } from './sessionApi'
 
 export type ToolCategory = 'command' | 'read' | 'change' | 'tool' | 'thinking'
 type Part = TurnPart & { index: number }
 type Chunk = { kind: 'text' | 'ui'; part: Part } | { kind: 'process'; index: number; parts: Part[] }
 
-export const activityIcons: Record<ToolCategory, string> = {
+export const activityIcons: Record<ToolCategory, IconName> = {
   command: 'terminal-line',
   read: 'file-text-line',
   change: 'file-edit-line',

@@ -10,6 +10,7 @@ import { computed, ref, useTemplateRef, watch } from 'vue'
 import { t } from '../../shared/i18n'
 import UiIcon from '../../shared/ui/UiIcon.vue'
 import { UiBox, UiButton, UiInline, UiSection } from '../../shared/ui/elements'
+import type { IconName } from '../../shared/ui/icons'
 import WorkspaceRepository from './WorkspaceRepository.vue'
 import { useWorkbench } from './workbench'
 import type { WorkspaceView } from './workbench'
@@ -21,7 +22,7 @@ const repository = useTemplateRef('repository')
 const repositoryMounted = ref(false)
 const terminalMounted = ref(false)
 const repositoryOpen = computed(() => workspaceOpen.value && view.value !== 'terminal')
-const tabs = computed<{ id: WorkspaceView; label: string; icon: string }[]>(() => [
+const tabs = computed<{ id: WorkspaceView; label: string; icon: IconName }[]>(() => [
   { id: 'changes', label: t('repository.changes'), icon: 'git-branch-line' },
   { id: 'files', label: t('repository.files'), icon: 'folder-line' },
   { id: 'history', label: t('repository.history'), icon: 'history-line' },

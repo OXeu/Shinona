@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import UiIcon from './UiIcon.vue'
+import type { IconName } from './icons'
 
-defineProps<{ icon: string; label: string }>()
+defineProps<{ icon: IconName; label: string }>()
 </script>
 
 <template>

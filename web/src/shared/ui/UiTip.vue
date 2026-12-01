@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import UiIcon from './UiIcon.vue'
+import type { IconName } from './icons'
 
 defineProps<{
   tone?: 'info' | 'warning' | 'accent'
-  icon?: string
+  icon?: IconName
 }>()
 </script>
 

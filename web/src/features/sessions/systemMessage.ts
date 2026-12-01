@@ -1,4 +1,5 @@
 import type { t } from '../../shared/i18n'
+import type { IconName } from '../../shared/ui/icons'
 
 export interface SystemMessageData {
   kind: string
@@ -31,7 +32,7 @@ export function collapsedSystemSummary(text: string): string {
   return `${characters.slice(0, summaryLimit - 1).join('').trimEnd()}…`
 }
 
-export function systemMessageIcon(msg: SystemMessageData): string {
+export function systemMessageIcon(msg: SystemMessageData): IconName {
   switch (systemMessageTone(msg)) {
     case 'webhook': return 'webhook-line'
     case 'warning': return 'alarm-warning-line'

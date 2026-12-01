@@ -6,6 +6,7 @@ import UiIcon from '../../shared/ui/UiIcon.vue'
 import UiIconButton from '../../shared/ui/UiIconButton.vue'
 import UiSearchField from '../../shared/ui/UiSearchField.vue'
 import { UiBox, UiButton, UiHeader, UiInline, UiList, UiListItem, UiNav, UiSection, UiSubheading } from '../../shared/ui/elements'
+import type { IconName } from '../../shared/ui/icons'
 import type { WorkspaceEntry, WorkspaceList } from './workspaceApi'
 
 const props = defineProps<{
@@ -69,7 +70,7 @@ async function closeSearch() {
   searchToggle.value?.$el.focus({ preventScroll: true })
 }
 
-function fileIcon(name: string) {
+function fileIcon(name: string): IconName {
   if (/\.(ts|js|vue|go|py|rs|c|cpp|java|sh|css|less|html|sql)$/i.test(name)) return 'file-code-line'
   if (/\.(json|yaml|yml|toml|xml)$/i.test(name)) return 'braces-line'
   if (/\.md$/i.test(name)) return 'markdown-line'

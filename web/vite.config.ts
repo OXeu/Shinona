@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import vue from '@vitejs/plugin-vue'
+import Icons from 'unplugin-icons/vite'
 import { defineConfig, loadEnv } from 'vite'
 import { arrowFrame } from './arrow-frame-plugin.ts'
 
@@ -12,7 +13,7 @@ export default defineConfig(({ mode }) => {
     changeOrigin: false,
   }
   return {
-    plugins: [vue(), arrowFrame()],
+    plugins: [vue(), Icons({ compiler: 'vue3', scale: 1 }), arrowFrame()],
     build: {
       // The largest lazy-loaded syntax highlighter grammars are about 790 kB minified.
       chunkSizeWarningLimit: 800,

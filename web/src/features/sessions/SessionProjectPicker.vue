@@ -11,10 +11,13 @@ import UiIcon from '../../shared/ui/UiIcon.vue'
 import UiInput from '../../shared/ui/UiInput.vue'
 import UiMoreMenu from '../../shared/ui/UiMoreMenu.vue'
 import { UiBox, UiButton, UiForm, UiInline, UiSubheading } from '../../shared/ui/elements'
+import type { IconName } from '../../shared/ui/icons'
 import { allProjects, defaultProject, projectScopeKey, projectTargetId } from './projectScope'
 import type { ProjectScope } from './projectScope'
 import type { Project } from './sessionApi'
 import { useSessionStore } from './sessionStore'
+
+type ProjectChoice = { scope: ProjectScope; name: string; icon: IconName; project: Project | undefined }
 
 const props = defineProps<{ hideAll?: boolean; compact?: boolean }>()
 const store = useSessionStore()
@@ -27,14 +30,17 @@ const target = ref<Project>()
 const name = ref('')
 const saving = ref(false)
 
-const choices = computed(() => [
-  { scope: allProjects, name: t('projects.all'), icon: 'folder-open-line', project: undefined },
-  { scope: defaultProject, name: t('projects.default'), icon: 'folder-3-line', project: undefined },
-  ...store.projects.map((project) => ({
-    scope: { kind: 'project', id: project.id } as const, name: project.name, icon: 'folder-3-line', project,
-  })),
-].filter((item) => !props.hideAll || item.scope.kind !== 'all')
-  .map((item) => ({ ...item, key: projectScopeKey(item.scope) })))
+const choices = computed(() => {
+  const items: ProjectChoice[] = [
+    { scope: allProjects, name: t('projects.all'), icon: 'folder-open-line', project: undefined },
+    { scope: defaultProject, name: t('projects.default'), icon: 'folder-3-line', project: undefined },
+    ...store.projects.map<ProjectChoice>((project) => ({
+      scope: { kind: 'project', id: project.id }, name: project.name, icon: 'folder-3-line', project,
+    })),
+  ]
+  return items.filter((item) => !props.hideAll || item.scope.kind !== 'all')
+    .map((item) => ({ ...item, key: projectScopeKey(item.scope) }))
+})
 const selected = computed(() => props.hideAll ? store.draftProject : store.selectedProject)
 const selectedKey = computed(() => projectScopeKey(selected.value))
 const label = computed(() => choices.value.find((item) => item.key === selectedKey.value)?.name ??

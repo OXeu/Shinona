@@ -10,6 +10,7 @@ import UiIcon from '../../shared/ui/UiIcon.vue'
 import UiIconButton from '../../shared/ui/UiIconButton.vue'
 import UiMarkdown from '../../shared/ui/UiMarkdown'
 import { UiBox, UiButton, UiInline, UiTime } from '../../shared/ui/elements'
+import type { IconName } from '../../shared/ui/icons'
 import AgentActivityLabel from './AgentActivityLabel.vue'
 import AgentToolCall from './AgentToolCall.vue'
 import { activityCategories, activityIcons, hasSettled, messageChunks } from './agentMessageParts'
@@ -53,7 +54,7 @@ const elapsed = computed(() => {
 const displayedChunks = computed(() => chunks.value.map((chunk) => {
   if (chunk.kind !== 'process') return chunk
   const active = !hasSettled(props.turn) && chunk === chunks.value.at(-1)
-  const summary = completed.value && chunk === lastProcess.value
+  const summary: { text: string; icon: IconName } = completed.value && chunk === lastProcess.value
     ? { text: elapsed.value, icon: 'time-line' }
     : activity(chunk.parts, active)
   return { ...chunk, summary, animate: active && props.turn.status === 'RUNNING' }

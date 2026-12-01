@@ -8,6 +8,7 @@ import UiIconButton from '../../shared/ui/UiIconButton.vue'
 import UiSplitPanel from '../../shared/ui/UiSplitPanel.vue'
 import UiTextarea from '../../shared/ui/UiTextarea.vue'
 import { UiBox, UiButton, UiForm, UiHeader, UiInline, UiList, UiListItem, UiSection, UiSubheading } from '../../shared/ui/elements'
+import type { IconName } from '../../shared/ui/icons'
 import type { WorkspaceChanges } from './workspaceApi'
 import { buildWorkspaceChangeTree, flattenWorkspaceChangeTree } from './workspaceChangeTree'
 
@@ -63,7 +64,7 @@ function toggleFolder(path: string) {
   else collapsed.value.add(path)
 }
 
-function fileIcon(name: string) {
+function fileIcon(name: string): IconName {
   if (/\.(avif|gif|ico|jpe?g|png|svg|webp)$/iu.test(name)) return 'image-line'
   if (/\.(css|go|html|java|js|json|jsx|less|py|rs|sh|sql|ts|tsx|vue|ya?ml)$/iu.test(name)) return 'file-code-line'
   return 'file-text-line'
