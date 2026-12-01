@@ -41,7 +41,7 @@ async function perform(action: SessionAction, item: SessionSummary) {
 
   saving.value = true
   try {
-    const updateSession = await sessionApi.update(item.id, { pinned: !item.pinned })
+    const updateSession = await sessionApi.update(item.id, { pinned: !item.pinned }, request.signal)
     if (request.signal.aborted) return
     handleUpdate(updateSession)
     notify.success(t(updateSession.pinned ? 'sessions.pinnedToast' : 'sessions.unpinnedToast'))
@@ -62,13 +62,13 @@ async function save() {
   saving.value = true
   try {
     if (dialogAction.value === 'remove') {
-      await sessionApi.archive(item.id)
+      await sessionApi.archive(item.id, request.signal)
       if (request.signal.aborted) return
       store.remove(item.id)
       emit('archived', item.id)
       notify.success(t('sessions.removed'))
     } else {
-      const updateSession = await sessionApi.update(item.id, { title: title.value })
+      const updateSession = await sessionApi.update(item.id, { title: title.value }, request.signal)
       if (request.signal.aborted) return
       handleUpdate(updateSession)
       notify.success(t('sessions.renamed'))

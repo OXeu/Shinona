@@ -39,10 +39,10 @@ export const sessionApi = {
     apiJSON<Project>('/projects/' + encodeURIComponent(id), 'PATCH', signal, { name }),
   removeProject: (id: string, signal: AbortSignal) =>
     apiPeekJSON<void>('/projects/' + encodeURIComponent(id), 'DELETE', signal),
-  update: (id: string, changes: { title?: string; pinned?: boolean }) =>
-    apiJSON<SessionSummary>(sessionPath(id), 'PATCH', undefined, changes),
-  archive: (id: string) =>
-    apiJSON<void>(sessionPath(id), 'DELETE'),
+  update: (id: string, changes: { title?: string; pinned?: boolean }, signal?: AbortSignal) =>
+    apiJSON<SessionSummary>(sessionPath(id), 'PATCH', signal, changes),
+  archive: (id: string, signal?: AbortSignal) =>
+    apiJSON<void>(sessionPath(id), 'DELETE', signal),
   markRead: (id: string, through: number, throughId: string, signal: AbortSignal) =>
     withRequestTimeout(transcriptRequestTimeout, signal, (requestSignal) =>
       apiJSON<void>(sessionPath(id) + '/read-marker', 'PUT', requestSignal, { through, throughId })),

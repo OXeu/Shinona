@@ -1,5 +1,11 @@
+<script lang="ts">
+import { defineAsyncComponent } from 'vue'
+
+const AgentRichContent = defineAsyncComponent(() => import('./AgentRichContent.vue'))
+</script>
+
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref, useId, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 
 import { useCopyFeedback } from '../../shared/useCopyFeedback'
 import { formatCompactTokens, formatList, formatNumber } from '../../shared/formatters'
@@ -18,7 +24,6 @@ import type { Turn, TurnPart } from './sessionModels'
 import type { TurnRevealState } from './transcriptPacer'
 
 const props = defineProps<{ turn: Turn; now: number; reveal?: TurnRevealState }>()
-const AgentRichContent = defineAsyncComponent(() => import('./AgentRichContent.vue'))
 const emit = defineEmits<{ error: [message: string] }>()
 const processId = useId()
 const openGroups = ref(new Set<number>())

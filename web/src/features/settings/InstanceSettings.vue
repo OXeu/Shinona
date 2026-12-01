@@ -64,7 +64,7 @@ const fetchRequest = new AbortController()
 const dirty = computed(() => Object.keys(drafts).length > 0)
 
 watch([() => props.fields, () => props.section], () => {
-  for (const key of Object.keys(drafts)) delete drafts[key]
+  for (const key of Object.keys(drafts)) updateDraft(key, undefined)
 })
 
 function updateDraft(key: string, next: string | null | undefined) {
@@ -137,8 +137,8 @@ function save() {
           :draft="drafts[field.key]"
           :disabled="saving || fetching"
           @edit="edit(field, $event)"
-          @clear="drafts[field.key] = ''"
-          @reset="drafts[field.key] = null"
+          @clear="updateDraft(field.key, '')"
+          @reset="updateDraft(field.key, null)"
         />
         <UiBox class="settings-field">
           <UiChoiceDropdown
@@ -173,7 +173,7 @@ function save() {
               :draft="drafts[field.key]"
               :disabled="saving || fetching"
               @edit="edit(field, $event)"
-              @reset="drafts[field.key] = null"
+              @reset="updateDraft(field.key, null)"
             />
           </UiBox>
         </UiDisclosure>

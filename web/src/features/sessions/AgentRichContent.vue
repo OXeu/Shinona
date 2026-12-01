@@ -1,15 +1,17 @@
 <script lang="ts">
+import { defineAsyncComponent } from 'vue'
+
+const UiArrowView = defineAsyncComponent(() => import('../../shared/ui/UiArrowView.vue'))
 const bytes = new TextEncoder()
 </script>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent } from 'vue'
+import { computed } from 'vue'
 
 import { format as arrowFormat, scriptBytes, scriptFile, styleBytes, styleFile } from '../../../../internal/adapter/pigo/arrow-view.json'
 import { UiBox, UiInline } from '../../shared/ui/elements'
 
 const props = defineProps<{ format: string; payload: string; summary: string }>()
-const UiArrowView = defineAsyncComponent(() => import('../../shared/ui/UiArrowView.vue'))
 // A JSON string may encode each byte in a six-character escape.
 const maxPayloadLength = 6 * (scriptBytes + styleBytes) + JSON.stringify({ [scriptFile]: '', [styleFile]: '' }).length + 64
 const source = computed(() => {

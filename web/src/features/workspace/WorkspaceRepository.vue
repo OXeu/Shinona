@@ -1,5 +1,11 @@
+<script lang="ts">
+import { defineAsyncComponent } from 'vue'
+
+const WorkspaceInspectionPanel = defineAsyncComponent(() => import('./WorkspaceInspection.vue'))
+</script>
+
 <script setup lang="ts">
-import { defineAsyncComponent, nextTick, ref, useTemplateRef } from 'vue'
+import { nextTick, ref, useTemplateRef } from 'vue'
 
 import { t } from '../../shared/i18n'
 import UiIconButton from '../../shared/ui/UiIconButton.vue'
@@ -11,8 +17,6 @@ import { useWorkspaceRepository } from './useWorkspaceRepository'
 import type { RepositoryProps } from './useWorkspaceRepository'
 import type { GitCommit } from './workspaceApi'
 import type { WorkspaceInspection } from './workspaceInspection'
-
-const WorkspaceInspectionPanel = defineAsyncComponent(() => import('./WorkspaceInspection.vue'))
 
 const props = defineProps<RepositoryProps>()
 const emit = defineEmits<{ unauthorized: [] }>()
