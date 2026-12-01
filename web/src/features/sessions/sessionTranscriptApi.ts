@@ -39,11 +39,14 @@ function decodeStopCode(code: ProtoTranscriptStopCode, hasSession: boolean): Tra
 
 export async function transcriptPage(path: string, signal: AbortSignal, beforeSequence?: number): Promise<TranscriptPage> {
   const query = beforeSequence === undefined ? '' : '?beforeSequence=' + beforeSequence
-  const response = await request('/api/v1' + path + '/transcript' + query, undefined, withRequestTimeout(transcriptRequestTimeout, signal))
-  if (response.headers.get('Content-Type')?.split(';', 1)[0] !== 'application/protobuf') {
-    throw new Error('Unexpected transcript content type.')
-  }
-  const page = fromBinary(TranscriptPageSchema, new Uint8Array(await response.arrayBuffer()))
+  const { page, syncTag } = await withRequestTimeout(transcriptRequestTimeout, signal, async (requestSignal) => {
+    const response = await request('/api/v1' + path + '/transcript' + query, undefined, requestSignal)
+    if (response.headers.get('Content-Type')?.split(';', 1)[0] !== 'application/protobuf') {
+      throw new Error('Unexpected transcript content type.')
+    }
+    const page = fromBinary(TranscriptPageSchema, new Uint8Array(await response.arrayBuffer()))
+    return { page, syncTag: response.headers.get(transcriptSyncTagHeader) ?? '' }
+  })
   if (!page.complete || !page.sandboxSettings) throw new Error('Incomplete transcript response.')
   return {
     session: page.session ? {
@@ -54,7 +57,7 @@ export async function transcriptPage(path: string, signal: AbortSignal, beforeSe
     sandboxSettings: decodeSandboxSettings(page.sandboxSettings),
     stopCode: decodeStopCode(page.stopCode, !!page.session),
     runningRevision: page.runningRevision,
-    syncTag: response.headers.get(transcriptSyncTagHeader) ?? '',
+    syncTag,
   }
 }
 
@@ -68,21 +71,25 @@ export async function syncTranscript(
     runningRevision,
     knownTurns: known.map(({ id: turnId, updatedAt, status }) => ({ id: turnId, updatedAt, status })),
   })))
-  const response = await requestBinary(
-    '/api/v1' + path + '/transcript',
-    'application/protobuf',
-    payload,
-    withRequestTimeout(transcriptRequestTimeout, signal),
-    'POST',
-    syncTag ? { [transcriptSyncTagHeader]: syncTag } : undefined,
-  )
-  if (response.status === 204) {
+  const { sync, responseTag } = await withRequestTimeout(transcriptRequestTimeout, signal, async (requestSignal) => {
+    const response = await requestBinary(
+      '/api/v1' + path + '/transcript',
+      'application/protobuf',
+      payload,
+      requestSignal,
+      'POST',
+      syncTag ? { [transcriptSyncTagHeader]: syncTag } : undefined,
+    )
+    if (response.status === 204) return { sync: null, responseTag: '' }
+    if (response.headers.get('Content-Type')?.split(';', 1)[0] !== 'application/protobuf') {
+      throw new Error('Unexpected transcript content type.')
+    }
+    const sync = fromBinary(TranscriptSyncResponseSchema, new Uint8Array(await response.arrayBuffer()))
+    return { sync, responseTag: response.headers.get(transcriptSyncTagHeader) ?? '' }
+  })
+  if (!sync) {
     return { unchanged: true, syncTag, runningRevision, stopCode: current.active ? 'none' : 'idle' }
   }
-  if (response.headers.get('Content-Type')?.split(';', 1)[0] !== 'application/protobuf') {
-    throw new Error('Unexpected transcript content type.')
-  }
-  const sync = fromBinary(TranscriptSyncResponseSchema, new Uint8Array(await response.arrayBuffer()))
   if (!sync.complete || !sync.sandboxSettings) throw new Error('Incomplete transcript sync response.')
   const stopCode = decodeStopCode(sync.stopCode, !!sync.session)
   const sandboxSettings = decodeSandboxSettings(sync.sandboxSettings)
@@ -114,6 +121,6 @@ export async function syncTranscript(
     sandboxSettings,
     stopCode,
     runningRevision: sync.runningRevision,
-    syncTag: response.headers.get(transcriptSyncTagHeader) ?? '',
+    syncTag: responseTag,
   }
 }

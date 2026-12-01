@@ -4,9 +4,32 @@ export class HttpError extends Error {
   }
 }
 
-export function withRequestTimeout(milliseconds: number, signal?: AbortSignal): AbortSignal {
-  const timeout = AbortSignal.timeout(milliseconds)
-  return signal ? AbortSignal.any([signal, timeout]) : timeout
+/** Run an HTTP operation through the response body read with a caller signal and a deadline. */
+export async function withRequestTimeout<T>(
+  milliseconds: number, signal: AbortSignal | undefined, run: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  signal?.throwIfAborted()
+  const controller = new AbortController()
+  const requestSignal = signal && typeof AbortSignal.any === 'function'
+    ? AbortSignal.any([signal, controller.signal])
+    : controller.signal
+  const fallbackParent = requestSignal === controller.signal ? signal : undefined
+  const forwardAbort = () => controller.abort(fallbackParent?.reason)
+
+  // Own the timer so fast requests can cancel it before the deadline.
+  const timer = setTimeout(() => controller.abort(new DOMException('The operation timed out.', 'TimeoutError')), milliseconds)
+  function cleanup() {
+    clearTimeout(timer)
+    fallbackParent?.removeEventListener('abort', forwardAbort)
+    requestSignal.removeEventListener('abort', cleanup)
+  }
+  fallbackParent?.addEventListener('abort', forwardAbort, { once: true })
+  requestSignal.addEventListener('abort', cleanup, { once: true })
+  try {
+    return await run(requestSignal)
+  } finally {
+    cleanup()
+  }
 }
 
 export async function request(

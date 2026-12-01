@@ -32,7 +32,6 @@ const cases = [
 for (const { name, start, sendHeaders } of cases) {
   test(`${name} times out without closing the conversation`, { timeout: 5_000 }, async (t) => {
     const scope = new globalThis.AbortController()
-    const deadline = new globalThis.AbortController()
     const requested = Promise.withResolvers()
     const receivedHeaders = Promise.withResolvers()
     const server = createServer((_, response) => {
@@ -57,18 +56,19 @@ for (const { name, start, sendHeaders } of cases) {
       receivedHeaders.resolve()
       return response
     })
-    const timeout = t.mock.method(globalThis.AbortSignal, 'timeout', () => deadline.signal)
+    const timeout = t.mock.method(globalThis, 'setTimeout')
 
     const request = start(scope.signal)
     // Ensure a failed assertion still allows teardown to cancel this request.
     void request.catch(() => {})
     await requested.promise
     if (sendHeaders) await receivedHeaders.promise
-    assert.equal(timeout.mock.callCount(), 1)
-    assert.equal(timeout.mock.calls[0].arguments[0], 15_000)
+    const deadlines = timeout.mock.calls.filter(({ arguments: [, delay] }) => delay === 15_000)
+    assert.equal(deadlines.length, 1)
 
-    deadline.abort()
-    await assert.rejects(request, { name: 'AbortError' })
+    const [expire] = deadlines[0].arguments
+    expire()
+    await assert.rejects(request, { name: 'TimeoutError' })
     assert.equal(scope.signal.aborted, false)
   })
 }

@@ -37,26 +37,26 @@ function applyPatch<T extends { id: string }>(base: T[], patch?: ListPatch<T>): 
   })
 }
 
-export async function listSessions(
+export function listSessions(
   project: ProjectScope,
   owner: string,
   base: SessionListSnapshot | undefined,
   signal?: AbortSignal,
 ): Promise<SessionListSnapshot> {
-  signal?.throwIfAborted()
-  const query = new URLSearchParams({ delta: 'true' })
-  if (project.kind !== 'all') query.set('projectId', projectTargetId(project) ?? '')
-  const headers = { 'X-Shinona-Account': owner }
-  const requestSignal = withRequestTimeout(sessionRequestTimeout, signal)
-  const response = await requestConditional('/api/v1/sessions?' + query, base?.etag, requestSignal, headers)
-  if (response.status === 304 && base) return base
-  const etag = response.headers.get('ETag') ?? undefined
-  const data = await response.json() as SessionList | SessionListPatch
-  if (!('delta' in data)) return { ...data, etag }
-  if (!base) throw new Error('Missing session list snapshot.')
-  return {
-    projects: applyPatch(base.projects, data.delta.projects),
-    sessions: applyPatch(base.sessions, data.delta.sessions),
-    etag,
-  }
+  return withRequestTimeout(sessionRequestTimeout, signal, async (requestSignal) => {
+    const query = new URLSearchParams({ delta: 'true' })
+    if (project.kind !== 'all') query.set('projectId', projectTargetId(project) ?? '')
+    const headers = { 'X-Shinona-Account': owner }
+    const response = await requestConditional('/api/v1/sessions?' + query, base?.etag, requestSignal, headers)
+    if (response.status === 304 && base) return base
+    const etag = response.headers.get('ETag') ?? undefined
+    const data = await response.json() as SessionList | SessionListPatch
+    if (!('delta' in data)) return { ...data, etag }
+    if (!base) throw new Error('Missing session list snapshot.')
+    return {
+      projects: applyPatch(base.projects, data.delta.projects),
+      sessions: applyPatch(base.sessions, data.delta.sessions),
+      etag,
+    }
+  })
 }

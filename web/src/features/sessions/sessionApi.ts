@@ -44,7 +44,8 @@ export const sessionApi = {
   archive: (id: string) =>
     apiJSON<void>(sessionPath(id), 'DELETE'),
   markRead: (id: string, through: number, throughId: string, signal: AbortSignal) =>
-    apiJSON<void>(sessionPath(id) + '/read-marker', 'PUT', withRequestTimeout(transcriptRequestTimeout, signal), { through, throughId }),
+    withRequestTimeout(transcriptRequestTimeout, signal, (requestSignal) =>
+      apiJSON<void>(sessionPath(id) + '/read-marker', 'PUT', requestSignal, { through, throughId })),
   revert: (sessionId: string, turnId: string, expectedHeadId: string, signal: AbortSignal) =>
     apiJSON<{ session: SessionSummary; prompt: string; images: ImageAttachment[] }>(
       turnPath(sessionId, turnId) + '/revert', 'POST', signal, { expectedHeadId }),

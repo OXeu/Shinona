@@ -39,17 +39,17 @@ async function loadWasm(signal: AbortSignal) {
 
 function startSourceLoad(): SourceLoad {
   const controller = new AbortController()
-  const signal = withRequestTimeout(10_000, controller.signal)
   const load: SourceLoad = {
     controller, pending: true, waiters: 0,
-    promise: Promise.all([loadDocument(signal), loadWasm(signal)]).then(result => {
-      load.pending = false
-      return result
-    }, (error: unknown) => {
-      if (sources === load) sources = undefined
-      controller.abort()
-      throw error
-    }),
+    promise: withRequestTimeout(10_000, controller.signal, (signal) =>
+      Promise.all([loadDocument(signal), loadWasm(signal)]).then(result => {
+        load.pending = false
+        return result
+      }, (error: unknown) => {
+        if (sources === load) sources = undefined
+        controller.abort()
+        throw error
+      })),
   }
   return load
 }
