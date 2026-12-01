@@ -18,6 +18,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/klauspost/compress/zstd"
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/OXeu/shinona/internal/adapter/demo"
@@ -132,12 +133,22 @@ func checkTranscriptCompletion(t *testing.T, body []byte, marker proto.Message, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	prefix, found := bytes.CutSuffix(body, end)
-	if !found {
+	if !bytes.HasSuffix(body, end) {
 		t.Fatal("response does not end with the completion field")
 	}
-	if err := proto.Unmarshal(prefix, partial); err != nil || partial.GetComplete() {
-		t.Fatalf("response without the final field must decode as incomplete: complete=%t, err=%v", partial.GetComplete(), err)
+	for offset := 0; offset < len(body); {
+		_, _, size := protowire.ConsumeField(body[offset:])
+		if size <= 0 {
+			t.Fatalf("invalid response field at byte %d: %v", offset, protowire.ParseError(size))
+		}
+		offset += size
+		if offset == len(body) {
+			break
+		}
+		// A response cut at a field boundary can still decode as valid Protobuf.
+		if err := proto.Unmarshal(body[:offset], partial); err != nil || partial.GetComplete() {
+			t.Fatalf("response prefix at byte %d: complete=%t, err=%v", offset, partial.GetComplete(), err)
+		}
 	}
 }
 

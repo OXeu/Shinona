@@ -230,7 +230,7 @@ Self-hosted deployments need to support the sandbox connect endpoint and auto-pa
 For a self-hosted deployment, configure the endpoints as follows.
 
 - Set **E2B base URL** (`SHINONA_E2B_BASE_URL`) to the control plane. Typical values are `https://api.<cluster-domain>` and `http://127.0.0.1:3000` for local development.
-- **E2B API version** (`SHINONA_E2B_API_VERSION`) defaults to `auto`. It tries v2 first and can switch to v1 when the route is unavailable. Set `v1` or `v2` to use a specific version.
+- **E2B API version** (`SHINONA_E2B_API_VERSION`) defaults to `auto`. It tries v2 first and can switch to v1 when the route is unavailable. Shinona caches the discovered version per control-plane endpoint across settings reloads for the lifetime of the process. Set `v1` or `v2` to use a specific version.
 - Set the cluster domain separately for wildcard sandbox hosts. The adapter uses the sandbox domain returned by E2B and falls back to `SHINONA_E2B_DOMAIN` when configured.
 - For a separate header-routed envd proxy, set `SHINONA_E2B_PROXY_URL`, for example `http://127.0.0.1:3002`.
 
