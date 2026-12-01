@@ -156,6 +156,18 @@ func (m *memory) ListA2ATasks(_ context.Context, owner, agent string, _ int) ([]
 	return out, nil
 }
 
+func (m *memory) ListPendingA2ATasks(_ context.Context) ([]pinagent.A2ATask, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []pinagent.A2ATask
+	for _, task := range m.tasks {
+		if task.State == stateSubmitted || task.State == stateWorking {
+			out = append(out, task)
+		}
+	}
+	return out, nil
+}
+
 type submission struct {
 	owner   string
 	session string

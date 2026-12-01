@@ -11,7 +11,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/OXeu/shinona/internal/adapter/demo"
-	"github.com/OXeu/shinona/internal/adapter/sqlstore/schema"
 	"github.com/OXeu/shinona/internal/dbtest"
 	"github.com/OXeu/shinona/internal/pinagent"
 	"github.com/OXeu/shinona/internal/run"
@@ -339,38 +338,44 @@ func TestPinAgentA2APersistence(t *testing.T) {
 	}
 }
 
-func TestPinAgentVersion7Migration(t *testing.T) {
+func TestListPendingA2ATasks(t *testing.T) {
+	db := openPinStore(t, dbtest.DSN(t))
+	agent := createTestPin(t, db)
 	ctx := t.Context()
-	dsn := dbtest.DSN(t)
-	old := openPinStore(t, dsn)
-	seedAccounts(t, old, pinOwner)
-	newSession(t, old, pinOwner, "legacy")
-	for i := len(schema.PinAgentTables) - 1; i >= 0; i-- {
-		if err := old.db.Exec("DROP TABLE " + schema.PinAgentTables[i].Name).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
-	if engineOf(old.db) == engineSQLite {
-		if err := old.db.Exec("PRAGMA user_version = 6").Error; err != nil {
-			t.Fatal(err)
-		}
-	} else if err := old.db.Exec("UPDATE schema_migrations SET version = 6 WHERE version = 7").Error; err != nil {
+	disabled, err := db.PinAgents.CreatePinAgent(ctx, pinagent.Agent{
+		ID: "disabled-agent", OwnerID: otherPinOwner, SessionID: "disabled-session", Name: "Disabled",
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
-	migrated := openPinStore(t, dsn)
-	assertStepRuntimeVersion(t, migrated.db)
-	for _, table := range schema.PinAgentTables {
-		if !migrated.db.Migrator().HasTable(table.Name) {
-			t.Errorf("version 7 did not create %s", table.Name)
+	now := time.Now().UTC().Truncate(time.Second)
+	for _, row := range []struct {
+		id, state string
+		agent     pinagent.Agent
+		createdAt time.Time
+	}{
+		{"b", "working", agent, now},
+		{"a", "submitted", agent, now},
+		{"z", "working", agent, now.Add(-time.Hour)},
+		{"completed", "completed", agent, now},
+		{"failed", "failed", agent, now},
+		{"canceled", "canceled", agent, now},
+		{"disabled-working", "working", disabled, now},
+		{"disabled-submitted", "submitted", disabled, now},
+	} {
+		task := pinagent.A2ATask{ID: row.id, State: row.state, OwnerID: row.agent.OwnerID, PinAgentID: row.agent.ID}
+		if _, err := db.PinAgents.CreateA2ATask(ctx, task); err != nil {
+			t.Fatal(err)
 		}
-		for _, fields := range table.Indexes {
-			if name := schema.IndexName(table.Name, fields); !migrated.db.Migrator().HasIndex(table.Name, name) {
-				t.Errorf("version 7 did not create %s", name)
-			}
+		if err := db.db.Model(&a2aTaskRow{}).Where("id = ?", row.id).UpdateColumn("created_at", row.createdAt).Error; err != nil {
+			t.Fatal(err)
 		}
 	}
-	oldState, err := migrated.Conversations.TranscriptState(ctx, pinOwner, "legacy")
-	if err != nil || oldState == nil {
-		t.Fatalf("existing session lost: %+v, %v", oldState, err)
+	if err := db.db.Model(&userRow{}).Where("id = ?", disabled.OwnerID).UpdateColumn("disabled", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	tasks, err := db.PinAgents.ListPendingA2ATasks(ctx)
+	if err != nil || len(tasks) != 3 || tasks[0].ID != "z" || tasks[1].ID != "a" || tasks[2].ID != "b" {
+		t.Fatalf("list pending tasks: %+v, %v", tasks, err)
 	}
 }

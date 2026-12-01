@@ -218,6 +218,10 @@ func (s *Service) pollRemote(ctx context.Context, target remoteAgent, id string,
 			return remoteFailure(err)
 		}
 		if response.Error != nil {
+			if !old && response.Error.Code == noSuchMethod {
+				old, method = true, "tasks/get"
+				continue
+			}
 			return rpcFailure(response.Error)
 		}
 		var task wireTask

@@ -89,6 +89,12 @@ func (s *Service) sendLocal(
 	if err != nil {
 		return s.finishOutbound(ctx, task, taskOutcome{state: stateFailed, detail: "Could not submit the A2A turn"})
 	}
+	await := func(ctx context.Context) taskOutcome {
+		return s.waitForTurn(ctx, target, task.RunID)
+	}
+	if wait {
+		return s.finishOutbound(ctx, task, await(ctx))
+	}
 	task.State = stateWorking
 	if _, err := s.saveTask(ctx, task); err != nil {
 		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), taskWriteTimeout)
@@ -97,10 +103,7 @@ func (s *Service) sendLocal(
 		return SendReceipt{}, errors.Join(err, stopErr)
 	}
 	callbackPath := append(slices.Clone(md.Path), target.ID)
-	return s.awaitOutbound(ctx, caller, task, callbackPath, wait, func(ctx context.Context) taskOutcome {
-		result, err := s.Runner.WaitRun(ctx, task.OwnerID, target.SessionID, task.RunID)
-		return runOutcome(result, err)
-	})
+	return s.awaitOutbound(ctx, caller, task, callbackPath, await)
 }
 
 func (s *Service) sendExternal(
@@ -123,13 +126,17 @@ func (s *Service) sendExternal(
 	if outcome.state != "" {
 		return s.finishOutbound(ctx, task, outcome)
 	}
+	await := func(ctx context.Context) taskOutcome {
+		return s.pollRemote(ctx, target, id, old)
+	}
+	if req.Wait {
+		return s.finishOutbound(ctx, task, await(ctx))
+	}
 	task.State = stateWorking
 	if _, err := s.saveTask(ctx, task); err != nil {
 		return SendReceipt{}, err
 	}
-	return s.awaitOutbound(ctx, caller, task, md.Path, req.Wait, func(ctx context.Context) taskOutcome {
-		return s.pollRemote(ctx, target, id, old)
-	})
+	return s.awaitOutbound(ctx, caller, task, md.Path, await)
 }
 
 func (s *Service) externalTarget(ctx context.Context, owner string, req SendRequest) (remoteAgent, string, error) {
@@ -159,25 +166,28 @@ func (s *Service) externalTarget(ctx context.Context, owner string, req SendRequ
 }
 
 func (s *Service) awaitOutbound(
-	ctx context.Context, caller pinagent.Agent, task pinagent.A2ATask, path []string, wait bool,
-	await func(context.Context) taskOutcome,
+	ctx context.Context, caller pinagent.Agent, task pinagent.A2ATask, path []string, await func(context.Context) taskOutcome,
 ) (SendReceipt, error) {
-	if wait {
-		return s.finishOutbound(ctx, task, await(ctx))
-	}
-	if s.watch(func(ctx context.Context) {
-		receipt, err := s.finishOutbound(ctx, task, await(ctx))
-		if err != nil {
-			s.logger().Error("Failed to settle outbound A2A task", "taskID", task.ID, "error", err)
-			return
-		}
-		if s.lifetime().Err() == nil {
-			s.deliverCallback(caller, task, path, receipt)
-		}
+	if s.watchTask(task.ID, task.CreatedAt.Add(s.asyncTimeout()), func(ctx context.Context) {
+		s.finishAsyncOutbound(ctx, caller, task, path, await(ctx))
 	}) {
 		return SendReceipt{ID: task.ID, State: "sent", TaskID: receiptTaskID(task)}, nil
 	}
 	return s.finishOutbound(ctx, task, taskOutcome{state: stateFailed, detail: "A2A service is shutting down"})
+}
+
+func (s *Service) finishAsyncOutbound(
+	ctx context.Context, caller pinagent.Agent, task pinagent.A2ATask, path []string, outcome taskOutcome,
+) {
+	if s.lifetime().Err() != nil {
+		return
+	}
+	receipt, err := s.finishOutbound(ctx, task, outcome)
+	if err != nil {
+		s.logger().Error("Failed to settle outbound A2A task", "taskID", task.ID, "error", err)
+		return
+	}
+	s.deliverCallback(caller, task, path, receipt)
 }
 
 func (s *Service) finishOutbound(ctx context.Context, task pinagent.A2ATask, outcome taskOutcome) (SendReceipt, error) {

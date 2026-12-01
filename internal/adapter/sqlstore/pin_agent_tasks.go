@@ -53,3 +53,12 @@ func (r *PinAgentStore) ListA2ATasks(ctx context.Context, ownerID, pinAgentID st
 	}
 	return tasks, nil
 }
+
+func (r *PinAgentStore) ListPendingA2ATasks(ctx context.Context) ([]pinagent.A2ATask, error) {
+	var tasks []pinagent.A2ATask
+	err := r.read.WithContext(ctx).Model(&a2aTaskRow{}).Select("pin_agent_a2a_tasks.*").
+		Joins("JOIN users ON users.id = pin_agent_a2a_tasks.owner_id").
+		Where("pin_agent_a2a_tasks.state IN ? AND users.disabled = ?", []string{"submitted", "working"}, false).
+		Order("pin_agent_a2a_tasks.created_at ASC, pin_agent_a2a_tasks.id ASC").Find(&tasks).Error
+	return tasks, err
+}

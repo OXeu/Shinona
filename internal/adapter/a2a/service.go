@@ -59,6 +59,7 @@ type Service struct {
 	watchMu     sync.Mutex
 	closed      bool
 	watchers    sync.WaitGroup
+	watching    sync.Map
 	taskChanges sync.Map
 }
 
@@ -83,6 +84,13 @@ func (s *Service) timeout() time.Duration {
 		return s.Timeout
 	}
 	return defaultTimeout
+}
+
+func (s *Service) asyncTimeout() time.Duration {
+	if s.AsyncTimeout > 0 {
+		return s.AsyncTimeout
+	}
+	return defaultAsyncTimeout
 }
 
 func (s *Service) maxHops() int {
@@ -115,18 +123,20 @@ func (s *Service) Wait() {
 	s.watchers.Wait()
 }
 
-func (s *Service) watch(work func(context.Context)) bool {
+// watchTask reports whether a watcher covers the task, including an existing watcher.
+func (s *Service) watchTask(id string, deadline time.Time, work func(context.Context)) bool {
 	s.watchMu.Lock()
 	defer s.watchMu.Unlock()
+	if _, exists := s.watching.Load(id); exists {
+		return true
+	}
 	if s.closed || s.lifetime().Err() != nil {
 		return false
 	}
-	timeout := s.AsyncTimeout
-	if timeout <= 0 {
-		timeout = defaultAsyncTimeout
-	}
+	s.watching.Store(id, struct{}{})
 	s.watchers.Go(func() {
-		ctx, cancel := context.WithTimeout(s.lifetime(), timeout)
+		defer s.watching.Delete(id)
+		ctx, cancel := context.WithDeadline(s.lifetime(), deadline)
 		defer cancel()
 		work(ctx)
 	})

@@ -138,6 +138,11 @@ func serveHTTP(ctx context.Context, logger *slog.Logger, environment environment
 		return fmt.Errorf("register embedded frontend: %w", err)
 	}
 	close(pluginsReady)
+	if err := routesConfig.PinAgents.A2A.Recover(lifetime); err != nil {
+		stop()
+		routesConfig.PinAgents.A2A.Wait()
+		return fmt.Errorf("recover A2A tasks: %w", err)
+	}
 	webhookDone := make(chan struct{})
 	go func() {
 		defer close(webhookDone)

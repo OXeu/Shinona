@@ -28,6 +28,7 @@ type TaskStore interface {
 	GetA2ATask(ctx context.Context, ownerID, id string) (A2ATask, error)
 	UpdateA2ATask(ctx context.Context, task A2ATask) (A2ATask, error)
 	ListA2ATasks(ctx context.Context, ownerID, pinAgentID string, limit int) ([]A2ATask, error)
+	ListPendingA2ATasks(ctx context.Context) ([]A2ATask, error)
 }
 
 type WebhookStore interface {

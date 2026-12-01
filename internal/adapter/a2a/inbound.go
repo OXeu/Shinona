@@ -29,10 +29,8 @@ func (s *Service) receive(ctx context.Context, agent pinagent.Agent, params send
 	if !params.Configuration.nonblocking() {
 		return s.finishInbound(ctx, agent, task)
 	}
-	if s.watch(func(ctx context.Context) {
-		if _, err := s.finishInbound(ctx, agent, task); err != nil {
-			s.logger().Error("Failed to settle inbound A2A task", "taskID", task.ID, "error", err)
-		}
+	if s.watchTask(task.ID, task.CreatedAt.Add(s.asyncTimeout()), func(ctx context.Context) {
+		s.finishAsyncInbound(ctx, agent, task)
 	}) {
 		return task, nil
 	}
@@ -90,8 +88,17 @@ func (s *Service) startInbound(ctx context.Context, agent pinagent.Agent, text s
 }
 
 func (s *Service) finishInbound(ctx context.Context, agent pinagent.Agent, task pinagent.A2ATask) (pinagent.A2ATask, error) {
-	item, err := s.Runner.WaitRun(ctx, agent.OwnerID, agent.SessionID, task.RunID)
-	return s.settleInbound(ctx, agent, task.ID, runOutcome(item, err))
+	outcome := s.waitForTurn(ctx, agent, task.RunID)
+	if err := s.lifetime().Err(); err != nil {
+		return task, err
+	}
+	return s.settleInbound(ctx, agent, task.ID, outcome)
+}
+
+func (s *Service) finishAsyncInbound(ctx context.Context, agent pinagent.Agent, task pinagent.A2ATask) {
+	if _, err := s.finishInbound(ctx, agent, task); err != nil && s.lifetime().Err() == nil {
+		s.logger().Error("Failed to settle inbound A2A task", "taskID", task.ID, "error", err)
+	}
 }
 
 func (s *Service) settleInbound(

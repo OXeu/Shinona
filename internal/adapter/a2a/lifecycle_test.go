@@ -16,7 +16,7 @@ import (
 	"github.com/OXeu/shinona/internal/run"
 )
 
-func TestLifetimeStopsOutboundWatcher(t *testing.T) {
+func TestLifetimeLeavesOutboundTaskForRecovery(t *testing.T) {
 	service, store, runner := newTestService(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
@@ -43,8 +43,16 @@ func TestLifetimeStopsOutboundWatcher(t *testing.T) {
 		t.Fatal("watcher survived service shutdown")
 	}
 	task, err := store.GetA2ATask(t.Context(), account, receipt.ID)
-	if err != nil || task.State != stateFailed || task.ErrorText == "" || len(runner.submitted) != 1 {
+	if err != nil || task.State != stateWorking || task.ErrorText != "" || len(runner.submitted) != 1 {
 		t.Fatalf("unexpected shutdown state: %+v (%v), submissions %d", task, err, len(runner.submitted))
+	}
+	restarted, _, resumed := newTestService(t)
+	restarted.Tasks = store
+	if err := restarted.Recover(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if callback := nextSubmission(t, resumed); callback.system.TaskID != task.ID || callback.body != "reply <&>" {
+		t.Fatalf("unexpected callback after restart: %+v", callback)
 	}
 }
 

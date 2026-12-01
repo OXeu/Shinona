@@ -18,6 +18,14 @@ func (o taskOutcome) apply(task *pinagent.A2ATask) {
 	task.State, task.ReplyText, task.ErrorText = o.state, o.reply, o.detail
 }
 
+func (s *Service) waitForTurn(ctx context.Context, agent pinagent.Agent, id string) taskOutcome {
+	if err := ctx.Err(); err != nil {
+		return runOutcome(run.Run{}, err)
+	}
+	item, err := s.Runner.WaitRun(ctx, agent.OwnerID, agent.SessionID, id)
+	return runOutcome(item, err)
+}
+
 func runOutcome(item run.Run, err error) taskOutcome {
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
