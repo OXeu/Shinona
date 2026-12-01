@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/OXeu/shinona/internal/adapter/e2b"
@@ -27,6 +28,7 @@ type runtime struct {
 	*modelRuntime
 	*mcpRuntime
 	*sshRuntime
+	webhookOrigin *url.URL
 }
 
 func (r *runtime) Close() error {
@@ -72,6 +74,13 @@ func newRuntime(ctx context.Context, repo runtimeRepository, workspaces e2b.Work
 	if err != nil {
 		return nil, err
 	}
+	webhookOrigin := origin
+	if override := environment.value("SHINONA_WEBHOOK_ORIGIN", ""); override != "" {
+		webhookOrigin, err = parseOrigin(override, "SHINONA_WEBHOOK_ORIGIN")
+		if err != nil {
+			return nil, err
+		}
+	}
 	modelPolicy, err := httpclient.ParseModelPolicy(environment.value("SHINONA_TRUSTED_MODEL_ORIGINS", ""))
 	if err != nil {
 		return nil, fmt.Errorf("SHINONA_TRUSTED_MODEL_ORIGINS: %w", err)
@@ -95,5 +104,8 @@ func newRuntime(ctx context.Context, repo runtimeRepository, workspaces e2b.Work
 	if err := instance.initialize(ctx); err != nil {
 		return nil, err
 	}
-	return &runtime{instanceSettings: instance, modelRuntime: models, mcpRuntime: mcpSettings, sshRuntime: sshSettings}, nil
+	return &runtime{
+		instanceSettings: instance, modelRuntime: models, mcpRuntime: mcpSettings, sshRuntime: sshSettings,
+		webhookOrigin: webhookOrigin,
+	}, nil
 }

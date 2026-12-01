@@ -21,6 +21,7 @@ const Prefix = "/api/v1"
 
 type Config struct {
 	Lifetime              context.Context
+	PinAgents             *PinAgentServices
 	Transcript            TranscriptLimits
 	SessionListCacheBytes int
 }
@@ -49,7 +50,7 @@ func DefaultConfig() Config {
 func Register(api *gin.RouterGroup, service *run.Service, app Application, logger *slog.Logger, config Config) {
 	limits := config.Transcript
 	h := &handler{
-		service: service, app: app, logger: logger,
+		service: service, app: app, logger: logger, pinAgents: config.PinAgents,
 		sandboxPeeks:    newSandboxPeekStore(config.Lifetime),
 		fullTranscript:  semaphore.NewWeighted(int64(limits.Exports)),
 		pagedTranscript: semaphore.NewWeighted(int64(limits.Pages)),
@@ -66,6 +67,9 @@ func Register(api *gin.RouterGroup, service *run.Service, app Application, logge
 	// Session lists and transcripts negotiate their own representations so they
 	// can reuse compressed data and stream without another response wrapper.
 	api = api.Group("", httpserver.Compress)
+	if h.pinAgents != nil {
+		h.registerPinAgentRoutes(api)
+	}
 	api.GET("/mode", read(func(context.Context) (string, error) { return h.app.Mode(), nil }))
 	api.POST("/sessions", endpoint(http.StatusCreated, true, h.createSession))
 	api.PATCH("/sessions/:id", endpoint(http.StatusOK, true, h.updateSession))

@@ -5,12 +5,14 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/OXeu/shinona/internal/adapter/httpserver"
 	"github.com/OXeu/shinona/internal/auth"
+	"github.com/OXeu/shinona/internal/pinagent"
 	"github.com/OXeu/shinona/internal/run"
 	"github.com/OXeu/shinona/internal/sandbox"
 	"github.com/OXeu/shinona/internal/timing"
@@ -60,6 +62,7 @@ type turnResponse struct {
 	ID            string                `json:"id"`
 	Sequence      int                   `json:"sequence"`
 	Prompt        string                `json:"prompt"`
+	System        *run.SystemMessage    `json:"system,omitempty"`
 	Status        run.Status            `json:"status"`
 	Policy        *sandbox.Policy       `json:"policy"`
 	Output        string                `json:"output"`
@@ -100,7 +103,7 @@ func publicTurn(item run.Run) turnResponse {
 		liveContext = &item.LiveContext
 	}
 	return turnResponse{
-		ID: item.ID, Sequence: item.Sequence, Prompt: item.Prompt, Status: item.Status,
+		ID: item.ID, Sequence: item.Sequence, Prompt: item.Prompt, System: item.Payload.System, Status: item.Status,
 		Policy: optionalPolicy(item.Policy), Output: item.Output, Parts: parts,
 		Model: item.Payload.Options.Model, Attachments: attachments, Steering: nonNil(item.Steering),
 		ContextTokens: item.ContextTokens, ContextWindow: item.ContextWindow, TokenUsage: item.TokenUsage,
@@ -261,6 +264,70 @@ func (r *handler) markSessionRead(ctx context.Context, args struct {
 }) error {
 	err := r.service.MarkSessionRead(ctx, auth.CurrentUser(ctx).ID, args.ID, args.Through, value(args.ThroughID))
 	return r.apiError(err)
+}
+
+func (r *handler) pinAgentOptions(ctx context.Context, owner, sessionID string) (run.Options, error) {
+	if r.pinAgents == nil {
+		return run.Options{}, nil
+	}
+	agent, err := r.pinAgents.Store.GetPinAgentBySession(ctx, owner, sessionID)
+	if errors.Is(err, pinagent.ErrNotFound) {
+		return run.Options{}, nil
+	}
+	if err != nil {
+		return run.Options{}, err
+	}
+	return agent.RunOptions(), nil
+}
+
+func (r *handler) SubmitRun(ctx context.Context, args struct {
+	SessionID string `uri:"id" json:"-"`
+	Prompt    string
+	Payload   *payloadInput
+	Queue     *bool
+}) (turnResponse, error) {
+	owner := auth.CurrentUser(ctx).ID
+	defaults, err := r.pinAgentOptions(ctx, owner, args.SessionID)
+	if err != nil {
+		return turnResponse{}, r.apiError(err)
+	}
+	item, err := r.service.Submit(ctx, owner, args.SessionID, args.Prompt, args.Payload.payload(defaults), args.Queue != nil && *args.Queue)
+	if err != nil {
+		return turnResponse{}, r.apiError(err)
+	}
+	return publicTurn(item), nil
+}
+
+func (r *handler) RetryTurn(ctx context.Context, args struct {
+	SessionID string `uri:"id" json:"-"`
+	TurnID    string `uri:"turnId" json:"-"`
+	Model     *string
+	Options   *turnOptionsInput
+}) (turnResponse, error) {
+	owner := auth.CurrentUser(ctx).ID
+	defaults, err := r.pinAgentOptions(ctx, owner, args.SessionID)
+	if err != nil {
+		return turnResponse{}, r.apiError(err)
+	}
+	retry := run.RetryOptions{Model: value(args.Model)}
+	if model := strings.TrimSpace(retry.Model); defaults.CustomTools && model != "" {
+		defaults.Model = model
+	}
+	if args.Options != nil {
+		defaults = args.Options.withOverrides(defaults)
+		if !defaults.CustomTools {
+			// Ordinary session retries accept MCPServers as their selection.
+			defaults.MCP = ""
+		}
+	}
+	if defaults.CustomTools || args.Options != nil {
+		retry.Selection = &defaults
+	}
+	item, err := r.service.RetryTurn(ctx, owner, args.SessionID, args.TurnID, retry)
+	if err != nil {
+		return turnResponse{}, r.apiError(err)
+	}
+	return publicTurn(item), nil
 }
 
 type sandboxSettings struct {

@@ -261,16 +261,20 @@ func (r *sshRuntime) sshSandboxProvider(values settings.Values) (sandbox.Provide
 }
 
 func webOrigin(value string) (*url.URL, error) {
-	const message = "SHINONA_WEB_ORIGIN must be an HTTPS origin or an HTTP origin on loopback or a private IP address"
+	return parseOrigin(value, "SHINONA_WEB_ORIGIN")
+}
+
+func parseOrigin(value, variable string) (*url.URL, error) {
+	const requirement = "must be an HTTPS origin or an HTTP origin on loopback or a private IP address"
 	origin, err := url.Parse(value)
 	if err != nil || origin.Hostname() == "" || origin.User != nil || origin.Path != "" ||
 		origin.RawQuery != "" || origin.Fragment != "" || origin.ForceQuery {
-		return nil, errors.New(message)
+		return nil, fmt.Errorf("%s %s", variable, requirement)
 	}
 	host := origin.Hostname()
 	local := isLoopback(host) || net.ParseIP(host).IsPrivate()
 	if origin.Scheme != "https" && (origin.Scheme != "http" || !local) {
-		return nil, errors.New(message)
+		return nil, fmt.Errorf("%s %s", variable, requirement)
 	}
 	return origin, nil
 }

@@ -22,12 +22,13 @@ import (
 const modelEndpointCacheSize = 128
 
 type modelRuntime struct {
-	repo   settings.ModelRepository
-	client *http.Client
-	policy httpclient.ModelPolicy
-	cache  *responsecache.Cache[string, modelEndpoint]
-	owners keylock.Locks[string]
-	mcp    *mcpRuntime
+	repo    settings.ModelRepository
+	client  *http.Client
+	policy  httpclient.ModelPolicy
+	cache   *responsecache.Cache[string, modelEndpoint]
+	owners  keylock.Locks[string]
+	mcp     *mcpRuntime
+	plugins pigo.PluginToolSource
 }
 
 type modelEndpoint struct {
@@ -161,7 +162,7 @@ func (m *modelRuntime) resolveAgent(ctx context.Context, owner string) (run.Agen
 	if err != nil {
 		return nil, err
 	}
-	return pigo.New(endpoint, values[settings.ModelID], tools), nil
+	return pigo.New(endpoint, values[settings.ModelID], tools).WithPluginTools(m.plugins), nil
 }
 
 func (m *modelRuntime) validateAgent(ctx context.Context, owner string) error {

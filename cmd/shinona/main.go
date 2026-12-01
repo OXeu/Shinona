@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
+	"github.com/OXeu/shinona/internal/adapter/a2a"
 	"github.com/OXeu/shinona/internal/adapter/httpauth"
 	"github.com/OXeu/shinona/internal/adapter/httpserver"
 	"github.com/OXeu/shinona/internal/adapter/rest"
@@ -94,8 +96,18 @@ func serveHTTP(ctx context.Context, logger *slog.Logger, environment environment
 	defer stop()
 	controls := &run.Controls{}
 	stores := app.database.RunStores()
+	pluginsReady := make(chan struct{})
+	// Recovered turns can start as soon as the dispatcher is created.
+	resolve := func(ctx context.Context, owner, project string) (run.Target, error) {
+		select {
+		case <-pluginsReady:
+			return config.ResolveForAccount(ctx, owner, project)
+		case <-ctx.Done():
+			return run.Target{}, ctx.Err()
+		}
+	}
 	workers := run.NewLocalStepDispatcher(lifetime, run.StepRunner{
-		Stores: stores, Resolve: config.ResolveForAccount, Controls: controls, Workspace: workspace,
+		Stores: stores, Resolve: resolve, Controls: controls, Workspace: workspace,
 		LeaseTTL: steps.leaseTTL, StepBudget: steps.budget, Logger: logger,
 	}, parallelism)
 	defer workers.Close()
@@ -110,6 +122,7 @@ func serveHTTP(ctx context.Context, logger *slog.Logger, environment environment
 	service.SetSandboxPolicyResolver(config.ResolveSandboxPolicies)
 	service.SetAdmissionTargetResolver(config.ResolveForAdmission)
 	service.SetLogger(logger)
+	routesConfig.PinAgents = config.pinAgentServices(lifetime, app.database.PinAgents, service, logger)
 
 	authConfig := func() httpauth.Config {
 		current := config.Auth()
@@ -124,10 +137,16 @@ func serveHTTP(ctx context.Context, logger *slog.Logger, environment environment
 	if err := httpserver.RegisterSPA(router, web.Assets()); err != nil {
 		return fmt.Errorf("register embedded frontend: %w", err)
 	}
+	close(pluginsReady)
+	webhookDone := make(chan struct{})
+	go func() {
+		defer close(webhookDone)
+		routesConfig.PinAgents.Webhooks.Serve(lifetime)
+	}()
 	// Keep other routes' write deadline when workspace limits are lowered.
 	writeWindow := max(run.DefaultWorkspaceTimeouts().Lifecycle, max(workspace.Operation, workspace.Lifecycle)+workspace.Cleanup)
 	server := &http.Server{
-		Handler:           httpserver.AuthenticatedServerTiming(allowedHost(router, config.Host)),
+		Handler:           httpserver.AuthenticatedServerTiming(allowedHost(router, config.Host, config.webhookOrigin.Host)),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      writeWindow + 15*time.Second,
@@ -147,18 +166,20 @@ func serveHTTP(ctx context.Context, logger *slog.Logger, environment environment
 	stop()
 	return shutdownAll(ctx, logger, shutdownTargets{
 		server: server, serverDone: serverDone, serving: serving, serveErr: serveErr,
-		workerDone: workerDone, workspace: workspace, service: service,
+		workerDone: workerDone, webhookDone: webhookDone, a2a: routesConfig.PinAgents.A2A, workspace: workspace, service: service,
 	})
 }
 
 type shutdownTargets struct {
-	server     *http.Server
-	serverDone chan error
-	serving    bool
-	serveErr   error
-	workerDone chan struct{}
-	workspace  run.WorkspaceTimeouts
-	service    *run.Service
+	server      *http.Server
+	serverDone  chan error
+	serving     bool
+	serveErr    error
+	workerDone  chan struct{}
+	webhookDone <-chan struct{}
+	a2a         *a2a.Service
+	workspace   run.WorkspaceTimeouts
+	service     *run.Service
 }
 
 // shutdownAll drains HTTP requests and waits for worker cleanup before resources close.
@@ -180,6 +201,8 @@ func shutdownAll(ctx context.Context, logger *slog.Logger, targets shutdownTarge
 	}
 	terminalErr := targets.service.CloseTerminals(shutdown)
 	workerErr := closeWorkers(shutdown, targets.workerDone, logger)
+	targets.a2a.Wait()
+	<-targets.webhookDone
 	return errors.Join(ignoreServerClosed(serveErr), httpErr, terminalErr, workerErr)
 }
 
@@ -212,6 +235,14 @@ func newAPIRouter(ctx context.Context, service *run.Service, app rest.Applicatio
 	authHandler.Routes(routes, sameOriginJSON)
 	terminal.Routes(routes, service, authHandler.RequireUser, sameOriginJSON, logger)
 	routes.Handle("GET "+sessiontransfer.AttachmentPath, authHandler.RequireUser(sessiontransfer.Attachment(service, logger)))
+	if pins := routesConfig.PinAgents; pins != nil {
+		if pins.A2A != nil {
+			pins.A2A.Routes(router)
+		}
+		if pins.Webhooks != nil {
+			pins.Webhooks.Routes(router)
+		}
+	}
 
 	api := router.Group(rest.Prefix, authHandler.RequireGinUser)
 	routesConfig.Lifetime = ctx
@@ -219,13 +250,14 @@ func newAPIRouter(ctx context.Context, service *run.Service, app rest.Applicatio
 	return router
 }
 
-func allowedHost(next http.Handler, configuredHost func() string) http.Handler {
+func allowedHost(next http.Handler, configuredHost func() string, additionalHosts ...string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host, _, err := net.SplitHostPort(r.Host)
 		if err != nil {
 			host = strings.Trim(r.Host, "[]")
 		}
-		if !isLoopback(host) && !strings.EqualFold(r.Host, configuredHost()) {
+		if !isLoopback(host) && !strings.EqualFold(r.Host, configuredHost()) &&
+			!slices.ContainsFunc(additionalHosts, func(allowed string) bool { return strings.EqualFold(r.Host, allowed) }) {
 			http.Error(w, "Request host is unavailable.", http.StatusForbidden)
 			return
 		}

@@ -88,27 +88,15 @@ func (r *handler) FetchModels(ctx context.Context, args struct {
 type imageInput struct{ Name, MediaType, Data string }
 
 type payloadInput struct {
-	Images     *[]imageInput
-	Model      *string
-	Permission *string
-	Thinking   *string
-	MCP        *string
-	MCPServers *[]string
-	ArrowJS    *bool
+	Images *[]imageInput
+	turnOptionsInput
 }
 
-func (p *payloadInput) payload() run.Payload {
+func (p *payloadInput) payload(defaults run.Options) run.Payload {
 	if p == nil {
-		return run.Payload{}
+		return run.Payload{Options: defaults}
 	}
-	payload := run.Payload{Options: run.Options{
-		Model: value(p.Model), Permission: value(p.Permission), Thinking: value(p.Thinking), MCP: value(p.MCP),
-		ArrowJS: p.ArrowJS != nil && *p.ArrowJS,
-	}}
-	if p.MCPServers != nil {
-		payload.Options.MCPServers = *p.MCPServers
-		payload.Options.MCP = ""
-	}
+	payload := run.Payload{Options: p.withOverrides(defaults)}
 	if p.Images != nil {
 		payload.Images = make([]run.Image, len(*p.Images))
 		for i, image := range *p.Images {
@@ -118,25 +106,57 @@ func (p *payloadInput) payload() run.Payload {
 	return payload
 }
 
+type turnOptionsInput struct {
+	Model      *string
+	Permission *string
+	Thinking   *string
+	MCP        *string
+	MCPServers *[]string
+	ArrowJS    *bool
+	Tools      *[]string
+	A2A        *bool
+	Webhook    *bool
+}
+
+func (p turnOptionsInput) withOverrides(options run.Options) run.Options {
+	for _, field := range []struct {
+		input *string
+		value *string
+	}{
+		{p.Model, &options.Model}, {p.Permission, &options.Permission}, {p.Thinking, &options.Thinking},
+	} {
+		if field.input != nil {
+			*field.value = *field.input
+		}
+	}
+	switch {
+	case p.MCPServers != nil:
+		options.MCP, options.MCPServers = "", *p.MCPServers
+	case p.MCP != nil:
+		options.MCP, options.MCPServers = *p.MCP, nil
+	}
+	if p.ArrowJS != nil {
+		options.ArrowJS = *p.ArrowJS
+	}
+	if options.CustomTools {
+		if p.Tools != nil {
+			options.Tools = *p.Tools
+		}
+		if p.A2A != nil {
+			options.A2A = *p.A2A
+		}
+		if p.Webhook != nil {
+			options.Webhook = *p.Webhook
+		}
+	}
+	return options
+}
+
 func value(text *string) string {
 	if text == nil {
 		return ""
 	}
 	return *text
-}
-
-func (r *handler) SubmitRun(ctx context.Context, args struct {
-	SessionID string `uri:"id" json:"-"`
-	Prompt    string
-	Payload   *payloadInput
-	Queue     *bool
-}) (turnResponse, error) {
-	item, err := r.service.Submit(ctx, auth.CurrentUser(ctx).ID, args.SessionID, args.Prompt,
-		args.Payload.payload(), args.Queue != nil && *args.Queue)
-	if err != nil {
-		return turnResponse{}, r.apiError(err)
-	}
-	return publicTurn(item), nil
 }
 
 func (r *handler) StopRun(ctx context.Context, args struct {
@@ -147,30 +167,6 @@ func (r *handler) StopRun(ctx context.Context, args struct {
 		return r.apiError(err)
 	}
 	return nil
-}
-
-type retryOptionsInput struct {
-	Model, Permission, Thinking string
-	MCPServers                  []string
-	ArrowJS                     *bool
-}
-
-func (r *handler) RetryTurn(ctx context.Context, args struct {
-	SessionID string `uri:"id" json:"-"`
-	TurnID    string `uri:"turnId" json:"-"`
-	Model     *string
-	Options   *retryOptionsInput
-}) (turnResponse, error) {
-	retry := run.RetryOptions{Model: value(args.Model)}
-	if input := args.Options; input != nil {
-		retry.Selection = &run.Options{Model: input.Model, Permission: input.Permission, Thinking: input.Thinking,
-			MCPServers: input.MCPServers, ArrowJS: input.ArrowJS != nil && *input.ArrowJS}
-	}
-	item, err := r.service.RetryTurn(ctx, auth.CurrentUser(ctx).ID, args.SessionID, args.TurnID, retry)
-	if err != nil {
-		return turnResponse{}, r.apiError(err)
-	}
-	return publicTurn(item), nil
 }
 
 type revertedTurnResponse struct {

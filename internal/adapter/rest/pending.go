@@ -35,7 +35,13 @@ func (r *handler) queueSteering(ctx context.Context, args struct {
 	SteeringID string `uri:"steeringId" json:"-"`
 	Options    *payloadInput
 }) error {
-	err := r.service.QueueSteering(ctx, auth.CurrentUser(ctx).ID, args.SessionID, args.RunID, args.SteeringID, args.Options.payload().Options)
+	owner := auth.CurrentUser(ctx).ID
+	defaults, err := r.pinAgentOptions(ctx, owner, args.SessionID)
+	if err != nil {
+		return r.apiError(err)
+	}
+	options := args.Options.payload(defaults).Options
+	err = r.service.QueueSteering(ctx, owner, args.SessionID, args.RunID, args.SteeringID, options)
 	return r.apiError(err)
 }
 

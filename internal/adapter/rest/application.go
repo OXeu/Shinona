@@ -36,6 +36,7 @@ type Application interface {
 type handler struct {
 	service         *run.Service
 	app             Application
+	pinAgents       *PinAgentServices
 	logger          *slog.Logger
 	sandboxPeeks    *sandboxPeekStore
 	fullTranscript  *semaphore.Weighted
