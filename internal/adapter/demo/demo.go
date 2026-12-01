@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/OXeu/shinona/internal/run"
@@ -21,12 +22,20 @@ func (Agent) RunStep(ctx context.Context, input run.Input, _ sandbox.Workspace) 
 	if input.Checkpoint != nil {
 		checkpoint = *input.Checkpoint
 	}
-	steers, err := input.DrainSteering(ctx)
-	if err != nil {
-		return run.StepResult{Outcome: run.StepYielded, StepIndex: checkpoint.StepIndex, Checkpoint: input.Checkpoint}, err
-	}
-	for _, text := range steers {
-		checkpoint.Parts = append(checkpoint.Parts, run.TurnPart{Kind: "text", Text: text})
+	if input.CheckpointSteering != nil {
+		next := checkpoint
+		err := input.CheckpointSteering(ctx, func(texts []string) (run.StepCheckpoint, error) {
+			next = checkpoint
+			next.Parts = slices.Clip(checkpoint.Parts)
+			for _, text := range texts {
+				next.Parts = append(next.Parts, run.TurnPart{Kind: "text", Text: text})
+			}
+			return next, nil
+		})
+		if err != nil {
+			return run.StepResult{Outcome: run.StepYielded, StepIndex: checkpoint.StepIndex, Checkpoint: input.Checkpoint}, err
+		}
+		checkpoint = next
 	}
 	parts := []string{input.Prompt}
 	for _, part := range checkpoint.Parts {
