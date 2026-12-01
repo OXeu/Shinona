@@ -11,9 +11,9 @@ import (
 )
 
 type sshServerRow struct {
-	OwnerID         string `gorm:"primaryKey;uniqueIndex:idx_ssh_servers_owner_name"`
+	OwnerID         string `gorm:"primaryKey"`
 	ID              string `gorm:"primaryKey"`
-	Name            string `gorm:"not null;uniqueIndex:idx_ssh_servers_owner_name"`
+	Name            string `gorm:"not null"`
 	Address         string
 	User            string
 	HostFingerprint string

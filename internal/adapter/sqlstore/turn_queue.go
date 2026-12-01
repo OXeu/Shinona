@@ -26,9 +26,9 @@ type row struct {
 	ContextWindow    int
 	TokenUsage       *run.TokenUsage  `gorm:"serializer:json"`
 	LiveContext      run.ContextUsage `gorm:"column:live_context;<-:update;serializer:json"`
-	Status           run.Status       `gorm:"not null;index:idx_runs_queue,priority:1;index:idx_runs_session_status_sequence,priority:2"`
+	Status           run.Status       `gorm:"not null"`
 	Output           string
-	CreatedAt        time.Time `gorm:"not null;index:idx_runs_queue,priority:2"`
+	CreatedAt        time.Time `gorm:"not null"`
 	StartedAt        *time.Time
 	UpdatedAt        time.Time `gorm:"not null"`
 	RevertedAt       *time.Time

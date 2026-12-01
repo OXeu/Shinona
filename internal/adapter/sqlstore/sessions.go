@@ -20,14 +20,14 @@ type ConversationStore struct {
 }
 
 type sessionRow struct {
-	ID          string    `gorm:"primaryKey;index:idx_sessions_recent,priority:4,sort:desc"`
-	OwnerID     string    `gorm:"not null;index:idx_sessions_recent,priority:1"`
+	ID          string    `gorm:"primaryKey"`
+	OwnerID     string    `gorm:"not null"`
 	ProjectID   string    `gorm:"not null;default:''"`
 	Title       string    `gorm:"not null"`
 	TurnCount   int       `gorm:"not null"`
 	CreatedAt   time.Time `gorm:"not null"`
-	UpdatedAt   time.Time `gorm:"not null;index:idx_sessions_recent,priority:3,sort:desc"`
-	Pinned      bool      `gorm:"not null;default:false;index:idx_sessions_recent,priority:2,sort:desc"`
+	UpdatedAt   time.Time `gorm:"not null"`
+	Pinned      bool      `gorm:"not null;default:false"`
 	CustomTitle bool      `gorm:"not null;default:false"`
 	ReadThrough int       `gorm:"not null;default:0"`
 	ArchivedAt  *time.Time

@@ -15,8 +15,8 @@ type ProjectStore struct{ pools }
 
 type projectRow struct {
 	ID      string `gorm:"primaryKey"`
-	OwnerID string `gorm:"primaryKey;uniqueIndex:idx_projects_owner_name"`
-	Name    string `gorm:"not null;uniqueIndex:idx_projects_owner_name"`
+	OwnerID string `gorm:"primaryKey"`
+	Name    string `gorm:"not null"`
 }
 
 func (projectRow) TableName() string { return "projects" }
