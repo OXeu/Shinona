@@ -7,11 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
-	"os"
-	"path"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	sdk "github.com/eric642/e2b-go-sdk"
@@ -25,22 +21,6 @@ const (
 	apiTimeout  = 20 * time.Second
 )
 
-type Config struct {
-	APIKey         string
-	Template       string
-	BaseURL        string
-	ProxyURL       string
-	Domain         string
-	Timeout        time.Duration
-	OnTimeout      string
-	APIVersion     string
-	WorkspaceUser  string
-	WorkDirectory  string
-	CleanupTimeout time.Duration
-	// Share leases when rebuilding this provider after a settings change.
-	ProjectLeases *ProjectLeases
-}
-
 type Provider struct {
 	api         *sdk.Client
 	config      Config
@@ -48,7 +28,6 @@ type Provider struct {
 	sdkProxyURL string
 	endpoint    string
 	store       WorkspaceStore
-	apiVersion  *atomic.Int32
 	leases      *ProjectLeases
 }
 
@@ -78,25 +57,8 @@ type projectSandbox struct {
 }
 
 func New(config Config, data *http.Client, store WorkspaceStore) (*Provider, error) {
-	if strings.EqualFold(os.Getenv("E2B_DEBUG"), "true") {
-		return nil, errors.New("E2B_DEBUG must be unset for sandbox provisioning")
-	}
-	if config.APIKey == "" {
-		return nil, errors.New("E2B requires an API key")
-	}
-	if store == nil {
-		return nil, errors.New("E2B requires a project workspace store")
-	}
-	switch config.APIVersion {
-	case "", "auto", "v1", "v2":
-	default:
-		return nil, errors.New("E2B API version must be auto, v1, or v2")
-	}
-	if !validWorkspaceUser(config.WorkspaceUser) {
-		return nil, errors.New("E2B workspace user must be a user name")
-	}
-	if config.WorkDirectory != "" && (!path.IsAbs(config.WorkDirectory) || strings.ContainsRune(config.WorkDirectory, 0)) {
-		return nil, errors.New("E2B work directory must be an absolute path")
+	if err := config.validate(store); err != nil {
+		return nil, err
 	}
 	if config.Timeout == 0 {
 		config.Timeout = awakeWindow
@@ -104,38 +66,12 @@ func New(config Config, data *http.Client, store WorkspaceStore) (*Provider, err
 	if config.OnTimeout == "" {
 		config.OnTimeout = sandbox.TimeoutPause
 	}
-	if config.CleanupTimeout < 0 {
-		return nil, errors.New("E2B cleanup timeout must be positive")
-	}
 	if config.CleanupTimeout == 0 {
 		config.CleanupTimeout = sandbox.DefaultCleanupTimeout
 	}
-	scheme := "https"
-	if config.BaseURL != "" {
-		endpoint, err := parseEndpoint(config.BaseURL)
-		if err != nil {
-			return nil, err
-		}
-		scheme = endpoint.Scheme
-		if config.Domain == "" {
-			config.Domain = strings.TrimPrefix(endpoint.Hostname(), "api.")
-		}
-	}
-	if config.ProxyURL != "" {
-		if _, err := parseEndpoint(config.ProxyURL); err != nil {
-			return nil, err
-		}
-	}
-	if config.Domain == "" {
-		config.Domain = sdk.DefaultDomain
-	}
-	apiURL := config.BaseURL
-	if apiURL == "" {
-		apiURL = "https://api." + config.Domain
-		parsed, err := parseEndpoint(apiURL)
-		if err != nil || parsed.Host != "api."+config.Domain {
-			return nil, errors.New("E2B domain must be a hostname")
-		}
+	apiURL, scheme, err := config.endpoints()
+	if err != nil {
+		return nil, err
 	}
 	sdkConfig := (sdk.Config{
 		APIKey: config.APIKey, APIURL: apiURL, SandboxURL: config.ProxyURL,
@@ -151,21 +87,8 @@ func New(config Config, data *http.Client, store WorkspaceStore) (*Provider, err
 	}
 	return &Provider{
 		api: api, config: config, dataScheme: scheme, sdkProxyURL: sdkConfig.SandboxURL,
-		endpoint: strings.TrimRight(apiURL, "/"), store: store, apiVersion: new(atomic.Int32), leases: leases,
+		endpoint: strings.TrimRight(apiURL, "/"), store: store, leases: leases,
 	}, nil
-}
-
-func validWorkspaceUser(user string) bool {
-	return len(user) <= 255 && !strings.ContainsAny(user, ":/ \t\r\n\x00")
-}
-
-func parseEndpoint(value string) (*url.URL, error) {
-	endpoint, err := url.Parse(value)
-	if err != nil || endpoint.Hostname() == "" || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.ForceQuery ||
-		endpoint.Fragment != "" || (endpoint.Scheme != "http" && endpoint.Scheme != "https") {
-		return nil, errors.New("E2B endpoints must be HTTP(S) base URLs without credentials, query, or fragment")
-	}
-	return endpoint, nil
 }
 
 func (*Provider) Policies(string) []sandbox.Policy { return []sandbox.Policy{sandbox.Shared} }
@@ -343,7 +266,8 @@ func (p *Provider) requestSandbox(ctx context.Context, request func(context.Cont
 	case "v2":
 		return request(ctx, false)
 	}
-	first := p.apiVersion.Load() == 1
+	version := p.leases.apiVersion(p.endpoint)
+	first := version.Load() == 1
 	box, err := request(ctx, first)
 	if err == nil || !routeUnavailable(err) {
 		return box, err
@@ -351,9 +275,9 @@ func (p *Provider) requestSandbox(ctx context.Context, request func(context.Cont
 	box, fallback := request(ctx, !first)
 	if fallback == nil {
 		if first {
-			p.apiVersion.Store(2)
+			version.Store(2)
 		} else {
-			p.apiVersion.Store(1)
+			version.Store(1)
 		}
 		return box, nil
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	sdk "github.com/eric642/e2b-go-sdk"
@@ -35,13 +36,28 @@ func (w *projectWorkspace) ExecDurable(
 
 var _ sandbox.DurableExecWorkspace = (*projectWorkspace)(nil)
 
-// ProjectLeases shares provisioning, warm handles, and active renewals across provider
+// ProjectLeases shares API discovery, provisioning, warm handles, and active renewals across provider
 // versions. Its zero value is ready to use.
 type ProjectLeases struct {
-	gates  keylock.Locks[leaseKey]
-	mu     sync.Mutex
-	active map[leaseKey]*projectLease
-	warm   map[leaseKey]warmSandbox
+	gates       keylock.Locks[leaseKey]
+	mu          sync.Mutex
+	active      map[leaseKey]*projectLease
+	warm        map[leaseKey]warmSandbox
+	apiVersions map[string]*atomic.Int32
+}
+
+func (p *ProjectLeases) apiVersion(endpoint string) *atomic.Int32 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.apiVersions == nil {
+		p.apiVersions = make(map[string]*atomic.Int32)
+	}
+	version := p.apiVersions[endpoint]
+	if version == nil {
+		version = new(atomic.Int32)
+		p.apiVersions[endpoint] = version
+	}
+	return version
 }
 
 type leaseKey struct {

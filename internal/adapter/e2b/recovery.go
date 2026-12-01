@@ -39,24 +39,27 @@ func (p *Provider) recoverProject(ctx context.Context, spec sandbox.Spec, previo
 			return nil, fmt.Errorf("list E2B snapshots for the missing sandbox: %w", err)
 		}
 		for _, snapshot := range snapshots {
-			id := snapshot.SnapshotID
-			if id == "" || attempted[id] {
-				continue
-			}
-			attempted[id] = true
-			workspace, err := p.createProject(ctx, spec, previous, id)
+			workspace, err := p.restoreSnapshot(ctx, spec, previous, attempted, snapshot.SnapshotID)
 			if !errors.Is(err, errSnapshotMissing) {
 				return workspace, err
 			}
 		}
 	}
-	if id := previous.tokens.RecoverySnapshot; id != "" && !attempted[id] {
-		workspace, err := p.createProject(ctx, spec, previous, id)
-		if !errors.Is(err, errSnapshotMissing) {
-			return workspace, err
-		}
+	workspace, err := p.restoreSnapshot(ctx, spec, previous, attempted, previous.tokens.RecoverySnapshot)
+	if !errors.Is(err, errSnapshotMissing) {
+		return workspace, err
 	}
 	return p.createProject(ctx, spec, previous, "")
+}
+
+func (p *Provider) restoreSnapshot(
+	ctx context.Context, spec sandbox.Spec, previous projectSandbox, attempted map[string]bool, id string,
+) (*projectWorkspace, error) {
+	if id == "" || attempted[id] {
+		return nil, errSnapshotMissing
+	}
+	attempted[id] = true
+	return p.createProject(ctx, spec, previous, id)
 }
 
 func snapshotKey(runID, snapshot string) string {

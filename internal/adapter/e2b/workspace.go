@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"path"
 	"sync"
 	"sync/atomic"
@@ -52,17 +51,16 @@ func (w *workspace) ReadFile(ctx context.Context, name string) ([]byte, error) {
 		return nil, err
 	}
 	defer data.Close()
-	body, err := io.ReadAll(io.LimitReader(data, sandbox.MaxFileBytes+1))
-	if len(body) > sandbox.MaxFileBytes {
-		return nil, errors.New("file exceeds 64 KiB")
+	body, err := sandbox.ReadBoundedFile(data)
+	if !errors.Is(err, sandbox.ErrFileTooLarge) {
+		w.recordTransportFailure(ctx, err)
 	}
-	w.recordTransportFailure(ctx, err)
 	return body, err
 }
 
 func (w *workspace) WriteFile(ctx context.Context, name string, data []byte) error {
-	if len(data) > sandbox.MaxFileBytes {
-		return errors.New("file exceeds 64 KiB")
+	if err := sandbox.CheckFileSize(len(data)); err != nil {
+		return err
 	}
 	file, err := sandbox.WorkspacePath(name)
 	if err != nil {

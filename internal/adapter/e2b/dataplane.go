@@ -35,21 +35,27 @@ type sandboxTransport struct {
 }
 
 func sdkHTTPClient(client *http.Client) *http.Client {
-	if client == nil {
-		client = http.DefaultClient
-	}
-	control := *client
+	control := cloneNoRedirectClient(client)
 	if control.Timeout == 0 || control.Timeout > apiTimeout {
 		control.Timeout = apiTimeout
 	}
-	noRedirect := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	control.CheckRedirect = noRedirect
-	data := client.Transport
+	data := control.Transport
 	if data == nil {
 		data = http.DefaultTransport
 	}
-	return &http.Client{Transport: sandboxTransport{control: &control, data: data}, CheckRedirect: noRedirect}
+	return &http.Client{Transport: sandboxTransport{control: control, data: data}, CheckRedirect: noRedirect}
 }
+
+func cloneNoRedirectClient(client *http.Client) *http.Client {
+	if client == nil {
+		client = http.DefaultClient
+	}
+	cloned := *client
+	cloned.CheckRedirect = noRedirect
+	return &cloned
+}
+
+func noRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
 func (t sandboxTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 	route, ok := request.Context().Value(envdRouteKey{}).(envdRoute)
