@@ -3,7 +3,10 @@ package sandbox
 import (
 	"bytes"
 	"errors"
+	"io"
+	"io/fs"
 	"path"
+	"slices"
 	"strings"
 )
 
@@ -11,6 +14,33 @@ const (
 	MaxFileBytes       = 64 << 10
 	DefaultOutputLimit = 16 << 10
 )
+
+// ErrFileTooLarge reports a file that exceeds MaxFileBytes.
+var ErrFileTooLarge = errors.New("file exceeds 64 KiB")
+
+// CheckFileSize checks the workspace file transfer limit.
+func CheckFileSize(size int) error {
+	if size > MaxFileBytes {
+		return ErrFileTooLarge
+	}
+	return nil
+}
+
+// ReadBoundedFile reads a workspace file, using one extra byte to detect overflow.
+func ReadBoundedFile(reader io.Reader) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(reader, MaxFileBytes+1))
+	if sizeErr := CheckFileSize(len(data)); sizeErr != nil {
+		return nil, sizeErr
+	}
+	return data, err
+}
+
+// ValidWorkspaceRelativePath reports whether name is a valid workspace-relative
+// path for repository operations or directory selection. A dot denotes the root.
+func ValidWorkspaceRelativePath(name string) bool {
+	return len(name) <= 1024 && fs.ValidPath(name) && !strings.ContainsRune(name, 0) &&
+		!slices.Contains(strings.Split(name, "/"), ".git")
+}
 
 func WorkspacePath(name string) (string, error) {
 	clean := path.Clean(name)
