@@ -27,6 +27,20 @@ import (
 	"github.com/OXeu/shinona/internal/sandbox"
 )
 
+// Poll in-memory peek results closely at first, then back off to limit HTTP
+// traffic and allocations during longer operations.
+var benchmarkSandboxPeekDelays = [...]time.Duration{
+	2 * time.Millisecond,
+	4 * time.Millisecond,
+	6 * time.Millisecond,
+	8 * time.Millisecond,
+	10 * time.Millisecond,
+	15 * time.Millisecond,
+	20 * time.Millisecond,
+	30 * time.Millisecond,
+	50 * time.Millisecond,
+}
+
 type benchmarkSandboxProvider struct {
 	name string
 	open func(*testing.B, *sqlstore.Database) sandbox.ManagedProjectProvider
@@ -141,6 +155,7 @@ func (s *benchmarkSandbox) sandboxREST(b *testing.B, method, path string, body [
 		b.Fatal(err)
 	}
 	pollPath := rest.Prefix + sandboxPeekTestPath(b, response.body)
+	attempt := 0
 	for {
 		request, err := http.NewRequestWithContext(ctx, http.MethodGet, s.URL+pollPath, nil)
 		if err != nil {
@@ -169,7 +184,15 @@ func (s *benchmarkSandbox) sandboxREST(b *testing.B, method, path string, body [
 			if rest.Prefix+sandboxPeekTestPath(b, data) != pollPath {
 				b.Fatalf("peek ID changed: %s", data)
 			}
-			time.Sleep(time.Millisecond)
+			delay := benchmarkSandboxPeekDelays[min(attempt, len(benchmarkSandboxPeekDelays)-1)]
+			timer := time.NewTimer(delay)
+			select {
+			case <-timer.C:
+			case <-ctx.Done():
+				timer.Stop()
+				b.Fatal(ctx.Err())
+			}
+			attempt++
 			continue
 		}
 		if poll.StatusCode != want {
