@@ -110,7 +110,7 @@ func (p pinAgentInput) draft() (pinagent.AgentDraft, error) {
 }
 
 func (r *handler) listPinAgents(ctx context.Context) (pinAgentListResponse, error) {
-	agents, err := r.pinAgents.Agents.Store.ListPinAgents(ctx, auth.CurrentUser(ctx).ID)
+	agents, err := r.pinAgents.Agents.List(ctx, auth.CurrentUser(ctx).ID)
 	if err != nil {
 		return pinAgentListResponse{}, r.apiError(err)
 	}
@@ -134,7 +134,7 @@ func (r *handler) createPinAgent(ctx context.Context, input pinAgentInput) (crea
 }
 
 func (r *handler) getPinAgent(ctx context.Context, args resourceID) (pinAgentEnvelope, error) {
-	agent, err := r.pinAgents.Agents.Store.GetPinAgent(ctx, auth.CurrentUser(ctx).ID, args.ID)
+	agent, err := r.pinAgents.Agents.Get(ctx, auth.CurrentUser(ctx).ID, args.ID)
 	return pinAgentEnvelope{r.publicPinAgent(agent)}, r.apiError(err)
 }
 
@@ -149,12 +149,12 @@ func (r *handler) updatePinAgent(ctx context.Context, input pinAgentInput) (pinA
 
 func (r *handler) deletePinAgent(ctx context.Context, args resourceID) error {
 	owner := auth.CurrentUser(ctx).ID
-	agent, lookupErr := r.pinAgents.Agents.Store.GetPinAgent(ctx, owner, args.ID)
+	agent, lookupErr := r.pinAgents.Agents.Get(ctx, owner, args.ID)
 	if lookupErr != nil && !errors.Is(lookupErr, pinagent.ErrNotFound) {
 		return r.apiError(lookupErr)
 	}
 	// Older versions could archive the backing session of a Pin Agent that can still be deleted by ID.
-	if err := r.pinAgents.Agents.Store.DeletePinAgent(ctx, owner, args.ID); err != nil {
+	if err := r.pinAgents.Agents.Delete(ctx, owner, args.ID); err != nil {
 		return r.apiError(err)
 	}
 	if lookupErr == nil {

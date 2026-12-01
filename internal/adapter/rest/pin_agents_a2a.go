@@ -28,8 +28,7 @@ type a2aTokenResponse struct {
 }
 
 func (r *handler) rotatePinAgentToken(ctx context.Context, args resourceID) (a2aTokenResponse, error) {
-	raw, hash := pinagent.GenerateToken("a2a_")
-	agent, err := r.pinAgents.Agents.Store.RotatePinAgentA2AToken(ctx, auth.CurrentUser(ctx).ID, args.ID, hash)
+	agent, raw, err := r.pinAgents.Agents.RotateA2AToken(ctx, auth.CurrentUser(ctx).ID, args.ID)
 	if err != nil {
 		return a2aTokenResponse{}, r.apiError(err)
 	}

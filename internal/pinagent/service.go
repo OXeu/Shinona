@@ -17,6 +17,14 @@ type Service struct {
 	NewID func() string
 }
 
+func (s Service) List(ctx context.Context, owner string) ([]Agent, error) {
+	return s.Store.ListPinAgents(ctx, owner)
+}
+
+func (s Service) Get(ctx context.Context, owner, id string) (Agent, error) {
+	return s.Store.GetPinAgent(ctx, owner, id)
+}
+
 func (s Service) Create(ctx context.Context, owner string, draft AgentDraft) (Agent, string, error) {
 	if err := validateDraft(&draft); err != nil {
 		return Agent{}, "", err
@@ -52,6 +60,19 @@ func (s Service) Update(ctx context.Context, owner, id string, draft AgentDraft)
 		return Agent{}, err
 	}
 	return s.Store.UpdatePinAgent(ctx, owner, id, draft)
+}
+
+func (s Service) Delete(ctx context.Context, owner, id string) error {
+	return s.Store.DeletePinAgent(ctx, owner, id)
+}
+
+func (s Service) RotateA2AToken(ctx context.Context, owner, id string) (Agent, string, error) {
+	raw, hash := GenerateToken("a2a_")
+	agent, err := s.Store.RotatePinAgentA2AToken(ctx, owner, id, hash)
+	if err != nil {
+		return Agent{}, "", err
+	}
+	return agent, raw, nil
 }
 
 func validateDraft(draft *AgentDraft) error {
