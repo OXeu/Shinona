@@ -57,7 +57,8 @@ func savedPiSummary(message agent.AgentMessage) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	summary, ok := strings.CutPrefix(block.Text, "The conversation history before this point was compacted into the following summary:\n\n<summary>\n")
+	const prefix = "The conversation history before this point was compacted into the following summary:\n\n<summary>\n"
+	summary, ok := strings.CutPrefix(block.Text, prefix)
 	if !ok {
 		return "", false
 	}
@@ -149,14 +150,18 @@ func conversationHistory(exchanges []run.Exchange, fallbackModel ai.Model) (sess
 		}
 	}
 	for _, exchange := range exchanges {
+		prompt := exchange.Prompt
+		if exchange.System != nil {
+			prompt = run.FormatSystemMessageXML(exchange.System, prompt)
+		}
 		if len(exchange.Images) > 0 {
-			content := ai.ContentList{ai.TextContent{Text: exchange.Prompt}}
+			content := ai.ContentList{ai.TextContent{Text: prompt}}
 			for _, image := range imageBlocks(exchange.Images) {
 				content = append(content, image)
 			}
 			history = append(history, ai.UserMessage{Content: content})
-		} else if exchange.Prompt != "" {
-			history = append(history, ai.NewUserText(exchange.Prompt, 0))
+		} else if prompt != "" {
+			history = append(history, ai.NewUserText(prompt, 0))
 		}
 		if len(exchange.AgentMessages) > 0 {
 			var err error

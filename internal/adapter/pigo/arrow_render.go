@@ -46,9 +46,11 @@ func arrowRenderTool() agent.AgentTool {
 		Description: "Display a custom interactive ArrowJS view in the conversation. " +
 			"Provide source as JavaScript (" + arrowView.ScriptFile + ") with a default export from the html tagged template, " +
 			"and summary as a concise text equivalent. " +
-			"Import html, reactive, and component from " + arrowView.ModuleName + ". You can compose HTML and inline SVG and use reactive state and events. " +
+			"Import html, reactive, and component from " + arrowView.ModuleName + ". " +
+			"You can compose HTML and inline SVG and use reactive state and events. " +
 			"For example: import { html, reactive } from '" + arrowView.ModuleName + "'; " + arrowView.Example + " " +
-			"Provide optional css for custom styling. Use var() with the available theme variables " + strings.Join(arrowView.ThemeTokens, ", ") + ". " +
+			"Provide optional css for custom styling. Use var() with the available theme variables " +
+			strings.Join(arrowView.ThemeTokens, ", ") + ". " +
 			"Use self-contained data. The view cannot access network, storage, the parent page, or agent tools.",
 		Parameters: toolParameters(ai.Prop("source", ai.String()), ai.Prop("summary", ai.String()), ai.Opt("css", ai.String())),
 		Execute: func(_ context.Context, _ string, args map[string]any, _ agent.ToolUpdateFunc) (agent.AgentToolResult, error) {

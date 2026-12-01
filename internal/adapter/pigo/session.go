@@ -127,7 +127,11 @@ func (a *Agent) runSession(ctx context.Context, input run.Input, model ai.Model,
 }
 
 func userMessage(input run.Input) ai.UserMessage {
-	content := ai.ContentList{ai.TextContent{Text: input.Prompt}}
+	prompt := input.Prompt
+	if system := input.Payload.System; system != nil {
+		prompt = run.FormatSystemMessageXML(system, prompt)
+	}
+	content := ai.ContentList{ai.TextContent{Text: prompt}}
 	for _, image := range imageBlocks(input.Payload.Images) {
 		content = append(content, image)
 	}

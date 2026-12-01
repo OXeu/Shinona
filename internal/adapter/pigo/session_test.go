@@ -92,7 +92,8 @@ func TestPiDeliversSteeringBatchesAcrossModelRequests(t *testing.T) {
 	}
 	service := run.NewService(repo.RunStores(), resolve, uuid.NewString, controls, nil, run.DefaultWorkspaceTimeouts())
 	const owner, prompt = "owner", "Inspect the test."
-	if _, err := repo.Accounts.OAuthUser(lifetime, auth.Identity{Issuer: "https://fixture.example.test", Subject: owner, Email: "owner@example.test"}, owner); err != nil {
+	identity := auth.Identity{Issuer: "https://fixture.example.test", Subject: owner, Email: "owner@example.test"}
+	if _, err := repo.Accounts.OAuthUser(lifetime, identity, owner); err != nil {
 		t.Fatal(err)
 	}
 	session, err := service.CreateSession(lifetime, owner, "")
@@ -146,7 +147,8 @@ func TestPiDeliversSteeringBatchesAcrossModelRequests(t *testing.T) {
 
 	assertRequest(prompt)
 	steer("First tool instruction.", "Second tool instruction.")
-	reply(`{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read","arguments":"{\"path\":\"test.txt\"}"}}]},"finish_reason":"tool_calls"}]}`)
+	reply(`{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function",` +
+		`"function":{"name":"read","arguments":"{\"path\":\"test.txt\"}"}}]},"finish_reason":"tool_calls"}]}`)
 	assertRequest(prompt, "First tool instruction.", "Second tool instruction.")
 	steer("First follow-up.", "Second follow-up.")
 	reply(`{"choices":[{"index":0,"delta":{"content":"Initial answer."},"finish_reason":"stop"}]}`)

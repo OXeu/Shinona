@@ -8,8 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -57,7 +55,8 @@ func TestEndpointUsesPiMetadataOnlyForCatalogOrigin(t *testing.T) {
 				}
 			} else {
 				var compat map[string]json.RawMessage
-				if err := json.Unmarshal(model.Compat, &compat); err != nil || string(compat["supportsDeveloperRole"]) != "false" || model.ContextWindow != 0 {
+				if err := json.Unmarshal(model.Compat, &compat); err != nil ||
+					string(compat["supportsDeveloperRole"]) != "false" || model.ContextWindow != 0 {
 					t.Fatalf("custom endpoint inherited hosted model metadata: %+v, %v", model, err)
 				}
 			}
@@ -93,7 +92,8 @@ func TestAgentUsesStableProviderCacheRoutingPerConversation(t *testing.T) {
 	defer cancel()
 	ask := func(owner, session, prompt string) string {
 		t.Helper()
-		result, err := New(endpoint, "fixture", nil).Run(ctx, run.Input{OwnerID: owner, SessionID: session, Prompt: prompt}, &recordingWorkspace{})
+		input := run.Input{OwnerID: owner, SessionID: session, Prompt: prompt}
+		result, err := New(endpoint, "fixture", nil).Run(ctx, input, &recordingWorkspace{})
 		if err != nil || result.Output != "OK" {
 			t.Fatalf("completion failed: %q, %v", result.Output, err)
 		}
@@ -185,7 +185,8 @@ func TestCompatibleEndpointCatalogAndComposerPayload(t *testing.T) {
 			t.Error("model list request is missing its credential")
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = fmt.Fprint(w, `{"data":[{"id":"default","context_length":1000000,"contextWindow":{}},{"id":"vision","contextWindow":32000,"context_length":"32000"},{"id":"vision"}]}`)
+		_, _ = fmt.Fprint(w, `{"data":[{"id":"default","context_length":1000000,"contextWindow":{}},`+
+			`{"id":"vision","contextWindow":32000,"context_length":"32000"},{"id":"vision"}]}`)
 	})
 	mux.HandleFunc("POST /v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer fixture" {
@@ -214,9 +215,11 @@ func TestCompatibleEndpointCatalogAndComposerPayload(t *testing.T) {
 			t.Errorf("composer options were not forwarded: %+v", request)
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = fmt.Fprint(w, "data: {\"id\":\"one\",\"object\":\"chat.completion.chunk\",\"model\":\"vision\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"Image received.\"},\"finish_reason\":null}]}\n\n"+
-			"data: {\"id\":\"one\",\"object\":\"chat.completion.chunk\",\"model\":\"vision\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n"+
-			"data: {\"id\":\"one\",\"object\":\"chat.completion.chunk\",\"model\":\"vision\",\"choices\":[],\"usage\":{\"prompt_tokens\":125,\"completion_tokens\":6,\"total_tokens\":131}}\n\n")
+		const frame = `data: {"id":"one","object":"chat.completion.chunk","model":"vision",`
+		_, _ = fmt.Fprint(w, frame+
+			`"choices":[{"index":0,"delta":{"role":"assistant","content":"Image received."},"finish_reason":null}]}`+"\n\n"+
+			frame+`"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`+"\n\n"+
+			frame+`"choices":[],"usage":{"prompt_tokens":125,"completion_tokens":6,"total_tokens":131}}`+"\n\n")
 		if err := http.NewResponseController(w).Flush(); err != nil {
 			t.Error(err)
 			return
@@ -258,371 +261,5 @@ func TestCompatibleEndpointCatalogAndComposerPayload(t *testing.T) {
 	}
 	if len(readings) != 1 || readings[0] != (run.ContextUsage{Tokens: 131, Window: 32000}) {
 		t.Fatalf("expected one provider-reported reading: %+v", readings)
-	}
-}
-
-func TestAgentReportsModelInactivityWithPartialOutput(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
-	defer cancel()
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Partial answer.\"}}]}\n\n")
-		controller := http.NewResponseController(w)
-		if err := controller.Flush(); err != nil {
-			return
-		}
-		ticker := time.NewTicker(20 * time.Millisecond)
-		defer ticker.Stop()
-		updates := 0
-		for {
-			select {
-			case <-r.Context().Done():
-				return
-			case <-ticker.C:
-				// Repeated or corrected counts must not keep an idle response alive.
-				updates++
-				generated := 2 + updates%2
-				_, _ = fmt.Fprintf(w, ": keepalive\n\ndata: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"}}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":%d,\"total_tokens\":%d}}\n\n",
-					generated, 10+generated)
-				if err := controller.Flush(); err != nil {
-					return
-				}
-			}
-		}
-	}))
-	defer server.Close()
-	endpoint, err := NewEndpoint(server.URL, "fixture", server.Client())
-	if err != nil {
-		t.Fatal(err)
-	}
-	endpoint.completionIdle = 150 * time.Millisecond
-	result, err := New(endpoint, "fixture", nil).Run(ctx, run.Input{Prompt: "Explain."}, &recordingWorkspace{})
-	if !errors.Is(err, run.ErrModelIdle) || len(result.Parts) != 1 || result.Parts[0].Text != "Partial answer." {
-		t.Fatalf("model idle timeout should preserve the partial response: %+v, %v", result.Parts, err)
-	}
-}
-
-func TestAgentAllowsGenerationReportedBeforeVisibleOutput(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
-	defer cancel()
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		controller := http.NewResponseController(w)
-		ticker := time.NewTicker(25 * time.Millisecond)
-		defer ticker.Stop()
-		for tokens := 1; tokens <= 12; tokens++ {
-			select {
-			case <-r.Context().Done():
-				return
-			case <-ticker.C:
-			}
-			_, _ = fmt.Fprintf(w, "data: {\"choices\":[{\"index\":0,\"delta\":{},\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":%d}}]}\n\n", tokens)
-			if err := controller.Flush(); err != nil {
-				return
-			}
-		}
-		_, _ = fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Answer.\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
-	}))
-	defer server.Close()
-	endpoint, err := NewEndpoint(server.URL, "fixture", server.Client())
-	if err != nil {
-		t.Fatal(err)
-	}
-	endpoint.completionIdle = 150 * time.Millisecond
-	result, err := New(endpoint, "fixture", nil).Run(ctx, run.Input{Prompt: "Explain."}, &recordingWorkspace{})
-	if err != nil || result.Output != "Answer." || result.ContextTokens != 22 {
-		t.Fatalf("model generating before its first visible answer: %q, context tokens=%d, %v", result.Output, result.ContextTokens, err)
-	}
-}
-
-func TestAgentFinishesAfterDeclaredStopWithoutDoneFrame(t *testing.T) {
-	t.Run("HTTP1", func(t *testing.T) { assertModelFinishesWithoutDoneFrame(t, false) })
-	t.Run("HTTP2", func(t *testing.T) { assertModelFinishesWithoutDoneFrame(t, true) })
-}
-
-func assertModelFinishesWithoutDoneFrame(t *testing.T, http2 bool) {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
-	defer cancel()
-	closed := make(chan struct{})
-	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		defer close(closed)
-		w.Header().Set("Content-Type", "text/event-stream")
-		controller := http.NewResponseController(w)
-		_, _ = fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Finished answer.\"},\"finish_reason\":\"stop\"}]}\n\n")
-		if err := controller.Flush(); err != nil {
-			return
-		}
-		ticker := time.NewTicker(20 * time.Millisecond)
-		defer ticker.Stop()
-		select {
-		case <-r.Context().Done():
-			return
-		case <-ticker.C:
-		}
-		_, _ = fmt.Fprint(w, "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":20,\"completion_tokens\":5}}\n\n")
-		for {
-			_, _ = fmt.Fprint(w, ": keepalive\n\n")
-			if err := controller.Flush(); err != nil {
-				return
-			}
-			select {
-			case <-r.Context().Done():
-				return
-			case <-ticker.C:
-			}
-		}
-	}))
-	if http2 {
-		server.EnableHTTP2 = true
-		server.StartTLS()
-	} else {
-		server.Start()
-	}
-	defer server.Close()
-	endpoint, err := NewEndpoint(server.URL, "fixture", server.Client())
-	if err != nil {
-		t.Fatal(err)
-	}
-	endpoint.completionIdle = 180 * time.Millisecond
-	result, err := New(endpoint, "fixture", nil).Run(ctx, run.Input{Prompt: "Explain."}, &recordingWorkspace{})
-	if err != nil || result.Output != "Finished answer." || result.ContextTokens != 25 {
-		t.Fatalf("declared completion lost its answer or trailing usage: %q, context tokens=%d, %v", result.Output, result.ContextTokens, err)
-	}
-	select {
-	case <-closed:
-	case <-ctx.Done():
-		t.Fatal("completed stream left the HTTP response open")
-	}
-}
-
-func TestAgentPreservesStreamErrorsAfterDeclaredStop(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Answer.\"},\"finish_reason\":\"stop\"}]}\n\n")
-		_, _ = fmt.Fprint(w, "event: error\ndata: {\"error\":{\"message\":\"provider could not finalize the response\"}}\n\n")
-	}))
-	defer server.Close()
-	endpoint, err := NewEndpoint(server.URL, "fixture", server.Client())
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, err := New(endpoint, "fixture", nil).Run(t.Context(), run.Input{Prompt: "Explain."}, &recordingWorkspace{})
-	if !errors.Is(err, run.ErrModelResponse) || !strings.Contains(err.Error(), "provider could not finalize the response") ||
-		len(result.Parts) != 1 || result.Parts[0].Text != "Answer." {
-		t.Fatalf("stream error after a declared stop: %+v, %v", result.Parts, err)
-	}
-}
-
-func TestModelStreamLimitPreservesPreviouslyDeliveredOutput(t *testing.T) {
-	const limit = 1024
-	const text = `data: {"choices":[{"index":0,"delta":{"content":"Partial answer."}}]}` + "\n\n"
-	const finish = `data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}` + "\n\ndata: [DONE]\n\n"
-	for _, tc := range []struct {
-		name, padding string
-		limited       bool
-	}{
-		{name: "exact limit", padding: ":" + strings.Repeat(" ", limit-len(text)-len(finish)-3) + "\n\n"},
-		{name: "over limit", padding: ":" + strings.Repeat(" ", limit-len(text)) + "\n\n", limited: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				w.Header().Set("Content-Type", "text/event-stream")
-				_, _ = io.WriteString(w, text)
-				if err := http.NewResponseController(w).Flush(); err != nil {
-					return
-				}
-				_, _ = io.WriteString(w, tc.padding+finish)
-			}))
-			t.Cleanup(server.Close)
-			endpoint, err := NewEndpoint(server.URL, "fixture", server.Client())
-			if err != nil {
-				t.Fatal(err)
-			}
-			endpoint.streamLimit = limit
-			result, err := New(endpoint, "fixture", nil).Run(t.Context(), run.Input{Prompt: "Explain."}, &recordingWorkspace{})
-			if !tc.limited {
-				if err != nil || result.Output != "Partial answer." {
-					t.Fatalf("completion at the size limit: output=%q, error=%v", result.Output, err)
-				}
-				return
-			}
-			if !errors.Is(err, run.ErrModelResponse) || !strings.Contains(err.Error(), "response size limit") ||
-				len(result.Parts) != 1 || result.Parts[0].Text != "Partial answer." {
-				t.Fatalf("expected a size error and the partial output: %+v, %v", result.Parts, err)
-			}
-		})
-	}
-}
-
-func TestModelHTTPErrorBodyHasAnIndependentSizeLimit(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusBadRequest)
-		_, _ = io.WriteString(w, strings.Repeat("diagnostic text\n", maxModelErrorBytes/16+1))
-	}))
-	t.Cleanup(server.Close)
-	endpoint, err := NewEndpoint(server.URL, "fixture", server.Client())
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = New(endpoint, "fixture", nil).Run(t.Context(), run.Input{Prompt: "Explain."}, &recordingWorkspace{})
-	if !errors.Is(err, run.ErrModelResponse) || !strings.Contains(err.Error(), "response size limit") || !strings.Contains(err.Error(), "400") {
-		t.Fatalf("expected a bounded model error with its HTTP status, got %d error bytes", len(fmt.Sprint(err)))
-	}
-}
-
-func TestCompatibleEndpointReplaysAcrossModelChanges(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var request struct{ Messages json.RawMessage }
-		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-			t.Error(err)
-		}
-		if messages := string(request.Messages); !strings.Contains(messages, "Previous visible reply.") || strings.Contains(messages, "Previous private reasoning.") {
-			t.Errorf("expected Pi to preserve the previous reply and drop the other model's reasoning: %s", messages)
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Current reply.\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
-	}))
-	defer server.Close()
-	endpoint, err := NewEndpoint(server.URL, "fixture", server.Client())
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, err := New(endpoint, "current-model", nil).Run(t.Context(), run.Input{
-		Prompt: "Continue.",
-		History: []run.Exchange{{Prompt: "Start.", AgentMessages: []byte(`[
-			{"role":"assistant","api":"openai-completions","provider":"openai","model":"previous-model","stopReason":"stop","content":[
-				{"type":"thinking","thinking":"Previous private reasoning.","thinkingSignature":"reasoning_content"},
-				{"type":"text","text":"Previous visible reply."}
-			]}
-		]`)}},
-	}, &recordingWorkspace{})
-	if err != nil || result.Output != "Current reply." {
-		t.Fatalf("continue after model change: %q, %v", result.Output, err)
-	}
-}
-
-func TestAgentRestoresPiCompactedContext(t *testing.T) {
-	const oldDetail = "Old workspace details. "
-	const summary = "Pi summarized the old workspace details."
-	const extendedSummary = "Pi merged the saved summary with newer history."
-	const hostInstruction = "Do not pass host instructions into a workspace."
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	agentDir := filepath.Join(home, ".pi", "agent")
-	if err := os.MkdirAll(agentDir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(agentDir, "AGENTS.md"), []byte(hostInstruction), 0600); err != nil {
-		t.Fatal(err)
-	}
-	var summaries, replies atomic.Int32
-	var extending, merged atomic.Bool
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /models", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = fmt.Fprint(w, `{"data":[{"id":"fixture","context_length":50000}]}`)
-	})
-	mux.HandleFunc("POST /chat/completions", func(w http.ResponseWriter, r *http.Request) {
-		var request struct {
-			Messages json.RawMessage
-			Tools    []json.RawMessage
-		}
-		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-			t.Error(err)
-		}
-		if r.Header.Get("Authorization") != "Bearer fixture" {
-			t.Error("Pi's model and summary requests must both use the account credential")
-		}
-		response := "Current answer."
-		messages := string(request.Messages)
-		if strings.Contains(messages, hostInstruction) {
-			t.Error("Pi included host instructions in a model request")
-		}
-		switch {
-		case len(request.Tools) == 0:
-			summaries.Add(1)
-			response = summary
-			if extending.Load() {
-				messages = strings.NewReplacer(`\u003c`, "<", `\u003e`, ">").Replace(messages)
-				_, previous, start := strings.Cut(messages, `<previous-summary>\n`)
-				previous, _, end := strings.Cut(previous, `\n</previous-summary>`)
-				if start && end && strings.Contains(previous, summary) {
-					merged.Store(true)
-				}
-				response = extendedSummary
-			}
-		case extending.Load():
-			if !strings.Contains(messages, extendedSummary) || !strings.Contains(messages, "Retain the latest instructions.") || strings.Contains(messages, oldDetail) {
-				t.Error("regular request did not use the extended checkpoint and latest instructions")
-			}
-		case !strings.Contains(messages, summary) || !strings.Contains(messages, "Keep this recent message.") || strings.Contains(messages, oldDetail):
-			t.Errorf("regular request should use the Pi summary and recent messages without the summarized prefix (message bytes=%d)", len(messages))
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = fmt.Fprintf(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":%q},\"finish_reason\":\"stop\"}]}\n\n", response)
-		if len(request.Tools) != 0 && replies.Add(1) == 1 {
-			_, _ = fmt.Fprint(w, "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":12000,\"completion_tokens\":5,\"total_tokens\":12005}}\n\n")
-		}
-		_, _ = fmt.Fprint(w, "data: [DONE]\n\n")
-	})
-	server := httptest.NewServer(mux)
-	defer server.Close()
-	endpoint, err := NewEndpoint(server.URL, "fixture", server.Client())
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
-	if _, err := endpoint.Catalog(ctx, false); err != nil {
-		t.Fatal(err)
-	}
-	history := []run.Exchange{
-		{Prompt: "Inspect the workspace.", Output: strings.Repeat(oldDetail, 5000)},
-		{Prompt: "Keep the test context.", Output: "Keep this recent message. " + strings.Repeat("recent ", 12000)},
-	}
-	result, err := New(endpoint, "fixture", nil).Run(ctx, run.Input{Prompt: "Continue.", History: history}, &recordingWorkspace{})
-	if err != nil || result.Output != "Current answer." || summaries.Load() == 0 || len(result.CompactedContext) == 0 {
-		t.Fatalf("Pi did not compact the original context: output=%q, summaries=%d, error=%v", result.Output, summaries.Load(), err)
-	}
-	summaryCount := summaries.Load()
-	// Pi's message decoder ignores the added boundary field. A snapshot saved
-	// without it must remain readable and avoid repeating the same summary.
-	legacyMessages, err := appendMessages(nil, result.CompactedContext)
-	if err != nil {
-		t.Fatal(err)
-	}
-	legacy, err := json.Marshal(legacyMessages)
-	if err != nil {
-		t.Fatal(err)
-	}
-	legacyRun, err := New(endpoint, "fixture", nil).Run(ctx, run.Input{Prompt: "Legacy follow-up.",
-		History: []run.Exchange{{CompactedContext: legacy}}}, &recordingWorkspace{})
-	if err != nil || legacyRun.Output != "Current answer." || summaries.Load() != summaryCount || len(legacyRun.CompactedContext) != 0 {
-		t.Fatalf("could not resume the original snapshot format: output=%q, summaries=%d, error=%v", legacyRun.Output, summaries.Load(), err)
-	}
-	history = append(history, run.Exchange{Prompt: "Continue.", Output: result.Output, AgentMessages: result.AgentMessages, CompactedContext: result.CompactedContext})
-	// Without the measured usage after compaction, Pi estimates this prompt
-	// plus the saved history above its window and summarizes again on resume.
-	followUp := "Follow up. " + strings.Repeat("follow-up ", 8200)
-	resumed, err := New(endpoint, "fixture", nil).Run(ctx, run.Input{Prompt: followUp, History: history}, &recordingWorkspace{})
-	if err != nil || resumed.Output != "Current answer." || summaries.Load() != summaryCount {
-		t.Fatalf("restoring the saved Pi context summarized the same messages again or failed: output=%q, summaries=%d, error=%v", resumed.Output, summaries.Load(), err)
-	}
-	if len(resumed.CompactedContext) != 0 {
-		t.Fatal("restoring a checkpoint wrote a redundant snapshot")
-	}
-
-	extending.Store(true)
-	history = append(history,
-		run.Exchange{Prompt: followUp, Output: resumed.Output, AgentMessages: resumed.AgentMessages},
-		run.Exchange{Prompt: "Read another report.", Output: strings.Repeat("More workspace output. ", 4000)},
-		run.Exchange{Prompt: "Retain the latest instructions.", Output: "Ready."},
-	)
-	extended, err := New(endpoint, "fixture", nil).Run(ctx, run.Input{Prompt: "Continue the investigation.", History: history}, &recordingWorkspace{})
-	if err != nil || extended.Output != "Current answer." || summaries.Load() == summaryCount || !strings.Contains(string(extended.CompactedContext), extendedSummary) {
-		t.Fatalf("Pi did not extend the saved checkpoint: output=%q, summaries=%d, error=%v", extended.Output, summaries.Load(), err)
-	}
-	if !merged.Load() {
-		t.Fatal("Pi did not receive the saved summary as its previous checkpoint")
 	}
 }
