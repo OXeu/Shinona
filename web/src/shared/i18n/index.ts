@@ -1,18 +1,25 @@
-import { readonly, ref } from 'vue'
+import { readonly, ref, shallowRef } from 'vue'
 
 import { defaultLocale, interpolate, isLocale, languageTags, preferredLocale } from './locale'
 import type { Locale } from './locale'
-import en_US from './locales/en_US.json'
-import zh_CN from './locales/zh_CN.json'
-import zh_HK from './locales/zh_HK.json'
+import type en_US from './locales/en_US.json'
 
 export { localeOptions } from './locale'
 
 export type MessageKey = keyof typeof en_US
 
-const catalogs: Record<Locale, Record<MessageKey, string>> = { en_US, zh_CN, zh_HK }
+type Catalog = Record<MessageKey, string>
+
+const loaders: Record<Locale, () => Promise<{ default: Catalog }>> = {
+  en_US: () => import('./locales/en_US.json'),
+  zh_CN: () => import('./locales/zh_CN.json'),
+  zh_HK: () => import('./locales/zh_HK.json'),
+}
+const catalogs: Partial<Record<Locale, Promise<Catalog | undefined>>> = {}
 const storageKey = 'shinona.locale'
 const current = ref<Locale>(defaultLocale)
+const catalog = shallowRef<Partial<Catalog>>({})
+let loadToken = 0
 
 export const locale = readonly(current)
 
@@ -21,28 +28,46 @@ export function languageTag() {
 }
 
 export function t(key: MessageKey, values: Record<string, string | number> = {}): string {
-  const message = catalogs[current.value][key]
-  return interpolate(message, values)
+  return interpolate(catalog.value[key] ?? key, values)
 }
 
-function applyLocale(value: Locale) {
+function loadCatalog(value: Locale) {
+  return catalogs[value] ??= loaders[value]().then(({ default: messages }) => messages).catch(() => {
+    delete catalogs[value]
+    return undefined
+  })
+}
+
+function applyLocale(value: Locale, messages: Catalog) {
+  document.documentElement.lang = languageTags[value]
+  catalog.value = messages
   current.value = value
-  document.documentElement.lang = languageTag()
 }
 
-export function initializeLocale() {
+export async function initializeLocale(): Promise<void> {
+  const token = ++loadToken
+  document.documentElement.lang = languageTag()
   let saved: string | null = null
   try {
     saved = window.localStorage.getItem(storageKey)
   } catch {
     // Browsers may block access to storage.
   }
-  applyLocale(isLocale(saved) ? saved : preferredLocale(navigator.languages))
+  let next = isLocale(saved) ? saved : preferredLocale(navigator.languages)
+  let messages = await loadCatalog(next)
+  if (!messages && next !== defaultLocale && token === loadToken) {
+    next = defaultLocale
+    messages = await loadCatalog(next)
+  }
+  if (messages && token === loadToken) applyLocale(next, messages)
 }
 
-export function setLocale(value: string) {
+export async function setLocale(value: string): Promise<void> {
   if (!isLocale(value)) return
-  applyLocale(value)
+  const token = ++loadToken
+  const messages = await loadCatalog(value)
+  if (!messages || token !== loadToken) return
+  applyLocale(value, messages)
   try {
     window.localStorage.setItem(storageKey, value)
   } catch {
