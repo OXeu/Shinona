@@ -11,7 +11,7 @@ import (
 func (r *AccountStore) DeleteAccount(ctx context.Context, actor, target string) error {
 	done := r.sessions.change("", target)
 	defer done()
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return r.transaction(ctx, func(tx *gorm.DB) error {
 		if err := ensureAdmin(tx, actor); err != nil {
 			return err
 		}

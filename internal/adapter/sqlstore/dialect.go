@@ -28,11 +28,11 @@ func foreignKeyViolation(db *gorm.DB, err error) bool {
 	}
 	switch engineOf(db) {
 	case engineMySQL:
-		var mysqlErr *mysqldriver.MySQLError
-		return errors.As(err, &mysqlErr) && (mysqlErr.Number == errMySQLNoReferencedRow || mysqlErr.Number == errMySQLRowIsReferenced)
+		mysqlErr, ok := errors.AsType[*mysqldriver.MySQLError](err)
+		return ok && (mysqlErr.Number == errMySQLNoReferencedRow || mysqlErr.Number == errMySQLRowIsReferenced)
 	case enginePostgres:
-		var postgresErr *pgconn.PgError
-		return errors.As(err, &postgresErr) && postgresErr.Code == errPostgresForeignKey
+		postgresErr, ok := errors.AsType[*pgconn.PgError](err)
+		return ok && postgresErr.Code == errPostgresForeignKey
 	default:
 		return sqliteForeignKeyViolation(err)
 	}
@@ -54,15 +54,13 @@ func lockRows(db *gorm.DB) *gorm.DB {
 const transactionAttempts = 3
 
 func retryableConflict(err error) bool {
-	var mysqlErr *mysqldriver.MySQLError
-	if errors.As(err, &mysqlErr) {
+	if mysqlErr, ok := errors.AsType[*mysqldriver.MySQLError](err); ok {
 		switch mysqlErr.Number {
 		case 1020, 1205, 1213:
 			return true
 		}
 	}
-	var postgresErr *pgconn.PgError
-	if errors.As(err, &postgresErr) {
+	if postgresErr, ok := errors.AsType[*pgconn.PgError](err); ok {
 		switch postgresErr.Code {
 		case "40001", "40P01":
 			return true

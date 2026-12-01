@@ -71,7 +71,8 @@ func (r *ProjectStore) RenameProject(ctx context.Context, ownerID, id, name stri
 		return run.Project{}, run.ErrProject
 	}
 	var project projectRow
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := r.transaction(ctx, func(tx *gorm.DB) error {
+		project = projectRow{}
 		err := tx.Take(&project, "owner_id = ? AND id = ?", ownerID, id).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return run.ErrProject
@@ -99,7 +100,7 @@ func (r *ProjectStore) RemoveProject(ctx context.Context, ownerID, id string) er
 	if id == "" {
 		return run.ErrProject
 	}
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return r.transaction(ctx, func(tx *gorm.DB) error {
 		// The current provider may only have cleaned up one control plane.
 		// Keep any remaining binding until its remote sandbox can be removed.
 		var retained bool

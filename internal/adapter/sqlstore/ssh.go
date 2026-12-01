@@ -53,9 +53,11 @@ func (r *SettingsStore) SSHServer(ctx context.Context, owner, id string) (settin
 }
 
 func (r *SettingsStore) SaveSSHServer(ctx context.Context, owner string, server settings.SSHServer, create bool) error {
-	db := r.db.WithContext(ctx)
 	if create {
-		result := db.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "owner_id"}, {Name: "name"}}, DoNothing: true}).Create(&sshServerRow{
+		conflict := clause.OnConflict{
+			Columns: []clause.Column{{Name: "owner_id"}, {Name: "name"}}, DoNothing: true,
+		}
+		result := r.db.WithContext(ctx).Clauses(conflict).Create(&sshServerRow{
 			OwnerID: owner, ID: server.ID, Name: server.Name, Address: server.Address, User: server.User,
 			HostFingerprint: server.HostFingerprint, Template: server.Template, PrivateKey: server.PrivateKey,
 		})
@@ -64,13 +66,14 @@ func (r *SettingsStore) SaveSSHServer(ctx context.Context, owner string, server 
 		}
 		return result.Error
 	}
-	return db.Transaction(func(tx *gorm.DB) error {
+	return r.transaction(ctx, func(tx *gorm.DB) error {
 		current, err := findSSHServer(tx, owner, server.ID)
 		if err != nil {
 			return err
 		}
 		var duplicates int64
-		if err := tx.Model(&sshServerRow{}).Where("owner_id = ? AND name = ? AND id <> ?", owner, server.Name, server.ID).Count(&duplicates).Error; err != nil {
+		if err := tx.Model(&sshServerRow{}).Where("owner_id = ? AND name = ? AND id <> ?", owner, server.Name, server.ID).
+			Count(&duplicates).Error; err != nil {
 			return err
 		}
 		if duplicates != 0 {

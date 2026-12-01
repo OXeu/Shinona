@@ -53,7 +53,8 @@ func (r *SettingsStore) SettingOverrides(ctx context.Context) (settings.Override
 
 func (r *SettingsStore) SaveSettingOverrides(ctx context.Context, expectedRevision int64, values settings.Values) (bool, error) {
 	var updated bool
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := r.transaction(ctx, func(tx *gorm.DB) error {
+		updated = false
 		result := tx.Exec(`UPDATE instance_state SET settings_revision = settings_revision + 1
 			WHERE id = 1 AND settings_revision = ?`, expectedRevision)
 		if result.Error != nil || result.RowsAffected == 0 {
@@ -78,7 +79,7 @@ func (r *SettingsStore) ModelSettings(ctx context.Context, owner string) (settin
 }
 
 func (r *SettingsStore) SaveModelSettings(ctx context.Context, owner string, values settings.Values) error {
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return r.transaction(ctx, func(tx *gorm.DB) error {
 		if len(values) == 0 {
 			if err := tx.Select("id").Take(&userRow{}, "id = ?", owner).Error; err != nil {
 				return err

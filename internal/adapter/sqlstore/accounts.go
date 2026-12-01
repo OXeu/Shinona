@@ -24,7 +24,8 @@ func (r *AccountStore) UpdateProfile(ctx context.Context, owner string, change a
 	done := r.sessions.change("", owner)
 	defer done()
 	var row userRow
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := r.transaction(ctx, func(tx *gorm.DB) error {
+		row = userRow{}
 		if err := readEnabledAccount(tx, owner, &row); err != nil {
 			return err
 		}

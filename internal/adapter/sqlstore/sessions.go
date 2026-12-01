@@ -42,11 +42,10 @@ func (r *ConversationStore) CreateSession(ctx context.Context, session run.Sessi
 		CustomTitle: session.CustomTitle, TurnCount: session.TurnCount,
 		CreatedAt: session.CreatedAt, UpdatedAt: session.UpdatedAt, Pinned: session.Pinned,
 	}
-	db := r.db.WithContext(ctx)
 	if session.ProjectID == "" {
-		return db.Create(&record).Error
+		return r.db.WithContext(ctx).Create(&record).Error
 	}
-	return db.Transaction(func(tx *gorm.DB) error {
+	return r.transaction(ctx, func(tx *gorm.DB) error {
 		var project projectRow
 		err := tx.Select("id").Take(&project, "owner_id = ? AND id = ?", session.OwnerID, session.ProjectID).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -55,7 +54,8 @@ func (r *ConversationStore) CreateSession(ctx context.Context, session run.Sessi
 		if err != nil {
 			return err
 		}
-		return tx.Create(&record).Error
+		attempt := record
+		return tx.Create(&attempt).Error
 	})
 }
 

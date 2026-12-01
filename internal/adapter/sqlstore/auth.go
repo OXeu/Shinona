@@ -94,7 +94,7 @@ func (r *AccountStore) DeleteSession(ctx context.Context, key string) error {
 }
 
 func (r *AccountStore) SaveFlow(ctx context.Context, flow auth.Flow, now time.Time) error {
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return r.transaction(ctx, func(tx *gorm.DB) error {
 		if err := tx.Where("expires_at <= ?", now).Delete(&flowRow{}).Error; err != nil {
 			return err
 		}
@@ -105,7 +105,8 @@ func (r *AccountStore) SaveFlow(ctx context.Context, flow auth.Flow, now time.Ti
 
 func (r *AccountStore) ConsumeFlow(ctx context.Context, key string, now time.Time) (*auth.Flow, error) {
 	var flow *auth.Flow
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := r.transaction(ctx, func(tx *gorm.DB) error {
+		flow = nil
 		var records []flowRow
 		if err := tx.Where("flow_key = ? AND expires_at > ?", key, now).Limit(1).Find(&records).Error; err != nil {
 			return err

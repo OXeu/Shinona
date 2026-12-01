@@ -53,7 +53,7 @@ func (r *SettingsStore) SaveMCPConfig(ctx context.Context, owner string, config 
 	if err := config.Validate(); err != nil {
 		return err
 	}
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return r.transaction(ctx, func(tx *gorm.DB) error {
 		if len(config) == 0 {
 			if err := tx.Select("id").Take(&userRow{}, "id = ?", owner).Error; err != nil {
 				return err
