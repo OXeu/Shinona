@@ -43,10 +43,6 @@ type workspaceChangesResponse struct {
 	Selection workspaceSelection `json:"selection"`
 }
 
-var errWorkspaceSelection = codedError{
-	errors.New("the workspace selection changed, review the current changes"), "WORKSPACE_SELECTION_CHANGED",
-}
-
 func (r *handler) WorkspaceRoot(ctx context.Context, args workspaceArgs) (string, error) {
 	selection, err := r.service.WorkspaceSelection(ctx, auth.CurrentUser(ctx).ID, args.SessionID)
 	return selection.Root, r.apiError(err)
@@ -174,10 +170,7 @@ func (r *handler) WorkspacePreview(_ context.Context, args struct {
 }
 
 func (r *handler) workspaceDiff(id, path string, requestedRevision *string) (peekWork, error) {
-	revision := ""
-	if requestedRevision != nil {
-		revision = *requestedRevision
-	}
+	revision := stringValue(requestedRevision)
 	if revision == "" && !validWorkspacePath(path) || revision != "" && !validWorkspaceRevision(revision) {
 		return nil, r.workspaceError(workspace.ErrPath)
 	}
@@ -223,32 +216,4 @@ func (r *handler) CommitWorkspace(_ context.Context, args struct {
 		})
 		return hash, r.workspaceError(err)
 	}), nil
-}
-
-var errWorkspaceRoot = codedError{run.ErrWorkspaceRoot, "WORKSPACE_INVALID_ROOT"}
-
-// workspaceError maps a workspace failure to its stable API error code.
-func (r *handler) workspaceError(err error) error {
-	switch {
-	case err == nil:
-		return nil
-	case errors.Is(err, errWorkspaceRoot), errors.Is(err, run.ErrWorkspaceRoot):
-		return errWorkspaceRoot
-	case errors.Is(err, errWorkspaceSelection):
-		return errWorkspaceSelection
-	case errors.Is(err, run.ErrWorkspaceUnavailable):
-		return codedError{run.ErrWorkspaceUnavailable, "WORKSPACE_UNAVAILABLE"}
-	case errors.Is(err, run.ErrWorkspaceBusy):
-		return codedError{run.ErrWorkspaceBusy, "WORKSPACE_BUSY"}
-	case errors.Is(err, workspace.ErrRepository):
-		return codedError{workspace.ErrRepository, "WORKSPACE_NO_REPOSITORY"}
-	case errors.Is(err, workspace.ErrPath):
-		return codedError{workspace.ErrPath, "WORKSPACE_INVALID_PATH"}
-	case errors.Is(err, workspace.ErrBinary):
-		return codedError{workspace.ErrBinary, "WORKSPACE_BINARY_FILE"}
-	case errors.Is(err, workspace.ErrCommit):
-		return codedError{workspace.ErrCommit, "WORKSPACE_COMMIT_FAILED"}
-	default:
-		return r.apiError(err)
-	}
 }

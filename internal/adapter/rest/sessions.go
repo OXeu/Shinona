@@ -105,24 +105,10 @@ func publicTurn(item run.Run) turnResponse {
 	return turnResponse{
 		ID: item.ID, Sequence: item.Sequence, Prompt: item.Prompt, System: item.Payload.System, Status: item.Status,
 		Policy: optionalPolicy(item.Policy), Output: item.Output, Parts: parts,
-		Model: item.Payload.Options.Model, Attachments: attachments, Steering: nonNil(item.Steering),
+		Model: item.Payload.Options.Model, Attachments: attachments, Steering: nonNilSlice(item.Steering),
 		ContextTokens: item.ContextTokens, ContextWindow: item.ContextWindow, TokenUsage: item.TokenUsage,
 		LiveContext: liveContext, CreatedAt: item.CreatedAt, StartedAt: item.StartedAt, UpdatedAt: item.UpdatedAt,
 	}
-}
-
-func nonNil[T any](items []T) []T {
-	if items == nil {
-		return []T{}
-	}
-	return items
-}
-
-func optionalPolicy(value sandbox.Policy) *sandbox.Policy {
-	if value == "" {
-		return nil
-	}
-	return &value
 }
 
 type transcriptRequest struct {
@@ -233,7 +219,7 @@ func (r *handler) writeTranscriptFailure(c *gin.Context, err error) {
 func (r *handler) createSession(ctx context.Context, args struct {
 	ProjectID *string `json:"projectId"`
 }) (sessionSummary, error) {
-	item, err := r.service.CreateSession(ctx, auth.CurrentUser(ctx).ID, value(args.ProjectID))
+	item, err := r.service.CreateSession(ctx, auth.CurrentUser(ctx).ID, stringValue(args.ProjectID))
 	return publicSession(item), r.apiError(err)
 }
 
@@ -262,7 +248,7 @@ func (r *handler) markSessionRead(ctx context.Context, args struct {
 	Through   int     `json:"through"`
 	ThroughID *string `json:"throughId"`
 }) error {
-	err := r.service.MarkSessionRead(ctx, auth.CurrentUser(ctx).ID, args.ID, args.Through, value(args.ThroughID))
+	err := r.service.MarkSessionRead(ctx, auth.CurrentUser(ctx).ID, args.ID, args.Through, stringValue(args.ThroughID))
 	return r.apiError(err)
 }
 
@@ -309,7 +295,7 @@ func (r *handler) RetryTurn(ctx context.Context, args struct {
 	if err != nil {
 		return turnResponse{}, r.apiError(err)
 	}
-	retry := run.RetryOptions{Model: value(args.Model)}
+	retry := run.RetryOptions{Model: stringValue(args.Model)}
 	if model := strings.TrimSpace(retry.Model); defaults.CustomTools && model != "" {
 		defaults.Model = model
 	}
@@ -337,7 +323,7 @@ type sandboxSettings struct {
 
 func (r *handler) SandboxSettings(ctx context.Context) (sandboxSettings, error) {
 	settings, err := r.service.Settings(ctx, auth.CurrentUser(ctx).ID)
-	return sandboxSettings{Available: nonNil(settings.Available), Selected: optionalPolicy(settings.Selected)}, r.apiError(err)
+	return sandboxSettings{Available: nonNilSlice(settings.Available), Selected: optionalPolicy(settings.Selected)}, r.apiError(err)
 }
 
 func (r *handler) setSandboxPolicy(ctx context.Context, args struct {
@@ -347,5 +333,5 @@ func (r *handler) setSandboxPolicy(ctx context.Context, args struct {
 		return sandboxSettings{}, r.apiError(run.ErrPolicy)
 	}
 	settings, err := r.service.SetPolicy(ctx, auth.CurrentUser(ctx).ID, args.Policy)
-	return sandboxSettings{Available: nonNil(settings.Available), Selected: optionalPolicy(settings.Selected)}, r.apiError(err)
+	return sandboxSettings{Available: nonNilSlice(settings.Available), Selected: optionalPolicy(settings.Selected)}, r.apiError(err)
 }

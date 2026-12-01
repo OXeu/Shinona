@@ -2,7 +2,6 @@ package rest
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/OXeu/shinona/internal/settings"
@@ -31,12 +30,8 @@ func (r *handler) ResetMCPSettings(ctx context.Context) (settings.MCPSettings, e
 }
 
 func (r *handler) mcpError(action string, err error) error {
-	if err == nil {
-		return nil
-	}
-	if invalid, ok := errors.AsType[*settings.ValidationError](err); ok {
-		return codedError{err, invalid.Code}
-	}
-	r.logger.Error("MCP settings request failed", "operation", action, "error", err)
-	return fmt.Errorf("could not %s MCP settings", action)
+	return settingsError(err, func(err error) error {
+		r.logger.Error("MCP settings request failed", "operation", action, "error", err)
+		return fmt.Errorf("could not %s MCP settings", action)
+	})
 }

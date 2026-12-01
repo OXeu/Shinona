@@ -76,8 +76,9 @@ func (r *handler) publicPinAgent(agent pinagent.Agent) pinAgentResponse {
 	return pinAgentResponse{
 		ID: agent.ID, SessionID: agent.SessionID, ProjectID: projectID, Name: agent.Name, Description: agent.Description,
 		SystemPrompt: agent.SystemPrompt, Model: agent.Model, Thinking: agent.Thinking,
-		EnabledTools: nonNil(agent.EnabledTools), EnabledPlugins: nonNil(agent.EnabledPlugins), MCPServers: nonNil(agent.MCPServers),
-		CardURL: cardURL, A2AEndpointURL: endpointURL, Active: agent.Active, Unread: agent.Unread, TurnCount: agent.TurnCount,
+		EnabledTools: nonNilSlice(agent.EnabledTools), EnabledPlugins: nonNilSlice(agent.EnabledPlugins),
+		MCPServers: nonNilSlice(agent.MCPServers),
+		CardURL:    cardURL, A2AEndpointURL: endpointURL, Active: agent.Active, Unread: agent.Unread, TurnCount: agent.TurnCount,
 		CreatedAt: agent.CreatedAt, UpdatedAt: agent.UpdatedAt,
 	}
 }
@@ -186,8 +187,8 @@ func (r *handler) createPinAgent(ctx context.Context, input pinAgentInput) (crea
 	raw, hash := pinagent.GenerateToken("a2a_")
 	agent := pinagent.Agent{
 		ID: uuid.NewString(), OwnerID: auth.CurrentUser(ctx).ID, SessionID: uuid.NewString(),
-		Name: *draft.Name, Description: value(draft.Description), ProjectID: value(draft.ProjectID),
-		SystemPrompt: value(draft.SystemPrompt), Model: value(draft.Model), Thinking: value(draft.Thinking),
+		Name: *draft.Name, Description: stringValue(draft.Description), ProjectID: stringValue(draft.ProjectID),
+		SystemPrompt: stringValue(draft.SystemPrompt), Model: stringValue(draft.Model), Thinking: stringValue(draft.Thinking),
 		EnabledTools: run.BuiltinTools, A2ATokenHash: hash,
 	}
 	if draft.EnabledTools != nil {

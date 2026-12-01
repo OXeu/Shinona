@@ -43,7 +43,7 @@ type a2aTargetsResponse struct {
 
 func (r *handler) pinAgentTargets(ctx context.Context, args resourceID) (a2aTargetsResponse, error) {
 	targets, err := r.pinAgents.A2A.ListTargets(ctx, auth.CurrentUser(ctx).ID, args.ID)
-	return a2aTargetsResponse{Targets: nonNil(targets)}, r.apiError(err)
+	return a2aTargetsResponse{Targets: nonNilSlice(targets)}, r.apiError(err)
 }
 
 func (r *handler) setPinAgentTarget(ctx context.Context, args struct {
@@ -75,7 +75,7 @@ type a2aPeerID struct {
 
 func (r *handler) listA2APeers(ctx context.Context) (a2aPeersResponse, error) {
 	peers, err := r.pinAgents.A2A.ListPeers(ctx, auth.CurrentUser(ctx).ID)
-	return a2aPeersResponse{Peers: nonNil(peers)}, r.apiError(err)
+	return a2aPeersResponse{Peers: nonNilSlice(peers)}, r.apiError(err)
 }
 
 func (r *handler) addA2APeer(ctx context.Context, args struct {

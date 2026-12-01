@@ -52,12 +52,8 @@ func (r *handler) ModelSettings(ctx context.Context) ([]settings.Field, error) {
 
 func (r *handler) UpdateModelSettings(ctx context.Context, args struct{ Changes []settingChange }) ([]settings.Field, error) {
 	fields, err := r.app.UpdateModelSettings(ctx, settingChanges(args.Changes))
-	var invalid *settings.ValidationError
-	if errors.As(err, &invalid) {
-		return nil, codedError{err, invalid.Code}
-	}
 	if err != nil {
-		return nil, r.apiError(err)
+		return nil, settingsError(err, r.apiError)
 	}
 	return fields, nil
 }
@@ -74,13 +70,11 @@ func (r *handler) FetchModels(ctx context.Context, args struct {
 		return nil, codedError{errors.New("the model API key exceeds 4096 bytes"), "INVALID_MODEL_API_KEY"}
 	}
 	models, err := r.app.FetchModels(ctx, args.BaseURL, args.APIKey)
-	var invalid *settings.ValidationError
-	if errors.As(err, &invalid) {
-		return nil, codedError{err, invalid.Code}
-	}
 	if err != nil {
-		r.logger.Error("fetch models", "error", err)
-		return nil, codedError{errors.New("could not fetch model catalog"), "MODEL_FETCH_FAILED"}
+		return nil, settingsError(err, func(err error) error {
+			r.logger.Error("fetch models", "error", err)
+			return codedError{errors.New("could not fetch model catalog"), "MODEL_FETCH_FAILED"}
+		})
 	}
 	return models, nil
 }
@@ -150,13 +144,6 @@ func (p turnOptionsInput) withOverrides(options run.Options) run.Options {
 		}
 	}
 	return options
-}
-
-func value(text *string) string {
-	if text == nil {
-		return ""
-	}
-	return *text
 }
 
 func (r *handler) StopRun(ctx context.Context, args struct {

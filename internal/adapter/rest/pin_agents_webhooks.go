@@ -44,7 +44,7 @@ func (r *handler) listWebhooks(ctx context.Context, args resourceID) (pinWebhook
 		return pinWebhooksResponse{}, r.apiError(err)
 	}
 	hooks, err := r.pinAgents.Webhooks.List(ctx, owner, args.ID)
-	return pinWebhooksResponse{Webhooks: nonNil(hooks)}, r.apiError(err)
+	return pinWebhooksResponse{Webhooks: nonNilSlice(hooks)}, r.apiError(err)
 }
 
 func (r *handler) createWebhook(ctx context.Context, args struct {

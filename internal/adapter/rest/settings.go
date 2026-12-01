@@ -33,13 +33,11 @@ func (r *handler) UpdateApplicationSettings(ctx context.Context, args struct{ Ch
 		return nil, codedError{errors.New("administrator access is required"), "ADMIN_REQUIRED"}
 	}
 	fields, err := r.app.Update(ctx, settingChanges(args.Changes))
-	var invalid *settings.ValidationError
-	if errors.As(err, &invalid) {
-		return nil, codedError{err, invalid.Code}
-	}
 	if err != nil {
-		r.logger.Error("save application settings", "error", err)
-		return nil, errors.New("could not save application settings")
+		return nil, settingsError(err, func(err error) error {
+			r.logger.Error("save application settings", "error", err)
+			return errors.New("could not save application settings")
+		})
 	}
 	return fields, nil
 }
