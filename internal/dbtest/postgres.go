@@ -16,7 +16,9 @@ const PostgresDSNVariable = "SHINONA_TEST_POSTGRES_DSN"
 
 func init() {
 	if server := os.Getenv(PostgresDSNVariable); server != "" {
-		Register(EnginePostgres, &postgresProvider{server: server, shared: map[string]sharedPostgres{}, tests: map[testing.TB]map[string]string{}})
+		Register(EnginePostgres, &postgresProvider{
+			server: server, shared: map[string]sharedPostgres{}, tests: map[testing.TB]map[string]string{},
+		})
 	}
 }
 
