@@ -10,8 +10,6 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"google.golang.org/protobuf/encoding/protowire"
-	"google.golang.org/protobuf/proto"
 
 	"github.com/OXeu/shinona/internal/adapter/httpserver"
 	"github.com/OXeu/shinona/internal/adapter/sessiontransfer"
@@ -26,12 +24,6 @@ const (
 	maxFullTranscriptBytes      = 128 << 20
 	fullTranscriptTimeout       = 45 * time.Second
 	transcriptErrorWriteTime    = 2 * time.Second
-)
-
-// Fields of sessionpb.TranscriptPage written around the cached Turn messages.
-const (
-	pageTurnField     = 5
-	pageCompleteField = 6
 )
 
 type transcriptPageKey struct {
@@ -206,7 +198,11 @@ func (r *handler) pagedTranscriptResponse(c *gin.Context, key transcriptPageKey,
 		}
 		c.Header(transcriptSyncTagHeader, key.syncTag)
 	}
-	capture, err := writeEncodedTranscriptProtobuf(c, meta, turns, pageTurnField, pageCompleteField, key.zstd,
+	encoded, err := sessiontransfer.EncodeTranscriptPage(meta, turns)
+	if err != nil {
+		return err
+	}
+	capture, err := writeEncodedTranscriptProtobuf(c, encoded, key.zstd,
 		func(size int, compress bool) bool {
 			return r.transcriptPages != nil && page != nil && !page.Session.Active &&
 				(compress || size <= maxCachedTranscriptResponse)
@@ -217,19 +213,10 @@ func (r *handler) pagedTranscriptResponse(c *gin.Context, key transcriptPageKey,
 	return err
 }
 
-func writeEncodedTranscriptProtobuf(c *gin.Context, meta proto.Message, turns [][]byte,
-	turnField, completeField protowire.Number, zstd bool, shouldCapture func(size int, compress bool) bool,
+func writeEncodedTranscriptProtobuf(c *gin.Context, encoded sessiontransfer.EncodedTranscript,
+	zstd bool, shouldCapture func(size int, compress bool) bool,
 ) (*boundedCapture, error) {
-	header, err := proto.Marshal(meta)
-	if err != nil {
-		return nil, err
-	}
-	var completion [16]byte
-	end := protowire.AppendVarint(protowire.AppendTag(completion[:0], completeField, protowire.VarintType), 1)
-	size := len(header) + len(end)
-	for _, turn := range turns {
-		size += protowire.SizeTag(turnField) + protowire.SizeBytes(len(turn))
-	}
+	size := encoded.Size()
 	compress := zstd && size >= httpserver.MinimumCompressSize
 	var capture *boundedCapture
 	if shouldCapture != nil && shouldCapture(size, compress) {
@@ -238,25 +225,7 @@ func writeEncodedTranscriptProtobuf(c *gin.Context, meta proto.Message, turns []
 	if !compress {
 		c.Header("Content-Length", strconv.Itoa(size))
 	}
-	err = writeTranscriptResponse(c, httpserver.ProtobufMediaType, compress, capture, func(w *bufio.Writer) error {
-		if _, err := w.Write(header); err != nil {
-			return err
-		}
-		var prefix [16]byte
-		for _, turn := range turns {
-			tag := protowire.AppendTag(prefix[:0], turnField, protowire.BytesType)
-			if _, err := w.Write(protowire.AppendVarint(tag, uint64(len(turn)))); err != nil {
-				return err
-			}
-			if _, err := w.Write(turn); err != nil {
-				return err
-			}
-		}
-		// A valid Protobuf field prefix may omit turns. Mark completion
-		// only after the last turn has been written.
-		_, err := w.Write(end)
-		return err
-	})
+	err := writeTranscriptResponse(c, httpserver.ProtobufMediaType, compress, capture, encoded.Write)
 	return capture, err
 }
 
@@ -319,7 +288,9 @@ func (w *transcriptWire) Write(data []byte) (int, error) {
 	return w.writer.Write(data)
 }
 
-func writeTranscriptResponse(c *gin.Context, mediaType string, zstd bool, capture *boundedCapture, write func(*bufio.Writer) error) (err error) {
+func writeTranscriptResponse(
+	c *gin.Context, mediaType string, zstd bool, capture *boundedCapture, write func(io.Writer) error,
+) (err error) {
 	c.Header("Content-Type", mediaType)
 	c.Header("Cache-Control", "private, no-store")
 	wire := transcriptWire{c: c, sink: c.Writer, zstd: zstd}

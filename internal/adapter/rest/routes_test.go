@@ -18,7 +18,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/klauspost/compress/zstd"
-	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/OXeu/shinona/internal/adapter/demo"
@@ -118,6 +117,24 @@ func decodeTranscript(t *testing.T, response *httptest.ResponseRecorder) *sessio
 		t.Fatalf("incomplete transcript: %v", &page)
 	}
 	return &page
+}
+
+func checkTranscriptCompletion(t *testing.T, body []byte, marker proto.Message, partial interface {
+	proto.Message
+	GetComplete() bool
+}) {
+	t.Helper()
+	end, err := proto.Marshal(marker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefix, found := bytes.CutSuffix(body, end)
+	if !found {
+		t.Fatal("response does not end with the completion field")
+	}
+	if err := proto.Unmarshal(prefix, partial); err != nil || partial.GetComplete() {
+		t.Fatalf("response without the final field must decode as incomplete: complete=%t, err=%v", partial.GetComplete(), err)
+	}
 }
 
 func checkCode(t *testing.T, response *httptest.ResponseRecorder, want string) {
@@ -286,22 +303,7 @@ func TestTranscriptPaginationAndHTTPCompression(t *testing.T) {
 	if got := latestResponse.Header().Get("Content-Length"); got != fmt.Sprint(len(rawPage)) {
 		t.Fatalf("unexpected uncompressed page length: %s, body has %d bytes", got, len(rawPage))
 	}
-	for offset := 0; offset < len(rawPage); {
-		_, _, size := protowire.ConsumeField(rawPage[offset:])
-		if size <= 0 {
-			t.Fatalf("invalid transcript field at byte %d: %v", offset, protowire.ParseError(size))
-		}
-		offset += size
-		if offset == len(rawPage) {
-			break
-		}
-		// A response cut at a field boundary can still decode as valid
-		// Protobuf. It must never be advertised as a complete page.
-		var partial sessionpb.TranscriptPage
-		if err := proto.Unmarshal(rawPage[:offset], &partial); err != nil || partial.GetComplete() {
-			t.Fatalf("transcript prefix at byte %d was accepted as complete: %v", offset, err)
-		}
-	}
+	checkTranscriptCompletion(t, rawPage, &sessionpb.TranscriptPage{Complete: true}, &sessionpb.TranscriptPage{})
 	ctx, recorder := timing.WithRecorder(auth.WithUser(t.Context(), auth.User{ID: "alice"}))
 	request := httptest.NewRequestWithContext(ctx, http.MethodGet, Prefix+path, nil)
 	cached := decodeTranscript(t, serve(t, router, request, 200))
@@ -785,21 +787,8 @@ func TestTranscriptSyncIncrementalAndStopCode(t *testing.T) {
 	if err != nil || !bytes.Equal(decodedZstd, rawResp.Body.Bytes()) {
 		t.Fatalf("zstd sync payload mismatch: %v", err)
 	}
-	rawBytes := rawResp.Body.Bytes()
-	for offset := 0; offset < len(rawBytes); {
-		_, _, size := protowire.ConsumeField(rawBytes[offset:])
-		if size <= 0 {
-			t.Fatalf("invalid sync field at byte %d: %v", offset, protowire.ParseError(size))
-		}
-		offset += size
-		if offset == len(rawBytes) {
-			break
-		}
-		var partial sessionpb.TranscriptSyncResponse
-		if err := proto.Unmarshal(rawBytes[:offset], &partial); err != nil || partial.GetComplete() {
-			t.Fatalf("sync prefix at byte %d was accepted as complete: %v", offset, err)
-		}
-	}
+	checkTranscriptCompletion(t, rawResp.Body.Bytes(), &sessionpb.TranscriptSyncResponse{Complete: true},
+		&sessionpb.TranscriptSyncResponse{})
 
 	// Complete the second turn and verify STOP_IDLE + empty running_revision.
 	agent.finish <- run.Result{Output: "Second done."}

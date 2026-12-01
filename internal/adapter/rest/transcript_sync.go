@@ -18,11 +18,7 @@ import (
 	"github.com/OXeu/shinona/internal/timing"
 )
 
-const (
-	maxTranscriptSyncRequestBytes = 64 << 10
-	syncChangedTurnField          = 4
-	syncCompleteField             = 8
-)
+const maxTranscriptSyncRequestBytes = 64 << 10
 
 func (r *handler) syncTranscript(c *gin.Context) {
 	var path resourceID
@@ -75,7 +71,7 @@ func (r *handler) syncTranscript(c *gin.Context) {
 }
 
 func readTranscriptSyncRequest(c *gin.Context) (*sessionpb.TranscriptSyncRequest, bool) {
-	writer := unwrapResponseWriter(c.Writer)
+	writer := httpserver.UnwrapResponseWriter(c.Writer)
 	payload, err := io.ReadAll(http.MaxBytesReader(writer, c.Request.Body, maxTranscriptSyncRequestBytes))
 	if err != nil {
 		var tooLarge *http.MaxBytesError
@@ -92,16 +88,6 @@ func readTranscriptSyncRequest(c *gin.Context) (*sessionpb.TranscriptSyncRequest
 		return nil, false
 	}
 	return &req, true
-}
-
-func unwrapResponseWriter(w http.ResponseWriter) http.ResponseWriter {
-	for {
-		wrapper, ok := w.(interface{ Unwrap() http.ResponseWriter })
-		if !ok {
-			return w
-		}
-		w = wrapper.Unwrap()
-	}
 }
 
 func (r *handler) syncTranscriptResponse(c *gin.Context, owner, sessionID string,
@@ -157,6 +143,10 @@ func (r *handler) syncTranscriptResponse(c *gin.Context, owner, sessionID string
 		c.Header(transcriptSyncTagHeader, tag)
 	}
 	zstd := httpserver.NegotiateZstd(c.Writer, c.Request)
-	_, err = writeEncodedTranscriptProtobuf(c, meta, turns, syncChangedTurnField, syncCompleteField, zstd, nil)
+	encoded, err := sessiontransfer.EncodeTranscriptSync(meta, turns)
+	if err != nil {
+		return err
+	}
+	_, err = writeEncodedTranscriptProtobuf(c, encoded, zstd, nil)
 	return err
 }
