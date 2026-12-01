@@ -1,10 +1,12 @@
 import { createRouter, createWebHistory } from 'vue-router'
 
 import { useAuthStore } from '../features/auth/authStore'
+import { usePinAgentStore } from '../features/pin-agents/pinAgentStore'
 import { defaultProject } from '../features/sessions/projectScope'
 import { useSessionStore } from '../features/sessions/sessionStore'
 
 const agent = () => import('../features/sessions/AgentPage.vue')
+const pinAgents = () => import('../features/pin-agents/PinAgentPage.vue')
 
 export const router = createRouter({
   history: createWebHistory(),
@@ -12,6 +14,8 @@ export const router = createRouter({
     { path: '/login', name: 'login', component: () => import('../features/auth/LoginView.vue') },
     { path: '/', name: 'sessions', component: agent },
     { path: '/sessions/:id', name: 'session', props: true, component: agent },
+    { path: '/pin-agents', name: 'pin-agents', component: pinAgents },
+    { path: '/pin-agents/:id', name: 'pin-agent', props: true, component: pinAgents },
     {
       path: '/projects/sandbox/:projectId?',
       name: 'project-sandbox',
@@ -32,9 +36,11 @@ export const router = createRouter({
 router.beforeEach(async (to) => {
   const auth = useAuthStore()
   const sessions = useSessionStore()
+  const pins = usePinAgentStore()
   if (to.name === 'login') {
     auth.user = null
     sessions.useAccount(undefined)
+    pins.useAccount(undefined)
     return
   }
   try {
@@ -43,6 +49,7 @@ router.beforeEach(async (to) => {
     auth.user = null
   }
   sessions.useAccount(auth.user?.id)
+  pins.useAccount(auth.user?.id)
   if (!auth.user) return { name: 'login' }
   if (to.meta.admin && !auth.user.admin) return { name: 'account' }
 })

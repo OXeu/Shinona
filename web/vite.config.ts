@@ -13,6 +13,10 @@ export default defineConfig(({ mode }) => {
   }
   return {
     plugins: [vue(), arrowFrame()],
+    build: {
+      // The largest lazy-loaded syntax highlighter grammars are about 790 kB minified.
+      chunkSizeWarningLimit: 800,
+    },
     resolve: {
       alias: {
         // The package exports the element definition as a side effect only from
@@ -28,6 +32,7 @@ export default defineConfig(({ mode }) => {
       proxy: {
         '/auth': api,
         '/api/v1': api,
+        '/api/pin-agents': api,
         '/api/terminal/v1': api,
       },
     },

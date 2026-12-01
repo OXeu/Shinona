@@ -13,10 +13,15 @@ interface TranscriptNavigation {
   loadError(message: string): void
 }
 
-export function useSessionTranscript(sessionId: () => string | undefined, navigation: TranscriptNavigation) {
+/** Pin Agent transcripts belong in the Pin Agents list and opt out of recent-session tracking. */
+export function useSessionTranscript(
+  sessionId: () => string | undefined,
+  navigation: TranscriptNavigation,
+  trackInSessionList: () => boolean = () => true,
+) {
   const store = useSessionStore()
   const session = ref<AgentSession | null>(null)
-  const summary = computed(() => store.recent.find((item) => item.id === sessionId()))
+  const summary = computed(() => trackInSessionList() ? store.recent.find((item) => item.id === sessionId()) : undefined)
   const policy = ref<Policy | null>(null)
   const history = ref({ turns: [] as Turn[], nextBeforeSequence: 0 })
   const hasOlder = computed(() => history.value.nextBeforeSequence > 0)
@@ -60,7 +65,7 @@ export function useSessionTranscript(sessionId: () => string | undefined, naviga
     policy.value = selectedPolicy
     navigation.loadError('')
     refreshPaused.value = false
-    store.upsert(entry)
+    if (trackInSessionList()) store.upsert(entry)
     if (!entry.active) {
       const finishedEarlier = earlier?.id === previousRunning && earlier?.status === 'SUCCEEDED'
       if (wasActive && (entry.turns.at(-1)?.status === 'SUCCEEDED' || finishedEarlier)) {
@@ -104,9 +109,10 @@ export function useSessionTranscript(sessionId: () => string | undefined, naviga
     reading = scope
     try {
       await sessionApi.markRead(scope.id, turn.sequence, turn.id, scope.signal)
-      if (scope.signal.aborted || session.value?.turns.at(-1)?.id !== turn.id) return
-      store.markRead(scope.id, turn.sequence)
-      if (session.value?.turnCount === turn.sequence && !session.value.active) session.value.unread = false
+      const currentEntry = session.value
+      if (scope.signal.aborted || !currentEntry || currentEntry.turns.at(-1)?.id !== turn.id) return
+      if (trackInSessionList()) store.markRead(scope.id, turn.sequence)
+      if (currentEntry.turnCount === turn.sequence && !currentEntry.active) currentEntry.unread = false
     } catch {
       // Keep the unread marker so opening or focusing the session can retry.
     } finally {
@@ -127,7 +133,7 @@ export function useSessionTranscript(sessionId: () => string | undefined, naviga
     entry.turnCount = Math.max(entry.turnCount, turn.sequence)
     entry.active = true
     entry.unread = false
-    store.upsert(entry)
+    if (trackInSessionList()) store.upsert(entry)
   }
 
   function applyRevert(scope: SessionUpdates, previous: AgentSession, summary: SessionSummary) {
@@ -140,7 +146,7 @@ export function useSessionTranscript(sessionId: () => string | undefined, naviga
       lastOptions: previous.lastOptions,
     }
     history.value.turns = history.value.turns.filter((turn) => turn.sequence <= summary.turnCount)
-    store.upsert(summary)
+    if (trackInSessionList()) store.upsert(summary)
   }
 
   function updateSummary(item: SessionSummary) {

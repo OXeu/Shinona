@@ -1,0 +1,236 @@
+.pin-navigation {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+  padding: 12px 8px;
+  background: var(--sidebar-bg);
+}
+
+.pin-navigation-controls {
+  display: grid;
+  gap: 10px;
+  padding-inline: 4px;
+}
+
+.pin-new {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding-block: 4px;
+  font-size: 0.875rem;
+}
+
+.pin-navigation-list,
+.pin-records {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pin-navigation-list {
+  min-height: 0;
+  overflow: auto;
+}
+
+.pin-navigation-item {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-block-end: 2px;
+  padding-inline-end: 2px;
+  border-radius: var(--radius-md);
+}
+
+.pin-navigation-item:is(:hover, :focus-within, [data-selected='true']) {
+  background: var(--selection-bg);
+}
+
+.pin-navigation-link {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 38px;
+  padding-inline: 8px 2px;
+  border-radius: var(--radius-md);
+  color: var(--foreground);
+  font-size: 0.875rem;
+  text-decoration: none;
+}
+
+.pin-navigation-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pin-activity,
+.pin-unread {
+  display: inline-flex;
+  flex: none;
+  color: var(--accent);
+  font-size: 0.75rem;
+}
+
+.pin-unread {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-full);
+  background: currentColor;
+}
+
+.pin-plugin-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.pin-navigation-empty { padding-inline: 8px; }
+
+.pin-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.pin-toolbar-title,
+.pin-toolbar-actions,
+.pin-toolbar-active {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pin-toolbar-title { min-width: 0; }
+.pin-toolbar-actions { flex-wrap: wrap; }
+.pin-toolbar-actions .ghost-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 7px;
+  font-size: 0.8125rem;
+}
+
+.pin-toolbar-active {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.pin-empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.pin-empty > .ui-icon { font-size: 1.5rem; }
+
+.ui-dialog.pin-dialog { width: min(36rem, calc(100% - 2rem)); }
+
+.pin-dialog-body,
+.pin-dialog-section,
+.pin-access,
+.pin-issued,
+.pin-credential,
+.pin-record-body {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+}
+
+.pin-dialog-body { gap: 14px; }
+.pin-dialog-body h2 { margin: 0; }
+.pin-access,
+.pin-issued { gap: 10px; }
+.pin-access > button { justify-self: start; }
+
+.pin-dialog-section {
+  gap: 8px;
+  padding-block-start: 10px;
+  border-block-start: 1px solid var(--border);
+}
+
+.pin-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  align-items: start;
+  gap: 10px;
+}
+
+.pin-help {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.pin-issued {
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-inline-start: 3px solid var(--accent);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.pin-credential-value {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--background);
+}
+
+.pin-credential-value > pre {
+  margin: 4px 0;
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pin-records {
+  display: grid;
+  gap: 6px;
+}
+
+.pin-record {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.pin-record-name {
+  overflow-wrap: anywhere;
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.pin-record-actions {
+  display: flex;
+  flex: none;
+  gap: 2px;
+}

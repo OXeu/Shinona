@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, useTemplateRef } from 'vue'
+import { computed, ref, useTemplateRef } from 'vue'
 
 import { languageTag, t } from '../../shared/i18n'
-import { isSupportedImageType } from '../../shared/imageFiles'
 import UiDropdown from '../../shared/ui/UiDropdown.vue'
 import UiIcon from '../../shared/ui/UiIcon.vue'
 import UiIconButton from '../../shared/ui/UiIconButton.vue'
 import UiImagePicker from '../../shared/ui/UiImagePicker.vue'
 import UiTextarea from '../../shared/ui/UiTextarea.vue'
 import { UiBox, UiButton, UiForm, UiImage, UiInline } from '../../shared/ui/elements'
+import type { PinAgent, PinAgentPatch } from '../pin-agents/pinAgentApi'
+import { usePinAgentComposer } from '../pin-agents/usePinAgentComposer'
 import ComposerConfigOptions from './ComposerConfigOptions.vue'
 import ComposerPluginSelector from './ComposerPluginSelector.vue'
 import PendingMessages from './PendingMessages.vue'
@@ -20,6 +21,7 @@ import type {
   ImageAttachment, PendingAction, PendingMessage,
 } from './sessionApi'
 import { useSessionStore } from './sessionStore'
+import { useComposerAttachments } from './useComposerAttachments'
 
 const props = defineProps<{
   session: AgentSession | null
@@ -28,6 +30,8 @@ const props = defineProps<{
   draft?: boolean
   draftLocked?: boolean
   savingDefaults: boolean
+  pinAgent?: PinAgent | null
+  pinAgentSaving?: boolean
 }>()
 const emit = defineEmits<{
   send: [action: ComposerAction, payload: ComposerPayload]
@@ -36,6 +40,7 @@ const emit = defineEmits<{
   copy: [prompt: string, attachments?: string[]]
   error: [message: string]
   saveDefaults: [options: ComposerDefaults]
+  updatePinAgent: [patch: PinAgentPatch]
 }>()
 const prompt = defineModel<string>({ required: true })
 const images = defineModel<ImageAttachment[]>('images', { required: true })
@@ -43,31 +48,39 @@ const store = useSessionStore()
 const sessionId = computed(() => props.session?.id ?? null)
 const selection = computed(() => store.composerSelection(sessionId.value))
 const lastOptions = computed(() => props.session?.lastOptions)
+const pinned = usePinAgentComposer(() => props.pinAgent, (patch) => emit('updatePinAgent', patch))
+const { enabledTools, a2a, webhook } = pinned
 const mcp = computed({
-  get: () => selection.value.mcpServers ?? lastOptions.value?.mcpServers ?? [],
-  set: (mcpServers: string[]) => choose({ mcpServers }),
+  get: () => props.pinAgent ? props.pinAgent.mcpServers ?? [] : selection.value.mcpServers ?? lastOptions.value?.mcpServers ?? [],
+  set: (mcpServers: string[]) => {
+    if (props.pinAgent) emit('updatePinAgent', { mcpServers })
+    else choose({ mcpServers })
+  },
 })
 const arrowJs = computed({
-  get: () => selection.value.arrowJs ?? lastOptions.value?.arrowJs ?? false,
-  set: (enabled: boolean) => choose({ arrowJs: enabled }),
+  get: () => props.pinAgent ? pinned.arrowJs.value : selection.value.arrowJs ?? lastOptions.value?.arrowJs ?? false,
+  set: (enabled: boolean) => {
+    if (props.pinAgent) pinned.arrowJs.value = enabled
+    else choose({ arrowJs: enabled })
+  },
 })
-const reading = ref(false)
+const { reading, paste, drop, attach, remove } = useComposerAttachments(images, () => props.busy, (message) => emit('error', message))
 const actionMenu = useTemplateRef('actionMenu')
 const actionMenuOpen = ref(false)
-let disposed = false
 
 const defaults = computed(() => resolveComposerDefaults(props.catalog))
 const selectedModel = computed(() => {
+  if (props.pinAgent) return props.pinAgent.model || defaults.value.model
   const model = selectedOption('model')
   const { models, modelsLoading } = props.catalog
   return modelsLoading || !models.length || models.some(({ id }) => id === model) ? model : defaults.value.model
 })
 const permission = computed({
-  get: () => selectedOption('permission'),
+  get: () => props.pinAgent ? 'WORKSPACE' : selectedOption('permission'),
   set: (permission: string) => choose({ permission }),
 })
 const thinking = computed({
-  get: () => selectedOption('thinking'),
+  get: () => props.pinAgent ? props.pinAgent.thinking || defaults.value.thinking : selectedOption('thinking'),
   set: (thinking: string) => choose({ thinking }),
 })
 const runOptions = computed<ComposerRunOptions>(() => ({
@@ -76,6 +89,7 @@ const runOptions = computed<ComposerRunOptions>(() => ({
   thinking: thinking.value,
   mcpServers: permission.value === 'READ_ONLY' ? [] : props.catalog.mcpServers.filter(name => mcp.value.includes(name)),
   arrowJs: arrowJs.value,
+  ...(props.pinAgent ? pinned.options.value : {}),
 }))
 defineExpose({ runOptions })
 
@@ -184,61 +198,6 @@ function keydown(event: KeyboardEvent) {
   send(keyboardAction.value)
 }
 
-function paste(event: ClipboardEvent) {
-  const files = Array.from(event.clipboardData?.files ?? []).filter((file) => file.type.startsWith('image/'))
-  if (!files.length) return
-  event.preventDefault()
-  void attach(files)
-}
-
-function drop(event: DragEvent) {
-  const files = Array.from(event.dataTransfer?.files ?? [])
-  if (files.length) void attach(files)
-}
-
-function attachment(file: File): Promise<ImageAttachment> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onerror = () => reject(reader.error)
-    reader.onload = () => {
-      const data = typeof reader.result === 'string' ? reader.result.split(',')[1] : undefined
-      if (data) resolve({ name: Array.from(file.name).slice(0, 180).join('') || 'image', mediaType: file.type, data })
-      else reject(new Error('invalid image'))
-    }
-    reader.readAsDataURL(file)
-  })
-}
-
-async function attach(files: File[]) {
-  if (props.busy || reading.value) return
-  const total = images.value.reduce((bytes, image) => bytes + Math.floor(image.data.length * 3 / 4) -
-    (image.data.endsWith('==') ? 2 : image.data.endsWith('=') ? 1 : 0), 0)
-  if (files.length + images.value.length > 4 || total + files.reduce((bytes, file) => bytes + file.size, 0) > 4 * 1024 * 1024 ||
-    files.some((file) => !isSupportedImageType(file.type) || file.size === 0)) {
-    emit('error', t('composer.invalidImages'))
-    return
-  }
-  reading.value = true
-  try {
-    const next = await Promise.all(files.map(attachment))
-    if (!disposed) {
-      images.value = [...images.value, ...next]
-      emit('error', '')
-    }
-  } catch {
-    if (!disposed) emit('error', t('composer.invalidImages'))
-  } finally {
-    reading.value = false
-  }
-}
-
-function remove(index: number) {
-  images.value = images.value.filter((_, position) => position !== index)
-}
-
-onUnmounted(() => {
-  disposed = true
-})
 </script>
 
 <template>
@@ -286,11 +245,17 @@ onUnmounted(() => {
         <ComposerPluginSelector
           v-model="mcp"
           v-model:arrow-js="arrowJs"
+          v-model:enabled-tools="enabledTools"
+          v-model:a2a="a2a"
+          v-model:webhook="webhook"
           :servers="catalog.mcpServers"
+          :pin-agent-mode="!!pinAgent"
+          :saving="pinAgentSaving"
           :mcp-disabled="permission === 'READ_ONLY'"
-          :disabled="busy"
+          :disabled="busy && !pinAgentSaving"
         />
         <ComposerConfigOptions
+          v-if="!pinAgent"
           v-model:permission="permission"
           v-model:thinking="thinking"
           :model-value="selectedModel"

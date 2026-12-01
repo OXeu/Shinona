@@ -9,6 +9,10 @@ import {
   systemMessageMetaItems,
   systemMessageTone,
 } from '../src/features/sessions/systemMessage.ts'
+import { interpolate } from '../src/shared/i18n/locale.ts'
+import en_US from '../src/shared/i18n/locales/en_US.json' with { type: 'json' }
+
+const metaItems = (message) => systemMessageMetaItems(message, (key, values) => interpolate(en_US[key], values))
 
 test('only text above the collapse threshold is collapsible', () => {
   assert.equal(SYSTEM_MESSAGE_COLLAPSE_CHARS, 420)
@@ -46,16 +50,16 @@ test('system message kinds map to the corresponding icon and tone', () => {
 })
 
 test('webhook metadata includes request details and call limits', () => {
-  assert.deepEqual(systemMessageMetaItems({
+  assert.deepEqual(metaItems({
     kind: 'webhook', method: 'POST', path: '/hook', contentType: 'application/json', callCount: 1, maxCalls: 1,
   }), ['POST', '/hook', 'application/json', '1/1'])
-  assert.deepEqual(systemMessageMetaItems({ kind: 'webhook', callCount: 0, maxCalls: 4 }), ['0/4'])
-  assert.deepEqual(systemMessageMetaItems({ kind: 'webhook', callCount: 3, maxCalls: 0 }), ['3/∞'])
-  assert.deepEqual(systemMessageMetaItems({ kind: 'webhook', callCount: 3 }), ['3/∞'])
+  assert.deepEqual(metaItems({ kind: 'webhook', callCount: 0, maxCalls: 4 }), ['0/4'])
+  assert.deepEqual(metaItems({ kind: 'webhook', callCount: 3, maxCalls: 0 }), ['3/∞'])
+  assert.deepEqual(metaItems({ kind: 'webhook', callCount: 3 }), ['3/∞'])
 })
 
 test('metadata preserves A2A identifiers and omits absent fields', () => {
-  assert.deepEqual(systemMessageMetaItems({ kind: 'a2a', callerAgentId: 'agent-12', taskId: 'task-93' }), ['agent-12', 'task-93'])
-  assert.deepEqual(systemMessageMetaItems({ kind: 'notice', method: '' }), [])
-  assert.deepEqual(systemMessageMetaItems({ kind: 'webhook', maxCalls: 1 }), [])
+  assert.deepEqual(metaItems({ kind: 'a2a', callerAgentId: 'agent-12', taskId: 'task-93' }), ['agent-12', 'task-93'])
+  assert.deepEqual(metaItems({ kind: 'notice', method: '' }), [])
+  assert.deepEqual(metaItems({ kind: 'webhook', maxCalls: 1 }), [])
 })

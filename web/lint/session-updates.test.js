@@ -103,7 +103,7 @@ function sessionUpdates(t, overrides = {}) {
   return { sync, unauthorized, updates }
 }
 
-function sessionTranscript(t) {
+function sessionTranscript(t, trackInSessionList) {
   setActivePinia(createPinia())
   const scope = effectScope()
   t.after(() => { scope.stop(); setActivePinia(undefined) })
@@ -111,7 +111,7 @@ function sessionTranscript(t) {
     missing: () => assert.fail('the fixture transcript must remain available'),
     unauthorized: () => assert.fail('the fixture must stay signed in'),
     loadError: (message) => assert.equal(message, ''),
-  }))
+  }, trackInSessionList))
   return { transcript, store: useSessionStore() }
 }
 
@@ -469,6 +469,7 @@ test('external summary update in store wakes an idle open transcript', async (t)
   })
   const { transcript, store } = sessionTranscript(t)
   await setImmediate()
+  assert.deepEqual(store.recent.map(({ id }) => id), ['session'])
   assert.equal(fetch.mock.callCount(), 1)
   t.mock.timers.tick(10_000)
   assert.equal(fetch.mock.callCount(), 1)
@@ -481,6 +482,30 @@ test('external summary update in store wakes an idle open transcript', async (t)
   await setImmediate()
   assert.equal(fetch.mock.callCount(), 2)
   assert.equal(transcript.session.value.active, true)
+})
+
+test('Pin Agent transcripts stay out of recent sessions after load, queue, and revert', async (t) => {
+  browser(t)
+  t.mock.method(globalThis, 'fetch', async () => transcriptResponse('Pin Agent', {
+    session: { id: 'session', title: 'Pin Agent', active: false },
+  }))
+  const { transcript, store } = sessionTranscript(t, () => false)
+  await setImmediate()
+  assert.equal(transcript.session.value.title, 'Pin Agent')
+  assert.deepEqual(store.recent, [])
+
+  const updates = transcript.updates()
+  const previous = transcript.session.value
+  const summary = { ...previous, turnCount: 0, active: false }
+  transcript.rememberQueued(updates, { id: 'queued', sequence: 1, status: 'QUEUED' })
+  assert.equal(transcript.session.value.active, true)
+  assert.equal(transcript.session.value.turnCount, 1)
+  assert.deepEqual(store.recent, [])
+
+  transcript.applyRevert(updates, previous, summary)
+  assert.equal(transcript.session.value.active, false)
+  assert.deepEqual(transcript.session.value.turns, [])
+  assert.deepEqual(store.recent, [])
 })
 
 test('sessionApi.sync falls back to GET transcript when sync references an unknown turn', async (t) => {

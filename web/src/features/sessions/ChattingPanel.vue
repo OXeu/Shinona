@@ -10,11 +10,13 @@ import UiDialog from '../../shared/ui/UiDialog.vue'
 import UiIconButton from '../../shared/ui/UiIconButton.vue'
 import UiVirtualColumn from '../../shared/ui/UiVirtualColumn.vue'
 import { UiBox, UiButton, UiImage, UiPre, UiSection, UiSubheading } from '../../shared/ui/elements'
+import type { PinAgent, PinAgentPatch } from '../pin-agents/pinAgentApi'
 import AgentComposer from './AgentComposer.vue'
 import AgentMessage from './AgentMessage.vue'
 import ChatSystemMessage from './ChatSystemMessage.vue'
 import SessionList from './SessionList.vue'
 import SessionProjectPicker from './SessionProjectPicker.vue'
+import SystemEventMessage from './SystemEventMessage.vue'
 import type { SessionAction } from './presentation'
 import type {
   AgentSession, ComposerAction, ComposerDefaults, ComposerOptions, ComposerPayload, ComposerRunOptions,
@@ -35,6 +37,8 @@ const props = defineProps<{
   hasOlder: boolean
   loadingOlder: boolean
   refreshPaused: boolean
+  pinAgent?: PinAgent | null
+  pinAgentSaving?: boolean
   turnReveals?: ReadonlyMap<string, TurnRevealState>
   errors: Readonly<Partial<Record<string, string>>>
 }>()
@@ -48,6 +52,7 @@ const emit = defineEmits<{
   loadOlder: []
   refresh: []
   error: [source: 'copy' | 'attachment', message: string]
+  updatePinAgent: [patch: PinAgentPatch]
   action: [action: SessionAction, entry: SessionSummary]
 }>()
 const prompt = defineModel<string>({ required: true })
@@ -62,6 +67,7 @@ type Message = { id: string } & (
   | { kind: 'history'; gap: boolean }
   | { kind: 'user'; text: string; turnId?: string; attachments?: string[] }
   | { kind: 'agent'; turn: Turn }
+  | { kind: 'system-event'; system: NonNullable<Turn['system']>; text: string; createdAt: string }
   | { kind: 'system'; text: string; tone?: 'error'; failedTurn?: Turn }
 )
 
@@ -137,9 +143,18 @@ async function copyMessage(text: string, attachments?: string[], id?: string) {
   }
 }
 
+function systemEventCopied() {
+  emit('error', 'copy', '')
+  notify.success(t('systemMessage.copied'))
+}
+
 function appendTurn(rows: Message[], turn: Turn) {
   if (turn.status === 'QUEUED') return
-  rows.push({ id: turn.id + '/prompt', kind: 'user', turnId: turn.id, text: turn.prompt, attachments: turn.attachments })
+  if (turn.system) {
+    rows.push({ id: 'system-event/' + turn.id, kind: 'system-event', system: turn.system, text: turn.prompt, createdAt: turn.createdAt })
+  } else {
+    rows.push({ id: turn.id + '/prompt', kind: 'user', turnId: turn.id, text: turn.prompt, attachments: turn.attachments })
+  }
   for (const [index, steer] of turn.steering.entries()) {
     if (!steer.delivered && turn.status === 'RUNNING') continue
     const key = turn.id + '/steer-' + index
@@ -239,6 +254,15 @@ const messages = computed(() => {
               :reveal="turnReveals?.get(item.turn.id)"
               @error="emit('error', 'copy', $event)"
             />
+            <SystemEventMessage
+              v-else-if="item.kind === 'system-event'"
+              :system="item.system"
+              :text="item.text"
+              :created-at="item.createdAt"
+              :now="now"
+              @copy="systemEventCopied"
+              @error="emit('error', 'copy', $event)"
+            />
             <ChatSystemMessage
               v-else
               :text="item.text"
@@ -276,11 +300,14 @@ const messages = computed(() => {
         :session="session"
         :catalog="catalog"
         :saving-defaults="savingDefaults"
+        :pin-agent="pinAgent"
+        :pin-agent-saving="pinAgentSaving"
         :draft="!hasSelection"
         @send="(action, payload) => emit('submit', action, payload)"
         @stop="emit('stop', $event)"
         @pending="(message, action, runId, options) => emit('pending', message, action, runId, options)"
         @copy="copyMessage"
+        @update-pin-agent="emit('updatePinAgent', $event)"
         @save-defaults="emit('saveDefaults', $event)"
         @error="emit('error', 'attachment', $event)"
       />

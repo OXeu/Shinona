@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 
 import { useAuthStore } from '../features/auth/authStore'
+import { usePinAgentStore } from '../features/pin-agents/pinAgentStore'
 import { useSessionStore } from '../features/sessions/sessionStore'
 import { provideWorkbench } from '../features/sessions/workbench'
 import { t } from '../shared/i18n'
@@ -13,12 +14,18 @@ import AppHeader from './AppHeader.vue'
 
 const auth = useAuthStore()
 const sessions = useSessionStore()
+const pins = usePinAgentStore()
 const route = useRoute()
 const router = useRouter()
 const signingOut = ref(false)
 const showHeader = computed(() => route.name !== 'login' && !!auth.user)
-const workbenchPage = computed(() => route.name === 'sessions' || route.name === 'session')
-const sessionId = computed(() => route.name === 'session' ? String(route.params.id) : undefined)
+const workbenchPage = computed(() => ['sessions', 'session', 'pin-agents', 'pin-agent'].some(name => route.name === name))
+const sessionId = computed(() => {
+  if (route.name === 'session') return String(route.params.id)
+  return route.name === 'pin-agent'
+    ? pins.pinAgents.find(({ id }) => id === route.params.id)?.sessionId
+    : undefined
+})
 provideWorkbench(() => workbenchPage.value, () => sessionId.value)
 
 async function signOut() {
@@ -27,6 +34,7 @@ async function signOut() {
   try {
     await auth.signOut()
     sessions.useAccount(undefined)
+    pins.useAccount(undefined)
     notify.success(t('auth.signedOut'))
     await router.replace({ name: 'login' })
   } catch {

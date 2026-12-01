@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import { useAuthStore } from '../features/auth/authStore'
 import { useWorkbench } from '../features/sessions/workbench'
@@ -15,6 +15,8 @@ const props = defineProps<{ workbenchPage: boolean; sessionSelected: boolean; si
 const emit = defineEmits<{ signOut: [] }>()
 const auth = useAuthStore()
 const router = useRouter()
+const route = useRoute()
+const pinAgentPage = computed(() => route.name === 'pin-agents' || route.name === 'pin-agent')
 const {
   sessionsId, workspaceId, sessionsOpen, workspaceOpen, sessionHeader,
   toggleSessions, toggleWorkspace,
@@ -23,7 +25,10 @@ const {
 const name = computed(() => auth.user?.name || auth.user?.email.split('@')[0] || t('common.account'))
 const initials = computed(() => name.value.slice(0, 2).toUpperCase())
 const title = computed(() => sessionHeader.value?.title.value ?? t('nav.agent'))
-const sessionsLabel = computed(() => t(sessionsOpen.value ? 'sessions.hide' : 'sessions.show'))
+const sessionsLabel = computed(() => {
+  if (pinAgentPage.value) return t(sessionsOpen.value ? 'pinAgents.hide' : 'pinAgents.show')
+  return t(sessionsOpen.value ? 'sessions.hide' : 'sessions.show')
+})
 const workspaceLabel = computed(() => t(workspaceOpen.value ? 'workspace.hidePanel' : 'workspace.showPanel'))
 const workspaceDisabledReason = computed(() => props.sessionSelected ? undefined : t('repository.selectSession'))
 
@@ -63,6 +68,18 @@ function signOut(close: () => void) {
         :aria-controls="sessionsId"
         @click="toggleSessions"
       />
+      <RouterLink
+        class="app-workbench-link"
+        :to="{ name: 'sessions' }"
+        :data-active="workbenchPage && !pinAgentPage"
+        :title="t('nav.sessions')"
+      >{{ t('nav.sessions') }}</RouterLink>
+      <RouterLink
+        class="app-workbench-link"
+        :to="{ name: 'pin-agents' }"
+        :data-active="pinAgentPage"
+        :title="t('nav.pinAgents')"
+      >{{ t('nav.pinAgents') }}</RouterLink>
     </UiBox>
     <UiBox class="app-header-center">
       <UiHeading v-if="workbenchPage" class="app-header-title" :title="title">{{ title }}</UiHeading>

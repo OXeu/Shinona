@@ -1,3 +1,5 @@
+import type { t } from '../../shared/i18n'
+
 export interface SystemMessageData {
   kind: string
   title?: string
@@ -47,8 +49,12 @@ export function systemMessageTone(msg: SystemMessageData): 'webhook' | 'warning'
   }
 }
 
-export function systemMessageMetaItems(msg: SystemMessageData): string[] {
-  const calls = msg.callCount === undefined ? undefined : `${msg.callCount}/${msg.maxCalls || '∞'}`
+export function systemMessageMetaItems(msg: SystemMessageData, translate: typeof t): string[] {
+  const { callCount: count, maxCalls: max } = msg
+  let calls: string | undefined
+  if (count !== undefined) {
+    calls = max ? translate('systemMessage.callsRatio', { count, max }) : translate('systemMessage.callsUnlimited', { count })
+  }
   return [msg.method, msg.path, msg.contentType, calls, msg.callerAgentId, msg.taskId]
     .filter((item): item is string => Boolean(item))
 }

@@ -4,6 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 
 import { languageTag, t } from '../../shared/i18n'
 import UiSplitPanel from '../../shared/ui/UiSplitPanel.vue'
+import { UiBox } from '../../shared/ui/elements'
+import type { PinAgent, PinAgentPatch } from '../pin-agents/pinAgentApi'
 import ChattingPanel from './ChattingPanel.vue'
 import RevertMessageDialog from './RevertMessageDialog.vue'
 import RightSidePanel from './RightSidePanel.vue'
@@ -19,7 +21,9 @@ import { useTurnActions } from './useTurnActions'
 import type { TurnActionError } from './useTurnActions'
 import { useWorkbench } from './workbench'
 
-const props = defineProps<{ id?: string }>()
+const props = defineProps<{ id?: string; pinAgent?: PinAgent | null; pinAgentSaving?: boolean }>()
+const emit = defineEmits<{ updatePinAgent: [patch: PinAgentPatch] }>()
+const pinAgentMode = computed(() => props.pinAgent !== undefined)
 const sessionId = () => props.id
 const store = useSessionStore()
 const sessionActions = useTemplateRef('sessionActions')
@@ -36,6 +40,10 @@ function setChatError(source: ChatErrorSource, message: string) {
 }
 
 async function missingSession() {
+  if (pinAgentMode.value) {
+    setChatError('load', t('sessions.notFound'))
+    return
+  }
   await router.replace({ name: 'sessions' })
   if (route.name === 'sessions' && !props.id) setChatError('load', t('sessions.notFound'))
 }
@@ -48,7 +56,7 @@ const transcript = useSessionTranscript(sessionId, {
   missing: missingSession,
   unauthorized: returnToLogin,
   loadError: (message) => setChatError('load', message),
-})
+}, () => !pinAgentMode.value)
 const { session, summary, chatSession, hasOlder, loadingOlder, refreshPaused, resume: resumeSession, updateSummary: updated } = transcript
 const { displayedSession, turnReveals } = usePacedTranscript(chatSession)
 const {
@@ -58,10 +66,12 @@ const {
 const { catalog, savingDefaults, saveComposerDefaults, resume: resumeCatalog } = useComposerCatalog(returnToLogin)
 const runningTurnId = computed(() => transcript.runningTurn.value?.id)
 const activeSessionProjectId = computed(() => {
+  if (props.pinAgent) return props.pinAgent.projectId || null
   const current = session.value
   return current && current.id === props.id ? current.projectId : summary.value?.projectId
 })
 const title = computed(() => {
+  if (pinAgentMode.value) return props.pinAgent?.name ?? t('pinAgents.title')
   const entry = summary.value ?? session.value
   return entry ? sessionTitle(entry) : t('nav.agent')
 })
@@ -93,6 +103,10 @@ watch(sessionId, (id) => {
   const known = activeSessionProjectId.value
   store.openSession(id, known === undefined ? undefined : projectTargetFromId(known))
 }, { immediate: true })
+
+watch(() => [props.pinAgent?.turnCount, props.pinAgent?.active, props.pinAgent?.updatedAt], () => {
+  if (session.value && session.value.id === props.id) void transcript.updates()?.refresh()
+})
 
 watch(activeSessionProjectId, (projectId) => {
   if (props.id && projectId !== undefined) {
@@ -145,19 +159,21 @@ onUnmounted(() => {
     :end-min="workspaceOpen ? 570 : 302"
     :start-collapsed="!sessionsOpen"
     :end-collapsed="compact && sessionsOpen"
-    :label="t('sessions.resize')"
+    :label="t(pinAgentMode ? 'pinAgents.resize' : 'sessions.resize')"
   >
     <template #start>
-      <SessionNavPanel
-        :id="sessionsId"
-        v-model="sessionQuery"
-        :selected-id="id"
-        :sessions="matchingSessions"
-        :now="now"
-        @select="sessionSelected"
-        @new-session="startNewSession"
-        @action="(action, entry) => sessionActions?.perform(action, entry)"
-      />
+      <slot :id="sessionsId" name="navigation" :session="session">
+        <SessionNavPanel
+          :id="sessionsId"
+          v-model="sessionQuery"
+          :selected-id="id"
+          :sessions="matchingSessions"
+          :now="now"
+          @select="sessionSelected"
+          @new-session="startNewSession"
+          @action="(action, entry) => sessionActions?.perform(action, entry)"
+        />
+      </slot>
     </template>
     <template #end>
       <UiSplitPanel
@@ -169,40 +185,48 @@ onUnmounted(() => {
         :label="t('workspace.resizePanel')"
       >
         <template #start>
-          <ChattingPanel
-            v-model="prompt"
-            v-model:images="images"
-            :session="displayedSession"
-            :turn-reveals="turnReveals"
-            :has-older="hasOlder"
-            :loading-older="loadingOlder"
-            :refresh-paused="refreshPaused"
-            :recent-sessions="matchingSessions"
-            :now="now"
-            :has-selection="!!id"
-            :busy="submitting || reverting"
-            :reverting="reverting"
-            :catalog="catalog"
-            :saving-defaults="savingDefaults"
-            :errors="chatErrors"
-            @load-older="loadOlder"
-            @refresh="resumeSession"
-            @submit="submit"
-            @stop="stop"
-            @pending="changePending"
-            @revert="askRevert"
-            @retry="retryTurn"
-            @save-defaults="saveComposerDefaults"
-            @error="setChatError"
-            @action="(action, entry) => sessionActions?.perform(action, entry)"
-          />
+          <UiBox class="workbench-conversation">
+            <slot name="toolbar" :session="session" :catalog="catalog" />
+            <slot v-if="pinAgentMode && !pinAgent" name="empty" />
+            <ChattingPanel
+              v-else
+              v-model="prompt"
+              v-model:images="images"
+              :session="displayedSession"
+              :turn-reveals="turnReveals"
+              :has-older="hasOlder"
+              :loading-older="loadingOlder"
+              :refresh-paused="refreshPaused"
+              :recent-sessions="pinAgentMode ? [] : matchingSessions"
+              :now="now"
+              :has-selection="!!id"
+              :busy="submitting || reverting || !!pinAgentSaving"
+              :reverting="reverting"
+              :catalog="catalog"
+              :saving-defaults="savingDefaults"
+              :errors="chatErrors"
+              :pin-agent="pinAgent"
+              :pin-agent-saving="pinAgentSaving"
+              @update-pin-agent="emit('updatePinAgent', $event)"
+              @load-older="loadOlder"
+              @refresh="resumeSession"
+              @submit="submit"
+              @stop="stop"
+              @pending="changePending"
+              @revert="askRevert"
+              @retry="retryTurn"
+              @save-defaults="saveComposerDefaults"
+              @error="setChatError"
+              @action="(action, entry) => sessionActions?.perform(action, entry)"
+            />
+          </UiBox>
         </template>
         <template #end>
           <RightSidePanel
             :key="id"
             :session-id="id"
             :project-id="activeSessionProjectId"
-            :active="session?.active ?? summary?.active ?? false"
+            :active="!!pinAgent?.active || (session?.active ?? summary?.active ?? false)"
             :running-turn-id="runningTurnId"
             @unauthorized="returnToLogin"
           />
@@ -210,6 +234,21 @@ onUnmounted(() => {
       </UiSplitPanel>
     </template>
   </UiSplitPanel>
-  <SessionActionDialog ref="sessionActions" @updated="updated" @archived="archived" />
+  <SessionActionDialog
+    v-if="!pinAgentMode"
+    ref="sessionActions"
+    @updated="updated"
+    @archived="archived"
+  />
   <RevertMessageDialog v-model="revertOpen" :busy="reverting" @confirm="revertMessage" />
 </template>
+
+<style lang="less" scoped>
+.workbench-conversation {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.workbench-conversation > :deep(.conversation) { flex: 1 1 0; }
+</style>

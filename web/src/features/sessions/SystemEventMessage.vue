@@ -44,7 +44,7 @@ const reason = computed(() => {
     default: return props.system.reason
   }
 })
-const metaItems = computed(() => systemMessageMetaItems(props.system))
+const metaItems = computed(() => systemMessageMetaItems(props.system, t))
 const timestamp = computed(() => props.createdAt && Number.isFinite(Date.parse(props.createdAt)) ? props.createdAt : '')
 const markdown = computed(() => {
   const contentType = props.system.contentType?.split(';', 1)[0]?.trim().toLowerCase()

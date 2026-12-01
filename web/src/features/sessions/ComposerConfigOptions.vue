@@ -9,6 +9,7 @@ import UiIcon from '../../shared/ui/UiIcon.vue'
 import UiIconButton from '../../shared/ui/UiIconButton.vue'
 import breakpoints from '../../shared/ui/styles/breakpoints.module.less'
 import { useMediaQuery } from '../../shared/ui/useMediaQuery'
+import { thinkingChoices } from '../pin-agents/agentCapabilities'
 import ComposerDefaultActions from './ComposerDefaultActions.vue'
 import ComposerOptionList from './ComposerOptionList.vue'
 import type { ComposerDefaults, ComposerOptions } from './sessionApi'
@@ -57,14 +58,7 @@ const categories = computed<Record<Category, OptionCategory>>(() => ({
   thinking: {
     label: t('composer.thinking'),
     selected: thinking.value,
-    options: [
-      { value: 'off', label: t('composer.off') },
-      { value: 'minimal', label: t('composer.minimal') },
-      { value: 'low', label: t('composer.low') },
-      { value: 'medium', label: t('composer.medium') },
-      { value: 'high', label: t('composer.high') },
-      { value: 'xhigh', label: t('composer.extraHigh') },
-    ],
+    options: thinkingChoices.map(({ value, label }) => ({ value, label: t(label) })),
   },
 }))
 const configSummary = computed(() => Object.values(categories.value)

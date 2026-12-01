@@ -8,6 +8,14 @@
   justify-content: flex-end;
 }
 
+.message-row[data-kind='system-event'] {
+  justify-content: flex-start;
+}
+
+.message-row[data-kind='system-event'] > .system-event-card {
+  max-width: min(100%, 38rem);
+}
+
 .message-row[data-kind='system'] {
   justify-content: center;
 }
