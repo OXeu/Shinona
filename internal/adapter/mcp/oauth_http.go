@@ -105,9 +105,6 @@ func (h oauthHandler) callback(w http.ResponseWriter, r *http.Request) {
 	if state != "" && subtle.ConstantTimeCompare([]byte(cookie), []byte(state)) == 1 {
 		owner := auth.CurrentUser(r.Context()).ID
 		err := h.oauth.Finish(r.Context(), owner, state, query.Get("code"), query.Get("iss"), h.findServer)
-		if h.writeLookupError(w, r.Context(), err) {
-			return
-		}
 		if err == nil {
 			result = "connected"
 		} else if !errors.Is(err, ErrOAuthFlow) {
