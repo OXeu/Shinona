@@ -96,6 +96,21 @@ func DSNNamed(t testing.TB, name string) string {
 	return ""
 }
 
+// EmptyDSN allocates a fresh database for the active engine and registers its cleanup.
+func EmptyDSN(t testing.TB) string {
+	t.Helper()
+	return EngineEmptyDSN(t, Engine())
+}
+
+func EngineEmptyDSN(t testing.TB, engine string) string {
+	t.Helper()
+	provider, ok := lookup(engine)
+	if !ok {
+		t.Skipf("%s needs a database test provider for engine %q", t.Name(), engine)
+	}
+	return provider.EmptyDSN(t, "schema")
+}
+
 func lookup(engine string) (Provider, bool) {
 	registryMu.Lock()
 	defer registryMu.Unlock()
@@ -114,7 +129,8 @@ type testDirectory struct {
 }
 
 func (p *pathProvider) EmptyDSN(t testing.TB, name string) string {
-	return p.DSN(t, name)
+	t.Helper()
+	return filepath.Join(t.TempDir(), name+".db")
 }
 
 func (p *pathProvider) DSN(t testing.TB, name string) string {

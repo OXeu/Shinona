@@ -29,17 +29,26 @@ Both builds must stay green. A test that needs SQLite carries `//go:build !nosql
 
 `SHINONA_DATABASE` accepts a SQLite path, `mysql://user:password@host:port/database`, or `postgres://user:password@host:port/database`. A new database is created from `internal/adapter/sqlstore/schema`, which holds one description of every table and one renderer per engine. Change the model, not the SQL.
 
-`SHINONA_TEST_MYSQL_DSN` and `SHINONA_TEST_POSTGRES_DSN` name the servers. The account in each DSN must create databases, because a test database carries the name of the test binary. The MySQL image grants a named user one database only, so CI connects as `root`. PostgreSQL makes the user from `POSTGRES_USER` a superuser. Set `SHINONA_TEST_DATABASE` to `sqlite`, `mysql`, or `postgres`.
+`SHINONA_TEST_MYSQL_DSN` and `SHINONA_TEST_POSTGRES_DSN` name the servers. The account in each DSN must be able to create and drop test
+databases. The MySQL image grants a named user one database only, so CI connects as `root`. PostgreSQL makes the user from
+`POSTGRES_USER` a superuser. Set `SHINONA_TEST_DATABASE` to `sqlite`, `mysql`, or `postgres`.
 
 ## Database engine tests
 
-Tests that need a database ask `internal/dbtest` for an isolated one. Never pass `":memory:"` or a `t.TempDir()` path to a store constructor. Select the engine with `SHINONA_TEST_DATABASE` (`sqlite`, `mysql`, or `postgres`). The default is `sqlite` with the standard build and `mysql` with `-tags nosqlite`.
+Tests that need a database use `internal/dbtest`. Never pass `":memory:"` or a `t.TempDir()` path to a store constructor. Select the
+engine with `SHINONA_TEST_DATABASE` (`sqlite`, `mysql`, or `postgres`). The default is `sqlite` with the standard build and `mysql`
+with `-tags nosqlite`.
 
 ```go
 repo, err := Open(ctx, dbtest.DSN(t))
 ```
 
-`dbtest.DSN` returns the same database on every call in one test, so a test can close and reopen it. `dbtest.DSNNamed` returns a separate database for a second name in the same test. A subtest gets its own database.
+`dbtest.DSN` returns the same database on every call in one test, so a test can close and reopen it. `dbtest.DSNNamed` returns a
+separate database for a second name in the same test. SQLite gives each test and subtest its own files. MySQL and PostgreSQL reuse a
+database per name within the test binary and clear its data between tests while preserving the schema and migration history.
+
+Use `dbtest.EmptyDSN(t)` for tests that change the schema or migration history. It allocates a fresh database on the selected engine
+and schedules its removal at test cleanup. Save the returned DSN to reopen that database.
 
 Call `dbtest.SkipUnlessSQLite` with a reason when a test asserts SQLite behavior: WAL layout, in-memory DSNs, read pool probes, index definitions, or a fixture that builds a legacy schema. Every other test must pass on each engine.
 

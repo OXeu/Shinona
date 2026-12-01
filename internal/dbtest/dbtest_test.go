@@ -55,3 +55,12 @@ func TestDSNNamedIsolatesSubtests(t *testing.T) {
 		}
 	})
 }
+
+func TestEmptyDSNAllocatesFreshSQLiteFiles(t *testing.T) {
+	t.Setenv(EngineVariable, EngineSQLite)
+	ordinary := DSNNamed(t, "schema")
+	first, second := EmptyDSN(t), EmptyDSN(t)
+	if first == ordinary || second == ordinary || first == second {
+		t.Fatalf("shared SQLite path: named = %q, first empty = %q, second empty = %q", ordinary, first, second)
+	}
+}
