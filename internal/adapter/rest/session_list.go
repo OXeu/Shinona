@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"unsafe"
 
 	"github.com/gin-gonic/gin"
 
@@ -20,145 +19,9 @@ import (
 	"github.com/OXeu/shinona/internal/responsecache"
 )
 
-const (
-	sessionListHistoryLimit = 256
-	sessionListMaxSnapshot  = 64 << 10
-)
-
-type sessionListScope struct {
-	owner, project string
-	filtered       bool
-}
-
-type sessionListKey struct {
-	sessionListScope
-	etag string
-}
-
-type sessionListVersion struct {
-	key      sessionListKey
-	revision int64
-	body     sessionsResponse
-	encoded  []byte
-	zstd     func() []byte
-}
-
-func (v sessionListVersion) retainedBytes() int {
-	size := int(unsafe.Sizeof(v)) + cap(v.encoded) + len(v.key.owner) + len(v.key.project) + len(v.key.etag)
-	if len(v.encoded) >= httpserver.MinimumCompressSize {
-		// Reserve space for compression, which runs only when requested.
-		size += len(v.encoded)
-	}
-	size += cap(v.body.Projects) * int(unsafe.Sizeof(projectResponse{}))
-	for _, project := range v.body.Projects {
-		size += len(project.ID) + len(project.Name)
-	}
-	size += cap(v.body.Sessions) * int(unsafe.Sizeof(sessionSummary{}))
-	for _, session := range v.body.Sessions {
-		size += len(session.ID) + len(session.Title)
-		if session.ProjectID != nil {
-			size += int(unsafe.Sizeof(*session.ProjectID)) + len(*session.ProjectID)
-		}
-	}
-	return size
-}
-
-func (v sessionListVersion) cacheWeight(budget int) (int, bool) {
-	if len(v.encoded) > min(budget, sessionListMaxSnapshot) {
-		return 0, false
-	}
-	size := v.retainedBytes()
-	return size, size <= budget
-}
-
-// Recent versions allow any tab to resume from its own snapshot. Missing
-// versions, including after restart or eviction, use a full response.
-type sessionListHistory struct {
-	mu       sync.Mutex
-	versions responsecache.Store[sessionListKey, sessionListVersion]
-	latest   map[sessionListScope]sessionListKey
-	loading  map[sessionListRevision]*sessionListLoad
-}
-
-type sessionListRevision struct {
-	scope    sessionListScope
-	revision int64
-}
-
-type sessionListLoad struct {
-	done    chan struct{}
-	version sessionListVersion
-	err     error
-	retry   bool
-}
-
-func (h *sessionListHistory) get(key sessionListKey) (sessionsResponse, bool) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	version, found := h.versions.Get(key)
-	return version.body, found
-}
-
-func (h *sessionListHistory) currentLocked(scope sessionListScope, revision int64) (sessionListVersion, bool) {
-	if key, ok := h.latest[scope]; ok {
-		if version, cached := h.versions.Peek(key); cached && version.revision == revision {
-			return h.versions.Get(key)
-		}
-	}
-	return sessionListVersion{}, false
-}
-
-func (h *sessionListHistory) load(ctx context.Context, key sessionListRevision, build func() (sessionListVersion, error)) (sessionListVersion, error) {
-	for {
-		if err := ctx.Err(); err != nil {
-			return sessionListVersion{}, err
-		}
-		h.mu.Lock()
-		if version, found := h.currentLocked(key.scope, key.revision); found {
-			h.mu.Unlock()
-			return version, nil
-		}
-		load := h.loading[key]
-		if load == nil {
-			load = &sessionListLoad{done: make(chan struct{})}
-			if h.loading == nil {
-				h.loading = make(map[sessionListRevision]*sessionListLoad)
-			}
-			h.loading[key] = load
-			h.mu.Unlock()
-			// Build on this request's goroutine so the HTTP recovery still
-			// catches a panic. A canceled leader must not fail other callers.
-			finished := false
-			defer func() {
-				h.mu.Lock()
-				defer h.mu.Unlock()
-				load.retry = !finished || (load.err != nil && ctx.Err() != nil)
-				delete(h.loading, key)
-				if len(h.loading) == 0 {
-					h.loading = nil
-				}
-				close(load.done)
-			}()
-			load.version, load.err = build()
-			finished = true
-			return load.version, load.err
-		}
-		h.mu.Unlock()
-		select {
-		case <-ctx.Done():
-			return sessionListVersion{}, ctx.Err()
-		case <-load.done:
-			if err := ctx.Err(); err != nil {
-				return sessionListVersion{}, err
-			}
-			if !load.retry {
-				return load.version, load.err
-			}
-		}
-	}
-}
-
-func (r *handler) buildSessionList(ctx context.Context, history *sessionListHistory, scope sessionListScope, cacheBytes int) (sessionListVersion, error) {
+func (r *handler) buildSessionList(
+	ctx context.Context, history *sessionListHistory, scope sessionListScope, cacheBytes int,
+) (sessionListVersion, error) {
 	var projectID *string
 	if scope.filtered {
 		projectID = &scope.project
@@ -187,29 +50,6 @@ func (r *handler) buildSessionList(ctx context.Context, history *sessionListHist
 		version = history.save(version, size)
 	}
 	return version, nil
-}
-
-func (h *sessionListHistory) save(version sessionListVersion, size int) sessionListVersion {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	key := version.key
-	revision := version.revision
-	if cached, ok := h.versions.Peek(key); ok {
-		cached.revision = max(cached.revision, revision)
-		version = cached
-		size = cached.retainedBytes()
-	}
-	h.versions.Put(key, version, size, func(evicted sessionListKey) {
-		if scope := evicted.sessionListScope; h.latest[scope] == evicted {
-			delete(h.latest, scope)
-		}
-	})
-	scope := key.sessionListScope
-	latest, exists := h.versions.Peek(h.latest[scope])
-	if !exists || latest.revision <= revision {
-		h.latest[scope] = key
-	}
-	return version
 }
 
 func (r *handler) sessionList(cacheBytes int) gin.HandlerFunc {
@@ -252,52 +92,68 @@ func (r *handler) sessionList(cacheBytes int) gin.HandlerFunc {
 			}
 			return
 		}
-		tag := version.key.etag
-		body := version.encoded
-		c.Header("ETag", tag)
-		c.Header("Cache-Control", "private, no-store")
-		validators := c.Request.Header.Values("If-None-Match")
-		unchanged := sessionListUnchanged(validators, tag)
-		patched := false
-		if args.Delta {
-			// Only a single validator identifies a base for a patch.
-			if !unchanged && len(validators) == 1 {
-				baseTag := `W/` + strings.TrimPrefix(strings.TrimSpace(validators[0]), `W/`)
-				if base, found := history.get(sessionListKey{scope, baseTag}); found {
-					patch, err := json.Marshal(diffSessions(base, version.body))
-					if err != nil {
-						writeError(c, r.apiError(err))
-						return
-					}
-					if len(patch) < len(body) {
-						body = patch
-						patched = true
-					}
-				}
-			}
-		}
-		if unchanged {
-			c.Status(http.StatusNotModified)
+		r.respondSessionList(c, version, &history, args.Delta, zstd)
+	}
+}
+
+func (r *handler) respondSessionList(c *gin.Context, version sessionListVersion, history *sessionListHistory, delta, zstd bool) {
+	tag := version.key.etag
+	c.Header("ETag", tag)
+	c.Header("Cache-Control", "private, no-store")
+	validators := c.Request.Header.Values("If-None-Match")
+	if sessionListUnchanged(validators, tag) {
+		c.Status(http.StatusNotModified)
+		return
+	}
+	// Only a single validator identifies a base for a patch.
+	body, cachedZstd := version.encoded, version.zstd
+	if delta && len(validators) == 1 {
+		patch, err := history.sessionListPatch(version, validators[0])
+		if err != nil {
+			writeError(c, r.apiError(err))
 			return
 		}
-		const contentType = "application/json; charset=utf-8"
-		if !zstd || len(body) < httpserver.MinimumCompressSize {
-			c.Data(http.StatusOK, contentType, body)
+		if patch != nil {
+			body, cachedZstd = patch, nil
+		}
+	}
+	r.writeSessionList(c, body, cachedZstd, zstd)
+}
+
+func (h *sessionListHistory) sessionListPatch(version sessionListVersion, validator string) ([]byte, error) {
+	baseTag := `W/` + strings.TrimPrefix(strings.TrimSpace(validator), `W/`)
+	base, found := h.get(sessionListKey{version.key.sessionListScope, baseTag})
+	if !found {
+		return nil, nil
+	}
+	patch, err := json.Marshal(diffSessions(base, version.body))
+	if err != nil {
+		return nil, err
+	}
+	if len(patch) >= len(version.encoded) {
+		return nil, nil
+	}
+	return patch, nil
+}
+
+func (r *handler) writeSessionList(c *gin.Context, body []byte, cachedZstd func() []byte, zstd bool) {
+	const contentType = "application/json; charset=utf-8"
+	if !zstd || len(body) < httpserver.MinimumCompressSize {
+		c.Data(http.StatusOK, contentType, body)
+		return
+	}
+	if cachedZstd != nil {
+		if compressed := cachedZstd(); compressed != nil {
+			c.Header("Content-Encoding", httpserver.ZstdEncoding)
+			c.Data(http.StatusOK, contentType, compressed)
 			return
 		}
-		if !patched && version.zstd != nil {
-			if compressed := version.zstd(); compressed != nil {
-				c.Header("Content-Encoding", httpserver.ZstdEncoding)
-				c.Data(http.StatusOK, contentType, compressed)
-				return
-			}
-		}
-		c.Header("Content-Type", contentType)
-		writer, finish := httpserver.NewZstdResponse(c.Writer, c.Writer)
-		_, err = writer.Write(body)
-		if err = errors.Join(err, finish(err == nil)); err != nil {
-			r.logger.Debug("write session list response", "error", err)
-		}
+	}
+	c.Header("Content-Type", contentType)
+	writer, finish := httpserver.NewZstdResponse(c.Writer, c.Writer)
+	_, err := writer.Write(body)
+	if err = errors.Join(err, finish(err == nil)); err != nil {
+		r.logger.Debug("write session list response", "error", err)
 	}
 }
 

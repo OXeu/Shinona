@@ -174,18 +174,7 @@ func command[Input any](body bool, operation func(context.Context, Input) error)
 
 func bind(c *gin.Context, args any, body bool) bool {
 	if body {
-		contentType, _, err := mime.ParseMediaType(c.GetHeader("Content-Type"))
-		if err != nil || contentType != "application/json" {
-			reject(c, http.StatusUnsupportedMediaType, "JSON_REQUIRED", "An application/json body is required.")
-			return false
-		}
-		if err := httpserver.DecodeJSON(c.Writer, c.Request, 6<<20, args); err != nil {
-			var tooLarge *http.MaxBytesError
-			if errors.As(err, &tooLarge) {
-				reject(c, http.StatusRequestEntityTooLarge, "REQUEST_TOO_LARGE", "Request body is too large.")
-			} else {
-				reject(c, http.StatusBadRequest, "INVALID_JSON", "Invalid JSON body.")
-			}
+		if !bindJSON(c, args) {
 			return false
 		}
 	} else if c.Request.URL.RawQuery != "" && c.ShouldBindQuery(args) != nil {
@@ -197,4 +186,22 @@ func bind(c *gin.Context, args any, body bool) bool {
 		return false
 	}
 	return true
+}
+
+func bindJSON(c *gin.Context, args any) bool {
+	contentType, _, err := mime.ParseMediaType(c.GetHeader("Content-Type"))
+	if err != nil || contentType != "application/json" {
+		reject(c, http.StatusUnsupportedMediaType, "JSON_REQUIRED", "An application/json body is required.")
+		return false
+	}
+	err = httpserver.DecodeJSON(c.Writer, c.Request, 6<<20, args)
+	if err == nil {
+		return true
+	}
+	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
+		reject(c, http.StatusRequestEntityTooLarge, "REQUEST_TOO_LARGE", "Request body is too large.")
+	} else {
+		reject(c, http.StatusBadRequest, "INVALID_JSON", "Invalid JSON body.")
+	}
+	return false
 }
