@@ -230,8 +230,17 @@ onUnmounted(() => {
   flex: 1 1 0;
   min-height: 0;
   overflow: hidden;
-  padding: 6px 10px;
   background: var(--terminal-background);
 }
-.terminal-surface :deep(.xterm) { height: 100%; }
+
+.terminal-surface :deep(.xterm) {
+  height: 100%;
+  padding: 8px 10px;
+}
+
+.terminal-surface :deep(.xterm-scrollable-element),
+.terminal-surface :deep(.xterm-viewport),
+.terminal-surface :deep(.xterm-screen) {
+  background-color: var(--terminal-background);
+}
 </style>
