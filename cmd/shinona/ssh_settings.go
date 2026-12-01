@@ -17,6 +17,7 @@ import (
 	"github.com/OXeu/shinona/internal/adapter/httpclient"
 	"github.com/OXeu/shinona/internal/adapter/sshsandbox"
 	"github.com/OXeu/shinona/internal/auth"
+	"github.com/OXeu/shinona/internal/keylock"
 	"github.com/OXeu/shinona/internal/responsecache"
 	"github.com/OXeu/shinona/internal/run"
 	"github.com/OXeu/shinona/internal/sandbox"
@@ -38,6 +39,7 @@ type sshRuntime struct {
 	container sshsandbox.ContainerConfig
 	cleanup   time.Duration
 	providers *responsecache.Cache[personalSSHKey, cachedSSHProvider]
+	owners    keylock.Locks[string]
 
 	// The instance provider can dial private networks directly. A matching
 	// personal provider must still go through its own dialing policy.
@@ -152,17 +154,19 @@ func (r *runtime) ResolveForAdmission(ctx context.Context, owner, name string, h
 func (r *runtime) resolveAccountTarget(ctx context.Context, owner, name string, hasPersonalSSH *bool) (run.Target, error) {
 	target := r.Resolve(name)
 	id, personal := settings.SSHProviderServerID(name)
-	if !personal && (name != "" || target.Provider != nil) {
+	if !personal && (name != "" || target.Provider != nil || hasPersonalSSH != nil && !*hasPersonalSSH) {
 		return target, nil
 	}
+	// Keep the settings read and cache fill in the same critical section.
+	release, err := r.sshRuntime.owners.Acquire(ctx, owner, false)
+	if err != nil {
+		return target, err
+	}
+	defer release()
 	var server settings.SSHServer
-	var err error
 	if personal {
 		server, err = r.sshRuntime.repo.SSHServer(ctx, owner, id)
 	} else {
-		if hasPersonalSSH != nil && !*hasPersonalSSH {
-			return target, nil
-		}
 		server, err = r.sshRuntime.repo.DefaultSSHServer(ctx, owner)
 	}
 	if errors.Is(err, settings.ErrSSHServer) {
@@ -250,22 +254,32 @@ func (r *sshRuntime) sshConnectionSettings(ctx context.Context, owner string, se
 		return settings.SSHServer{}, sshAddressError()
 	}
 	server.Address = address
-	if server.ID != "" {
-		previous, err := r.repo.SSHServer(ctx, owner, server.ID)
-		if err != nil {
-			return settings.SSHServer{}, err
+	if server.ID == "" {
+		return server, nil
+	}
+	previous, err := r.repo.SSHServer(ctx, owner, server.ID)
+	if err != nil {
+		return settings.SSHServer{}, err
+	}
+	if server.PrivateKey == "" {
+		previousAddress, err := canonicalSSHAddress(strings.TrimSpace(previous.Address))
+		if err != nil || address != previousAddress {
+			return settings.SSHServer{}, settings.Invalid("SSH_INVALID_PRIVATE_KEY", "enter a private key for the changed SSH address")
 		}
-		if server.PrivateKey == "" {
-			server.PrivateKey = previous.PrivateKey
-		}
+		server.PrivateKey = previous.PrivateKey
 	}
 	return server, nil
 }
 
 func (r *sshRuntime) SaveSSHServer(ctx context.Context, server settings.SSHServer) (settings.SSHServerInfo, error) {
 	owner := auth.CurrentUser(ctx).ID
+	release, err := r.owners.Acquire(ctx, owner, false)
+	if err != nil {
+		return settings.SSHServerInfo{}, err
+	}
+	defer release()
 	keepKey := server.ID != "" && strings.TrimSpace(server.PrivateKey) == ""
-	server, err := r.sshConnectionSettings(ctx, owner, server)
+	server, err = r.sshConnectionSettings(ctx, owner, server)
 	if err != nil {
 		return settings.SSHServerInfo{}, err
 	}
@@ -281,8 +295,8 @@ func (r *sshRuntime) SaveSSHServer(ctx context.Context, server settings.SSHServe
 		return settings.SSHServerInfo{}, err
 	}
 	if keepKey {
-		// The saved key above is used for validation only. A concurrent
-		// rotation must keep the latest key when an edit omits this field.
+		// The saved key is used for validation only. Preserve any key
+		// rotation committed by another runtime after the settings read.
 		server.PrivateKey = ""
 	}
 	if err := r.repo.SaveSSHServer(ctx, owner, server, create); err != nil {
@@ -352,6 +366,11 @@ func sshTestError(err error) error {
 
 func (r *sshRuntime) RemoveSSHServer(ctx context.Context, id string) error {
 	owner := auth.CurrentUser(ctx).ID
+	release, err := r.owners.Acquire(ctx, owner, false)
+	if err != nil {
+		return err
+	}
+	defer release()
 	if err := r.repo.RemoveSSHServer(ctx, owner, id); err != nil {
 		return err
 	}

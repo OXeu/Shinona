@@ -77,18 +77,9 @@ func TestSSHMetadataEditDoesNotOverwriteConcurrentKeyRotation(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("the metadata write did not reach persistence")
 	}
-	rotationDone := make(chan error, 1)
-	go func() {
-		_, err := app.SaveSSHServer(ctx, settings.SSHServer{SSHServerInfo: saved, PrivateKey: newKey})
-		rotationDone <- err
-	}()
-	select {
-	case err := <-rotationDone:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-ctx.Done():
-		t.Fatal("the pending metadata write blocked key rotation")
+	// Simulate key rotation from another runtime while the metadata write is paused.
+	if err := repo.Settings.SaveSSHServer(ctx, "alice", settings.SSHServer{SSHServerInfo: saved, PrivateKey: newKey}, false); err != nil {
+		t.Fatal(err)
 	}
 	release()
 	select {
@@ -102,6 +93,148 @@ func TestSSHMetadataEditDoesNotOverwriteConcurrentKeyRotation(t *testing.T) {
 	server, err := repo.Settings.SSHServer(ctx, "alice", saved.ID)
 	if err != nil || server.Name != mutated.Name || server.PrivateKey != strings.TrimSpace(newKey) {
 		t.Fatalf("SSH metadata save lost an update or rewrote the key: %v", err)
+	}
+}
+
+func TestSSHAddressChangeRequiresPrivateKey(t *testing.T) {
+	// The draft address is allowed by the network policy so the key check is exercised independently.
+	const newAddress = "127.0.0.1:1"
+	hostKey, savedKey := sshTestKey(t)
+	t.Setenv("SHINONA_TRUSTED_SSH_ADDRESSES", newAddress)
+
+	app, repo, _ := settingsTestApp(t, nil)
+	ctx, cancel := context.WithTimeout(auth.WithUser(t.Context(), auth.User{ID: "alice"}), 3*time.Second)
+	defer cancel()
+	saved, err := app.SaveSSHServer(ctx, settings.SSHServer{
+		SSHServerInfo: settings.SSHServerInfo{Name: "Original", Address: "original.example.test:22", User: "worker",
+			HostFingerprint: ssh.FingerprintSHA256(hostKey.PublicKey())},
+		PrivateKey: savedKey,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft := settings.SSHServer{SSHServerInfo: saved}
+	draft.Address = newAddress
+
+	t.Run("test connection", func(t *testing.T) {
+		err := app.TestSSHServer(ctx, draft)
+		validation, ok := errors.AsType[*settings.ValidationError](err)
+		if !ok || validation.Code != "SSH_INVALID_PRIVATE_KEY" {
+			t.Fatalf("testing changed SSH address without a key returned %v, want private key validation before dialing", err)
+		}
+	})
+	t.Run("save", func(t *testing.T) {
+		_, saveErr := app.SaveSSHServer(ctx, draft)
+		persisted, err := repo.Settings.SSHServer(ctx, "alice", saved.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !errors.Is(saveErr, settings.ErrInvalid) || persisted.Address != saved.Address || persisted.PrivateKey != savedKey {
+			t.Fatalf("saving changed SSH address without a key: error = %v, saved address changed = %t, saved key changed = %t",
+				saveErr, persisted.Address != saved.Address, persisted.PrivateKey != savedKey)
+		}
+	})
+	t.Run("save same canonical address", func(t *testing.T) {
+		draft.Address = "ORIGINAL.EXAMPLE.TEST.:022"
+		updated, err := app.SaveSSHServer(ctx, draft)
+		if err != nil || updated.Address != saved.Address {
+			t.Fatalf("saving canonical equivalent without a key returned address %q, error %v", updated.Address, err)
+		}
+		persisted, err := repo.Settings.SSHServer(ctx, "alice", saved.ID)
+		if err != nil || persisted.PrivateKey != savedKey {
+			t.Fatalf("saving canonical equivalent did not keep the key: %v", err)
+		}
+	})
+}
+
+type pausedSSHLookup struct {
+	settings.SSHRepository
+	started chan struct{}
+	resume  chan struct{}
+	paused  atomic.Bool
+}
+
+func (repo *pausedSSHLookup) SSHServer(ctx context.Context, owner, id string) (settings.SSHServer, error) {
+	server, err := repo.SSHRepository.SSHServer(ctx, owner, id)
+	if err == nil && owner == "alice" && repo.paused.CompareAndSwap(false, true) {
+		close(repo.started)
+		<-repo.resume
+	}
+	return server, err
+}
+
+func TestSSHProviderCacheFillSerializesWithOwnerMutations(t *testing.T) {
+	app, repo, _ := settingsTestApp(t, nil)
+	ctx, cancel := context.WithTimeout(auth.WithUser(t.Context(), auth.User{ID: "alice"}), 3*time.Second)
+	defer cancel()
+	hostKey, key := sshTestKey(t)
+	draft := settings.SSHServer{
+		SSHServerInfo: settings.SSHServerInfo{Name: "Original", Address: "original.example.test:22", User: "worker",
+			HostFingerprint: ssh.FingerprintSHA256(hostKey.PublicKey())},
+		PrivateKey: key,
+	}
+	saved, err := app.SaveSSHServer(ctx, draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft.SSHServerInfo = saved
+	draft.Name = "Edited"
+	paused := &pausedSSHLookup{SSHRepository: repo.Settings, started: make(chan struct{}), resume: make(chan struct{})}
+	app.sshRuntime.repo = paused
+	resume := sync.OnceFunc(func() { close(paused.resume) })
+	defer resume()
+	providerName := settings.SSHProviderName(saved.ID)
+	resolved := make(chan error, 1)
+	go func() {
+		_, err := app.ResolveForAccount(ctx, "alice", providerName)
+		resolved <- err
+	}()
+	select {
+	case <-paused.started:
+	case <-ctx.Done():
+		t.Fatal("provider resolution did not load the saved settings")
+	}
+	saveCtx, cancelSave := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer cancelSave()
+	if _, err := app.SaveSSHServer(saveCtx, draft); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("save during the same owner's cache fill returned %v, want a lock wait timeout", err)
+	}
+	removeCtx, cancelRemove := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer cancelRemove()
+	if err := app.RemoveSSHServer(removeCtx, saved.ID); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("remove during the same owner's cache fill returned %v, want a lock wait timeout", err)
+	}
+	if _, err := app.SaveSSHServer(auth.WithUser(ctx, auth.User{ID: "bob"}), settings.SSHServer{
+		SSHServerInfo: settings.SSHServerInfo{Name: "Independent", Address: draft.Address, User: draft.User,
+			HostFingerprint: draft.HostFingerprint},
+		PrivateKey: key,
+	}); err != nil {
+		t.Errorf("save for a different owner failed: %v", err)
+	}
+	resume()
+	select {
+	case err := <-resolved:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal("provider resolution did not finish")
+	}
+	if _, err := app.SaveSSHServer(ctx, draft); err != nil {
+		t.Fatal(err)
+	}
+	cacheKey := personalSSHKey{"alice", saved.ID}
+	if _, ok := app.providers.Get(cacheKey); ok {
+		t.Fatal("saving the server left its previous provider cached")
+	}
+	if _, err := app.ResolveForAccount(ctx, "alice", providerName); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.RemoveSSHServer(ctx, saved.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := app.providers.Get(cacheKey); ok {
+		t.Fatal("removing the server left its provider cached")
 	}
 }
 
@@ -168,17 +301,17 @@ func TestAccountsCanBindAndSelectMultipleSSHServers(t *testing.T) {
 	if response := query("alice", http.MethodDelete, secondPath, nil); !strings.Contains(response, "SSH_SERVER_IN_USE") {
 		t.Fatalf("removed a configured project's SSH server: %s", response)
 	}
-	input["id"], input["name"], input["privateKey"] = second, "West renamed", ""
-	newHostKey, _ := sshTestKey(t)
+	newHostKey, newKey := sshTestKey(t)
+	input["id"], input["name"], input["privateKey"] = second, "West renamed", newKey
 	input["address"], input["user"] = "new-west.example.test:22", "new-user"
 	input["hostFingerprint"] = ssh.FingerprintSHA256(newHostKey.PublicKey())
 	if response := query("alice", http.MethodPut, serversPath, input); !strings.Contains(response, "West renamed") {
-		t.Fatalf("edit server without replacing its key: %s", response)
+		t.Fatalf("edit server with a new address and key: %s", response)
 	}
 	stored, err := repo.Settings.SSHServer(t.Context(), "alice", second)
-	if err != nil || stored.PrivateKey != key || stored.Address != input["address"] ||
+	if err != nil || stored.PrivateKey != newKey || stored.Address != input["address"] ||
 		stored.User != input["user"] || stored.HostFingerprint != input["hostFingerprint"] {
-		t.Fatal("editing an in-use SSH server did not update its connection settings and preserve its key")
+		t.Fatal("editing an in-use SSH server did not update its connection settings and key")
 	}
 	if response := query("alice", http.MethodDelete, serversPath+"/"+url.PathEscape(first), nil); response != "" {
 		t.Fatalf("remove unused SSH server: %s", response)
@@ -251,6 +384,9 @@ func TestSSHConnectionAndSwitchAfterCleanupFailure(t *testing.T) {
 	} {
 		draft := maps.Clone(input)
 		draft[tc.field] = tc.value
+		if tc.code == "SSH_PRIVATE_ADDRESS" {
+			draft["privateKey"] = key
+		}
 		response := query("alice", http.MethodPost, testConnection, draft)
 		if !strings.Contains(response, tc.code) || strings.Contains(response, "PRIVATE KEY-----") {
 			t.Fatalf("SSH test with invalid %s should report %s: %s", tc.field, tc.code, response)
