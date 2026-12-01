@@ -47,20 +47,16 @@ func (r *ConversationStore) enqueue(ctx context.Context, item run.Run, firstTitl
 ) (run.Run, error) {
 	defer timing.Start(ctx, engineOf(r.db)+"_enqueue")()
 	var attachments, copied []runAttachmentRow
+	var err error
 	if retry == nil {
-		var err error
 		attachments, err = decodeRunAttachments(item.ID, item.Payload.Images)
-		if err != nil {
-			return item, err
-		}
 	} else {
-		db := r.read.WithContext(ctx)
-		source := conversationTurns(db, item.OwnerID, item.SessionID).Select("id").Where("id = ?", item.RetryOf)
-		if err := db.Select("position", "content").Where("turn_id IN (?)", source).Find(&copied).Error; err != nil {
-			return item, err
-		}
+		copied, err = r.readRetryAttachments(ctx, item)
 	}
-	err := r.coordinationTransaction(ctx, func(tx *gorm.DB) error {
+	if err != nil {
+		return item, err
+	}
+	err = r.coordinationTransaction(ctx, func(tx *gorm.DB) error {
 		session, err := lockTurnSession(tx, item.OwnerID, item.SessionID)
 		if err != nil {
 			return err
@@ -90,6 +86,14 @@ func (r *ConversationStore) enqueue(ctx context.Context, item run.Run, firstTitl
 		encodeRunAttachments(item.Payload.Images, copied)
 	}
 	return item, err
+}
+
+func (r *ConversationStore) readRetryAttachments(ctx context.Context, item run.Run) ([]runAttachmentRow, error) {
+	db := r.read.WithContext(ctx)
+	source := conversationTurns(db, item.OwnerID, item.SessionID).Select("id").Where("id = ?", item.RetryOf)
+	var copied []runAttachmentRow
+	err := db.Select("position", "content").Where("turn_id IN (?)", source).Find(&copied).Error
+	return copied, err
 }
 
 func reserveTurnSequence(tx *gorm.DB, session sessionRow, item run.Run, firstTitle string, queue bool) error {
@@ -259,14 +263,14 @@ func removeQueuedTurn(tx *gorm.DB, session sessionRow, item row, now time.Time) 
 	}
 	updates := map[string]any{"updated_at": now}
 	if item.Sequence == session.TurnCount {
-		sequence, err := lastTurnSequence(tx, session.OwnerID, session.ID)
-		if err != nil {
+		previousTitle := session.Title
+		if err := rewindSession(tx, &session); err != nil {
 			return err
 		}
-		updates["turn_count"] = sequence
-		updates["read_through"] = min(session.ReadThrough, sequence)
-		if title := describeSession(session).TitleAfterRemoval(sequence); title != session.Title {
-			updates["title"] = title
+		updates["turn_count"] = session.TurnCount
+		updates["read_through"] = session.ReadThrough
+		if session.Title != previousTitle {
+			updates["title"] = session.Title
 		}
 	}
 	return sessionScope(tx, session.OwnerID).Where("id = ?", session.ID).UpdateColumns(updates).Error

@@ -11,7 +11,9 @@ import (
 	"github.com/OXeu/shinona/internal/run"
 )
 
-func (r *ConversationStore) RevertTurn(ctx context.Context, ownerID, sessionID, turnID, expectedHeadID string, now time.Time) (run.RevertedTurn, error) {
+func (r *ConversationStore) RevertTurn(ctx context.Context, ownerID, sessionID, turnID, expectedHeadID string,
+	now time.Time,
+) (run.RevertedTurn, error) {
 	var result run.RevertedTurn
 	var attachments []runAttachmentRow
 	err := r.transaction(ctx, func(tx *gorm.DB) error {
@@ -43,13 +45,10 @@ func (r *ConversationStore) RevertTurn(ctx context.Context, ownerID, sessionID, 
 			Where("sequence >= ?", selected.Sequence).UpdateColumn("reverted_at", now).Error; err != nil {
 			return err
 		}
-		session.TurnCount, err = lastTurnSequence(tx, ownerID, sessionID)
-		if err != nil {
+		if err := rewindSession(tx, &session); err != nil {
 			return err
 		}
-		session.ReadThrough = min(session.ReadThrough, session.TurnCount)
 		session.UpdatedAt = now
-		session.Title = describeSession(session).TitleAfterRemoval(session.TurnCount)
 		if err := sessionScope(tx, ownerID).Where("id = ?", sessionID).UpdateColumns(map[string]any{
 			"turn_count": session.TurnCount, "read_through": session.ReadThrough,
 			"updated_at": session.UpdatedAt, "title": session.Title,
@@ -63,4 +62,15 @@ func (r *ConversationStore) RevertTurn(ctx context.Context, ownerID, sessionID, 
 		encodeRunAttachments(result.Images, attachments)
 	}
 	return result, err
+}
+
+func rewindSession(tx *gorm.DB, session *sessionRow) error {
+	sequence, err := lastTurnSequence(tx, session.OwnerID, session.ID)
+	if err != nil {
+		return err
+	}
+	session.TurnCount = sequence
+	session.ReadThrough = min(session.ReadThrough, sequence)
+	session.Title = describeSession(*session).TitleAfterRemoval(sequence)
+	return nil
 }
