@@ -6,13 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/OXeu/shinona/internal/adapter/httpclient"
 	"github.com/OXeu/shinona/internal/pinagent"
 )
 
@@ -39,11 +39,11 @@ func (s *Service) readRemoteJSON(req *http.Request, token string, limit int64, d
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		return fmt.Errorf("%w: HTTP status %d", pinagent.ErrRemoteFailed, resp.StatusCode)
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	data, tooLarge, err := httpclient.ReadBounded(resp.Body, limit)
 	if err != nil {
 		return remoteRequestError(req.Context(), err)
 	}
-	if int64(len(data)) > limit {
+	if tooLarge {
 		return fmt.Errorf("%w: response exceeds %d bytes", pinagent.ErrRemoteFailed, limit)
 	}
 	if err := json.Unmarshal(data, dst); err != nil {

@@ -3,7 +3,6 @@ package a2a
 import (
 	"cmp"
 	"context"
-	"errors"
 	"slices"
 	"strings"
 
@@ -67,24 +66,11 @@ func (s *Service) startInbound(ctx context.Context, agent pinagent.Agent, text s
 	if err != nil {
 		return pinagent.A2ATask{}, err
 	}
-	system := run.SystemMessage{
-		Kind: "a2a", Caller: md.CallerName, CallerAgentID: md.CallerAgentID, TaskID: task.ID, PathHops: md.Path,
+	if err := s.submitTaskTurn(ctx, &task, agent, md, agent.OwnerID, text); err != nil {
+		task.State, task.ErrorText = stateFailed, taskSubmitFailure
+		return s.saveTask(ctx, task)
 	}
-	item, err := s.Runner.SubmitSystem(ctx, agent.OwnerID, agent.SessionID, text, system, agent.RunOptions())
-	task.RunID = item.ID
-	if err != nil {
-		task.State, task.ErrorText = stateFailed, "Could not submit the A2A turn"
-	} else {
-		task.State = stateWorking
-	}
-	updated, writeErr := s.saveTask(ctx, task)
-	if writeErr != nil && err == nil {
-		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), taskWriteTimeout)
-		defer cancel()
-		stopErr := s.Runner.Stop(stopCtx, agent.OwnerID, agent.SessionID, item.ID)
-		return pinagent.A2ATask{}, errors.Join(writeErr, stopErr)
-	}
-	return updated, writeErr
+	return s.saveWorkingTask(ctx, &task, agent.OwnerID, agent.SessionID)
 }
 
 func (s *Service) finishInbound(ctx context.Context, agent pinagent.Agent, task pinagent.A2ATask) (pinagent.A2ATask, error) {

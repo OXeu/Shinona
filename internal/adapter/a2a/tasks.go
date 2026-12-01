@@ -8,6 +8,8 @@ import (
 	"github.com/OXeu/shinona/internal/run"
 )
 
+const taskSubmitFailure = "Could not submit the A2A turn"
+
 type taskOutcome struct {
 	state  string
 	reply  string
@@ -41,6 +43,30 @@ func runOutcome(item run.Run, err error) taskOutcome {
 	default:
 		return taskOutcome{state: stateFailed, detail: "The A2A turn failed"}
 	}
+}
+
+func (s *Service) submitTaskTurn(ctx context.Context, task *pinagent.A2ATask, target pinagent.Agent,
+	md callMetadata, owner, text string,
+) error {
+	system := run.SystemMessage{
+		Kind: "a2a", Caller: md.CallerName, CallerAgentID: md.CallerAgentID, TaskID: task.ID, PathHops: md.Path,
+	}
+	item, err := s.Runner.SubmitSystem(ctx, owner, target.SessionID, text, system, target.RunOptions())
+	task.RunID = item.ID
+	return err
+}
+
+func (s *Service) saveWorkingTask(ctx context.Context, task *pinagent.A2ATask, owner, sessionID string,
+) (pinagent.A2ATask, error) {
+	task.State = stateWorking
+	updated, err := s.saveTask(ctx, *task)
+	if err != nil {
+		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), taskWriteTimeout)
+		defer cancel()
+		stopErr := s.Runner.Stop(stopCtx, owner, sessionID, task.RunID)
+		return pinagent.A2ATask{}, errors.Join(err, stopErr)
+	}
+	return updated, nil
 }
 
 func (s *Service) saveTask(ctx context.Context, task pinagent.A2ATask) (pinagent.A2ATask, error) {

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/OXeu/shinona/internal/adapter/httpclient"
+	"github.com/OXeu/shinona/internal/keylock"
 	"github.com/OXeu/shinona/internal/pinagent"
 	"github.com/OXeu/shinona/internal/run"
 )
@@ -61,7 +62,7 @@ type Service struct {
 	closed      bool
 	watchers    sync.WaitGroup
 	watching    sync.Map
-	taskChanges sync.Map
+	taskChanges keylock.Locks[string]
 }
 
 func (s *Service) AccessURLs(pinAgentID string) (cardURL, endpointURL string) {
@@ -146,21 +147,7 @@ func (s *Service) watchTask(id string, deadline time.Time, work func(context.Con
 
 // lockTask serializes transitions for one task, including its linked stop.
 func (s *Service) lockTask(ctx context.Context, id string) (func(), error) {
-	done := make(chan struct{})
-	for ctx.Err() == nil {
-		current, loaded := s.taskChanges.LoadOrStore(id, done)
-		if !loaded {
-			return func() {
-				s.taskChanges.Delete(id)
-				close(done)
-			}, nil
-		}
-		select {
-		case <-ctx.Done():
-		case <-current.(chan struct{}):
-		}
-	}
-	return nil, ctx.Err()
+	return s.taskChanges.Acquire(ctx, id, false)
 }
 
 var publicClient = httpclient.Public()
@@ -174,7 +161,5 @@ func (s *Service) client() *http.Client {
 			client = loopbackClient
 		}
 	}
-	copy := *client
-	copy.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &copy
+	return httpclient.NoRedirectClient(client)
 }

@@ -92,13 +92,8 @@ func (s *Service) sendLocal(
 	if err != nil {
 		return SendReceipt{}, err
 	}
-	system := run.SystemMessage{
-		Kind: "a2a", Caller: md.CallerName, CallerAgentID: md.CallerAgentID, TaskID: task.ID, PathHops: md.Path,
-	}
-	item, err := s.Runner.SubmitSystem(ctx, task.OwnerID, target.SessionID, task.RequestText, system, target.RunOptions())
-	task.RunID = item.ID
-	if err != nil {
-		return s.finishOutbound(ctx, task, taskOutcome{state: stateFailed, detail: "Could not submit the A2A turn"})
+	if err := s.submitTaskTurn(ctx, &task, target, md, task.OwnerID, task.RequestText); err != nil {
+		return s.finishOutbound(ctx, task, taskOutcome{state: stateFailed, detail: taskSubmitFailure})
 	}
 	await := func(ctx context.Context) taskOutcome {
 		return s.waitForTurn(ctx, target, task.RunID)
@@ -106,12 +101,8 @@ func (s *Service) sendLocal(
 	if wait {
 		return s.finishOutbound(ctx, task, await(ctx))
 	}
-	task.State = stateWorking
-	if _, err := s.saveTask(ctx, task); err != nil {
-		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), taskWriteTimeout)
-		defer cancel()
-		stopErr := s.Runner.Stop(stopCtx, task.OwnerID, target.SessionID, item.ID)
-		return SendReceipt{}, errors.Join(err, stopErr)
+	if _, err := s.saveWorkingTask(ctx, &task, task.OwnerID, target.SessionID); err != nil {
+		return SendReceipt{}, err
 	}
 	callbackPath := append(slices.Clone(md.Path), target.ID)
 	return s.awaitOutbound(ctx, caller, task, callbackPath, await)
