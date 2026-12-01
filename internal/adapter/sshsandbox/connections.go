@@ -35,8 +35,9 @@ type ProjectConnections struct {
 }
 
 type provisionKey struct {
-	connection projectConnectionKey
-	project    sandbox.ProjectKey
+	address         string
+	hostFingerprint string
+	project         sandbox.ProjectKey
 }
 
 func (p *Provider) connectionKey(spec sandbox.Spec) projectConnectionKey {
@@ -44,7 +45,8 @@ func (p *Provider) connectionKey(spec sandbox.Spec) projectConnectionKey {
 }
 
 func (p *Provider) lockProject(ctx context.Context, spec sandbox.Spec) (func(), error) {
-	key := provisionKey{connection: p.connectionKey(spec), project: spec.ProjectKey()}
+	// The Docker container belongs to the project on this host across SSH credential changes.
+	key := provisionKey{address: p.identity.address, hostFingerprint: p.identity.hostFingerprint, project: spec.ProjectKey()}
 	return p.projects.gates.Acquire(ctx, key, false)
 }
 

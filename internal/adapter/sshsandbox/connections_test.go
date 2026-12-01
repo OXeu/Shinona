@@ -2,39 +2,53 @@ package sshsandbox
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/OXeu/shinona/internal/sandbox"
 )
 
 func TestProvisionGateScopesProjectToConnectionPoolAndHost(t *testing.T) {
-	pool := &ProjectConnections{}
-	first := &Provider{projects: pool, identity: connectionIdentity{address: "first.test:22"}}
-	reloaded := &Provider{projects: pool, identity: first.identity}
-	second := &Provider{projects: pool, identity: connectionIdentity{address: "second.test:22"}}
-	separate := &Provider{projects: &ProjectConnections{}, identity: first.identity}
-	spec := sandbox.Spec{OwnerID: "owner", ProjectID: "project"}
-	release, err := first.lockProject(t.Context(), spec)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer release()
-	key := provisionKey{connection: reloaded.connectionKey(spec), project: spec.ProjectKey()}
-	if unlock, ok := reloaded.projects.gates.TryAcquire(key, false); ok {
-		unlock()
-		t.Fatal("reloaded provider could provision a project with an outstanding gate")
-	}
-	for _, provider := range []*Provider{second, separate} {
-		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-		unlock, err := provider.lockProject(ctx, spec)
-		cancel()
+	synctest.Test(t, func(t *testing.T) {
+		pool := &ProjectConnections{}
+		identity := connectionIdentity{address: "first.test:22", hostFingerprint: "first-host", user: "first", keyFingerprint: "first-key"}
+		first := &Provider{projects: pool, identity: identity}
+		rotated := *first
+		rotated.identity.user = "second"
+		rotated.identity.keyFingerprint = "second-key"
+		otherAddress := *first
+		otherAddress.identity.address = "second.test:22"
+		otherHostKey := *first
+		otherHostKey.identity.hostFingerprint = "second-host"
+		separate := &Provider{projects: &ProjectConnections{}, identity: identity}
+		spec := sandbox.Spec{OwnerID: "owner", ProjectID: "project"}
+		release, err := first.lockProject(t.Context(), spec)
 		if err != nil {
-			t.Fatalf("independent provisioning gate: %v", err)
+			t.Fatal(err)
 		}
-		unlock()
-	}
+		defer release()
+
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		if unlock, err := rotated.lockProject(ctx, spec); !errors.Is(err, context.DeadlineExceeded) {
+			if unlock != nil {
+				unlock()
+			}
+			t.Fatalf("rotated credentials must wait for the existing gate: %v", err)
+		}
+		for _, provider := range []*Provider{&otherAddress, &otherHostKey, separate} {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			unlock, err := provider.lockProject(ctx, spec)
+			cancel()
+			if err != nil {
+				t.Fatalf("independent provisioning gate for %+v: %v", provider.identity, err)
+			}
+			unlock()
+		}
+	})
 }
 
 func TestLegacyLimitTrackerRecordsLatestLimitsAndBoundsEntries(t *testing.T) {
