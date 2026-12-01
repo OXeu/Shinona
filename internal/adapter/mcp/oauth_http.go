@@ -103,10 +103,13 @@ func (h oauthHandler) callback(w http.ResponseWriter, r *http.Request) {
 	h.cookie(w, "", -1)
 	result := "failed"
 	if state != "" && subtle.ConstantTimeCompare([]byte(cookie), []byte(state)) == 1 {
-		owner := auth.CurrentUser(r.Context()).ID
-		err := h.oauth.Finish(r.Context(), owner, state, query.Get("code"), query.Get("iss"), h.findServer)
+		ctx := r.Context()
+		owner := auth.CurrentUser(ctx).ID
+		err := h.oauth.Finish(ctx, owner, state, query.Get("code"), query.Get("iss"), h.findServer)
 		if err == nil {
 			result = "connected"
+		} else if lookupErr, ok := errors.AsType[oauthLookupError](err); ok {
+			h.logger.ErrorContext(ctx, "look up MCP OAuth server", "error", lookupErr.error)
 		} else if !errors.Is(err, ErrOAuthFlow) {
 			h.logger.Warn("MCP OAuth callback failed", "failure", httpserver.OAuthFailure(err))
 		}

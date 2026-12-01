@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -26,7 +27,9 @@ func TestOAuthRoutesOnLookupFailure(t *testing.T) {
 		}
 		return settings.MCPServer{}, false, errors.New(lookupFailure)
 	}
-	oauth.Routes(routes, passThrough, passThrough, lookup, false, slog.New(slog.DiscardHandler))
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&logs, nil))
+	oauth.Routes(routes, passThrough, passThrough, lookup, false, logger)
 	ctx := auth.WithUser(t.Context(), auth.User{ID: owner})
 	for _, path := range []string{"/auth/mcp/start", "/auth/mcp/disconnect"} {
 		request := httptest.NewRequestWithContext(ctx, http.MethodPost, path, strings.NewReader(`{"name":"fixture"}`))
@@ -44,8 +47,10 @@ func TestOAuthRoutesOnLookupFailure(t *testing.T) {
 		}
 	}
 
+	logs.Reset()
 	oauth.flows[state] = &oauthFlow{owner: owner, name: "fixture", expires: time.Now().Add(time.Minute)}
-	request := httptest.NewRequestWithContext(ctx, http.MethodGet, OAuthCallback+"?state="+state+"&code=example", nil)
+	request := httptest.NewRequestWithContext(ctx, http.MethodGet,
+		OAuthCallback+"?state="+state+"&code=callback-code&iss=https://issuer.example.test", nil)
 	request.AddCookie(&http.Cookie{Name: oauthCookie, Value: state})
 	response := httptest.NewRecorder()
 	routes.ServeHTTP(response, request)
@@ -60,5 +65,22 @@ func TestOAuthRoutesOnLookupFailure(t *testing.T) {
 	}
 	if len(oauth.flows) != 0 {
 		t.Fatal("callback did not consume the failed flow")
+	}
+
+	var entry struct {
+		Level string
+		Msg   string
+		Error string
+	}
+	if err := json.Unmarshal(logs.Bytes(), &entry); err != nil {
+		t.Fatalf("expected one callback log entry, got %q: %v", logs.String(), err)
+	}
+	if entry.Level != "ERROR" || entry.Msg != "look up MCP OAuth server" || entry.Error != lookupFailure {
+		t.Errorf("unexpected callback diagnostic: %s", logs.String())
+	}
+	for _, private := range []string{state, "callback-code", "issuer.example.test"} {
+		if strings.Contains(logs.String(), private) {
+			t.Errorf("callback log contains request data %q: %s", private, logs.String())
+		}
 	}
 }
