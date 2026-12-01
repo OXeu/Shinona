@@ -120,11 +120,14 @@
   gap: 6px;
 }
 
-.pin-access {
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
+.pin-token-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
   gap: 8px;
 }
+
+.pin-token-row > .pin-credential { flex: 1 1 8rem; }
 
 .pin-dialog-section {
   gap: 8px;

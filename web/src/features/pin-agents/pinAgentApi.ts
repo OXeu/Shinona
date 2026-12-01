@@ -117,6 +117,8 @@ export const pinAgentApi = {
     apiJSON<void>(peer(id), 'DELETE', signal),
   listTargets: (id: string, signal: AbortSignal) =>
     apiJSON<{ targets: A2ATarget[] }>(agent(id) + '/a2a/targets', 'GET', signal),
+  setTarget: (id: string, targetId: string, enabled: boolean, signal?: AbortSignal) =>
+    apiJSON<{ targets: A2ATarget[] }>(agent(id) + '/a2a/targets/' + encodeURIComponent(targetId), 'PUT', signal, { enabled }),
   listWebhooks: (id: string, signal: AbortSignal) =>
     apiJSON<{ webhooks: WebhookResponse[] }>(webhooks(id), 'GET', signal)
       .then(({ webhooks }) => ({ webhooks: webhooks.map(normalizeWebhook) })),
