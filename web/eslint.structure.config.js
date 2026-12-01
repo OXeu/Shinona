@@ -1,6 +1,8 @@
 import ts from 'typescript-eslint'
 import vueParser from 'vue-eslint-parser'
 
+import { singleEventStatement } from './lint/template-policy.js'
+
 export default [
   { ignores: ['src/features/sessions/wire/*_pb.ts'] },
   { linterOptions: { noInlineConfig: true } },
@@ -17,5 +19,7 @@ export default [
   {
     files: ['src/**/*.vue'],
     languageOptions: { parser: vueParser, parserOptions: { parser: ts.parser } },
+    plugins: { shinona: { rules: { 'single-event-statement': singleEventStatement } } },
+    rules: { 'shinona/single-event-statement': 'error' },
   },
 ]
