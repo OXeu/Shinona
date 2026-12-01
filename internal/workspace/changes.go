@@ -20,29 +20,6 @@ func (r Repository) changesCommand() sandbox.Command {
 	return r.gitInspectionCommand(sandbox.MaxFileBytes, "shinona-changes", changesScript, strconv.Itoa(sandbox.DefaultOutputLimit))
 }
 
-// Encode complete records within the status limit for POSIX read. Only a
-// successful Git invocation appends the two empty-record markers.
-const extractStatus = `
-	(git_run ` + gitStatus + ` . && printf '\000\000') |
-		LC_ALL=C od -An -v -to1 | LC_ALL=C awk -v limit="$1" '
-		{
-			for (i = 1; i <= NF; i++) {
-				before = last
-				last = $i
-				if (++size > limit) continue
-				if (last != "000") record = record "\\0" last
-				else if (record != "") {
-					print record
-					record = ""
-				}
-			}
-		}
-		END {
-			if (last != "000" || before != "000") exit 10
-			print (size - 2 > limit ? "1" : "0")
-		}'
-`
-
 // Git quotes filenames in numstat, so a blank line can signal successful
 // completion. Aggregate before capture so long filenames don't limit counts.
 const trackedNumstat = `
@@ -59,12 +36,12 @@ const trackedNumstat = `
 // The header contains the prefix, branch, status truncation flag and tracked
 // totals. Each subsequent pair contains a raw Git status record and optional
 // numstat counts. Rename sources occupy separate pairs with no counts.
-const changesScript = `
+const changesScript = statusRecordsScript + `
 prefix=${work_tree#*"$newline"}
 prefix=${prefix%.}
 prefix=${prefix%"$newline"}
 branch=$(git_run symbolic-ref --quiet --short HEAD) || :
-status=$(` + extractStatus + `) || exit 10
+status=$(status_records "$1" '' git_run ` + gitStatus + ` .) || exit 10
 
 if git_run rev-parse --quiet --verify HEAD >/dev/null; then
 	has_head=1

@@ -4,8 +4,6 @@ package workspace
 import (
 	"context"
 	"errors"
-	"io/fs"
-	"slices"
 	"strings"
 
 	"github.com/OXeu/shinona/internal/sandbox"
@@ -180,8 +178,7 @@ func parseStatusEntries(fields []string, prefix string) []Change {
 }
 
 func validPath(name string) bool {
-	return name != "." && len(name) <= 1024 && fs.ValidPath(name) && !strings.ContainsRune(name, 0) &&
-		!slices.Contains(strings.Split(name, "/"), ".git")
+	return name != "." && sandbox.ValidWorkspaceRelativePath(name)
 }
 
 func terminatedFields(text string) []string {

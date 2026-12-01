@@ -2,7 +2,6 @@ package workspace
 
 import (
 	"context"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"slices"
@@ -72,21 +71,9 @@ func (r Repository) selectedChanges(ctx context.Context, selected []string) ([]C
 	if err != nil {
 		return nil, err
 	}
-	status, err := r.status(ctx, sandbox.MaxFileBytes, selected...)
+	changes, truncated, err := r.changesForSelection(ctx, prefix, selected, pending)
 	if err != nil {
 		return nil, err
-	}
-	changes := statusEntries(status.Stdout, prefix)
-	// Narrow pathspecs can change how Git pairs renames. Consult the whole
-	// scope when a tracked path could be on either side of a move.
-	if status.Truncated || slices.ContainsFunc(changes, func(entry Change) bool {
-		return pending[entry.Path] && strings.ContainsAny(entry.Status, "ADRC")
-	}) {
-		status, err = r.status(ctx, sandbox.MaxFileBytes, ".")
-		if err != nil {
-			return nil, err
-		}
-		changes = statusEntries(status.Stdout, prefix)
 	}
 	byPath := make(map[string]Change, len(selected))
 	for _, entry := range changes {
@@ -97,7 +84,7 @@ func (r Repository) selectedChanges(ctx context.Context, selected []string) ([]C
 	entries := make([]Change, 0, len(selected))
 	for _, name := range selected {
 		entry, ok := byPath[name]
-		if !ok && status.Truncated {
+		if !ok && truncated {
 			entry, err = r.checkTruncatedStatus(ctx, prefix, name)
 			if err != nil {
 				return nil, err
@@ -112,36 +99,43 @@ func (r Repository) selectedChanges(ctx context.Context, selected []string) ([]C
 	return entries, nil
 }
 
-// Keep the scope-wide pathspec to retain rename pairs. Stream the result as
-// hex because POSIX awk has no NUL-delimited input mode. An empty record
-// signals a successful Git exit; paths and rename sources always have bytes.
-const selectStatusEntry = `target=$1; shift
-( "$@" && printf '\000' ) | LC_ALL=C od -An -v -tx1 | LC_ALL=C awk -v target="$target" '
-{
-  for (i = 1; i <= NF; i++) {
-    if ($i != "00") {
-      record = record $i
-      continue
-    }
-    if (record == "") {
-      complete = 1
-    } else if (has_source) {
-      if (selected) print previous "00" record "00"
-      has_source = 0
-    } else {
-      selected = substr(record, 7) == target
-      has_source = substr(record, 1, 4) ~ /^(43|52)|(..)(43|52)$/
-      if (has_source) previous = record
-      else if (selected) print record "00"
-    }
-    record = ""
-  }
+func (r Repository) changesForSelection(
+	ctx context.Context, prefix string, selected []string, pending map[string]bool,
+) ([]Change, bool, error) {
+	status, err := r.status(ctx, sandbox.MaxFileBytes, selected...)
+	if err != nil {
+		return nil, false, err
+	}
+	changes := statusEntries(status.Stdout, prefix)
+	// Narrow pathspecs can change how Git pairs renames. Consult the whole
+	// scope when a tracked path could be on either side of a move.
+	if !status.Truncated && !slices.ContainsFunc(changes, func(entry Change) bool {
+		return pending[entry.Path] && strings.ContainsAny(entry.Status, "ADRC")
+	}) {
+		return changes, false, nil
+	}
+	status, err = r.status(ctx, sandbox.MaxFileBytes, ".")
+	if err != nil {
+		return nil, false, err
+	}
+	return statusEntries(status.Stdout, prefix), status.Truncated, nil
 }
-END { if (!complete || has_source) exit 2 }'`
+
+const selectStatusEntry = statusRecordsScript + `
+target=$1
+shift
+records=$(status_records 0 "$target" "$@") || exit 2
+while IFS= read -r record; do
+	[ -n "$record" ] || break
+	printf '%b\000' "$record"
+done <<EOF
+$records
+EOF
+`
 
 func (r Repository) checkTruncatedStatus(ctx context.Context, prefix, name string) (Change, error) {
 	command := r.statusCommand(0, ".")
-	args := []string{"-c", selectStatusEntry, "shinona-status", hex.EncodeToString([]byte(prefix + name)), command.Program}
+	args := []string{"-c", selectStatusEntry, "shinona-status", statusPathKey(prefix + name), command.Program}
 	status, err := r.workspace.Exec(ctx, sandbox.Command{
 		Program: "sh", Args: append(args, command.Args...), StdoutLimit: sandbox.MaxFileBytes,
 	})
@@ -154,11 +148,7 @@ func (r Repository) checkTruncatedStatus(ctx context.Context, prefix, name strin
 		}
 		return Change{}, ErrRepository
 	}
-	output, err := hex.DecodeString(strings.TrimSpace(status.Stdout))
-	if err != nil {
-		return Change{}, errors.Join(ErrCommit, err)
-	}
-	for _, entry := range statusEntries(string(output), prefix) {
+	for _, entry := range statusEntries(status.Stdout, prefix) {
 		if entry.Path == name {
 			return entry, nil
 		}
