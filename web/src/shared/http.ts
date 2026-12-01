@@ -4,7 +4,10 @@ export class HttpError extends Error {
   }
 }
 
-/** Run an HTTP operation through the response body read with a caller signal and a deadline. */
+/**
+ * Run an HTTP operation through the response body read with a caller signal and a deadline.
+ * If the deadline aborts the request, report its TimeoutError even if the body read rejects with AbortError.
+ */
 export async function withRequestTimeout<T>(
   milliseconds: number, signal: AbortSignal | undefined, run: (signal: AbortSignal) => Promise<T>,
 ): Promise<T> {
@@ -17,7 +20,11 @@ export async function withRequestTimeout<T>(
   const forwardAbort = () => controller.abort(fallbackParent?.reason)
 
   // Own the timer so fast requests can cancel it before the deadline.
-  const timer = setTimeout(() => controller.abort(new DOMException('The operation timed out.', 'TimeoutError')), milliseconds)
+  let deadlineReason: DOMException | undefined
+  const timer = setTimeout(() => {
+    deadlineReason = new DOMException('The operation timed out.', 'TimeoutError')
+    controller.abort(deadlineReason)
+  }, milliseconds)
   function cleanup() {
     clearTimeout(timer)
     fallbackParent?.removeEventListener('abort', forwardAbort)
@@ -27,6 +34,9 @@ export async function withRequestTimeout<T>(
   requestSignal.addEventListener('abort', cleanup, { once: true })
   try {
     return await run(requestSignal)
+  } catch (error) {
+    if (deadlineReason && requestSignal.reason === deadlineReason) throw deadlineReason
+    throw error
   } finally {
     cleanup()
   }

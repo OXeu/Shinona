@@ -70,6 +70,25 @@ for (const missing of [[], ['any'], ['timeout'], ['any', 'timeout']]) {
     timers.assertCleared(25)
   })
 
+  test(`withRequestTimeout preserves the deadline reason when a body read rejects with AbortError ${mode}`, async (t) => {
+    const timers = trackTimeouts(t, missing)
+    const parent = new globalThis.AbortController()
+    const operation = Promise.withResolvers()
+    const readBody = t.mock.fn(() => operation.promise)
+    const pending = withRequestTimeout(25, parent.signal, readBody)
+    const [signal] = readBody.mock.calls[0].arguments
+
+    t.mock.timers.tick(25)
+    assert.equal(signal.reason?.name, 'TimeoutError')
+    assert.equal(parent.signal.aborted, false)
+    timers.assertCleared(25)
+    assert.equal(getEventListeners(parent.signal, 'abort').length, 0)
+    assert.equal(getEventListeners(signal, 'abort').length, 0)
+
+    operation.reject(new globalThis.DOMException('The operation was aborted.', 'AbortError'))
+    await assert.rejects(pending, (error) => error === signal.reason)
+  })
+
   test(`listSessions clears resources after a successful request ${mode}`, async (t) => {
     const timers = trackTimeouts(t, missing)
     const parent = new globalThis.AbortController()
