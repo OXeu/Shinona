@@ -17,25 +17,38 @@ type InstanceSettings interface {
 	Update(context.Context, []settings.Change) ([]settings.Field, error)
 }
 
-type Application interface {
-	InstanceSettings
+type ModelSettings interface {
 	ModelFields(context.Context) ([]settings.Field, error)
 	UpdateModelSettings(context.Context, []settings.Change) ([]settings.Field, error)
 	ComposerOptions(context.Context) (ComposerOptions, error)
 	FetchModels(context.Context, *string, *string) ([]ModelInfo, error)
+}
+
+type MCPSettings interface {
 	MCPSettings(context.Context) (settings.MCPSettings, error)
 	SaveMCPServer(context.Context, settings.MCPServerInput) (settings.MCPSettings, error)
 	RemoveMCPServer(context.Context, string) (settings.MCPSettings, error)
 	ResetMCPSettings(context.Context) (settings.MCPSettings, error)
+}
+
+type SSHSettings interface {
 	SSHServers(context.Context) ([]settings.SSHServerInfo, error)
 	SaveSSHServer(context.Context, settings.SSHServer) (settings.SSHServerInfo, error)
 	TestSSHServer(context.Context, settings.SSHServer) error
 	RemoveSSHServer(context.Context, string) error
 }
 
+// Settings supplies the services used by the settings and composer routes.
+type Settings struct {
+	Instance InstanceSettings
+	Model    ModelSettings
+	MCP      MCPSettings
+	SSH      SSHSettings
+}
+
 type handler struct {
 	service         *run.Service
-	app             Application
+	settings        Settings
 	pinAgents       *PinAgentServices
 	logger          *slog.Logger
 	sandboxPeeks    *sandboxPeekStore

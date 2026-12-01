@@ -27,7 +27,7 @@ func (r *handler) ComposerOptions(ctx context.Context) (ComposerOptions, error) 
 	if err != nil {
 		return ComposerOptions{}, r.apiError(err)
 	}
-	options, err := r.app.ComposerOptions(ctx)
+	options, err := r.settings.Model.ComposerOptions(ctx)
 	if err != nil {
 		return ComposerOptions{}, r.apiError(err)
 	}
@@ -43,7 +43,7 @@ func (r *handler) SetComposerDefaults(ctx context.Context, input run.ComposerDef
 }
 
 func (r *handler) ModelSettings(ctx context.Context) ([]settings.Field, error) {
-	fields, err := r.app.ModelFields(ctx)
+	fields, err := r.settings.Model.ModelFields(ctx)
 	if err != nil {
 		return nil, r.apiError(err)
 	}
@@ -51,7 +51,7 @@ func (r *handler) ModelSettings(ctx context.Context) ([]settings.Field, error) {
 }
 
 func (r *handler) UpdateModelSettings(ctx context.Context, args struct{ Changes []settingChange }) ([]settings.Field, error) {
-	fields, err := r.app.UpdateModelSettings(ctx, settingChanges(args.Changes))
+	fields, err := r.settings.Model.UpdateModelSettings(ctx, settingChanges(args.Changes))
 	if err != nil {
 		return nil, settingsError(err, r.apiError)
 	}
@@ -69,7 +69,7 @@ func (r *handler) FetchModels(ctx context.Context, args struct {
 	if args.APIKey != nil && len(*args.APIKey) > maxModelFieldBytes {
 		return nil, codedError{errors.New("the model API key exceeds 4096 bytes"), "INVALID_MODEL_API_KEY"}
 	}
-	models, err := r.app.FetchModels(ctx, args.BaseURL, args.APIKey)
+	models, err := r.settings.Model.FetchModels(ctx, args.BaseURL, args.APIKey)
 	if err != nil {
 		return nil, settingsError(err, func(err error) error {
 			r.logger.Error("fetch models", "error", err)

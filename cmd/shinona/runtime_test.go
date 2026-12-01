@@ -170,7 +170,7 @@ func TestRuntimeSettingsAuthorizeRedactAndSwitchProviders(t *testing.T) {
 	}
 	service := run.NewService(repository.RunStores(), app.ResolveForAccount, uuid.NewString, &run.Controls{}, nil, run.DefaultWorkspaceTimeouts())
 	api := gin.New()
-	rest.Register(api.Group(rest.Prefix), service, app, slog.New(slog.DiscardHandler), rest.DefaultConfig())
+	rest.Register(api.Group(rest.Prefix), service, app.restSettings(), slog.New(slog.DiscardHandler), rest.DefaultConfig())
 	const path = "/settings/application"
 	as := func(admin bool, method string, body any) string {
 		t.Helper()
@@ -278,9 +278,8 @@ func TestInstanceSettingsRefreshesPeerRevisionAfterTTL(t *testing.T) {
 	if got := peer.Resolve(sandbox.ProviderE2B).Defaults.Template; got != initial {
 		t.Fatalf("initial read at TTL expiry returned %q, want the previous template %q", got, initial)
 	}
-	peer.refreshing.Lock()
+	peer.stopRefresh()
 	current := peer.current.Load()
-	peer.refreshing.Unlock()
 	if current.e2b.Defaults.Template != "peer-refresh-template" || current.revision != 1 {
 		t.Fatalf("peer did not publish the new revision: template %q, revision %d", current.e2b.Defaults.Template, current.revision)
 	}

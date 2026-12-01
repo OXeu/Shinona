@@ -11,6 +11,7 @@ import (
 	"github.com/OXeu/shinona/internal/adapter/e2b"
 	"github.com/OXeu/shinona/internal/adapter/httpclient"
 	"github.com/OXeu/shinona/internal/adapter/mcp"
+	"github.com/OXeu/shinona/internal/adapter/rest"
 	"github.com/OXeu/shinona/internal/adapter/sqlstore"
 	"github.com/OXeu/shinona/internal/settings"
 )
@@ -29,6 +30,10 @@ type runtime struct {
 	*mcpRuntime
 	*sshRuntime
 	webhookOrigin *url.URL
+}
+
+func (r *runtime) restSettings() rest.Settings {
+	return rest.Settings{Instance: r.instanceSettings, Model: r.modelRuntime, MCP: r.mcpRuntime, SSH: r.sshRuntime}
 }
 
 func (r *runtime) Close() error {

@@ -31,9 +31,13 @@ import (
 	"github.com/OXeu/shinona/internal/timing"
 )
 
-type fixtureApplication struct{ Application }
+func fixtureSettings() Settings {
+	return Settings{Model: fixtureModels{}}
+}
 
-func (fixtureApplication) ComposerOptions(context.Context) (ComposerOptions, error) {
+type fixtureModels struct{ ModelSettings }
+
+func (fixtureModels) ComposerOptions(context.Context) (ComposerOptions, error) {
 	return ComposerOptions{Models: []ModelInfo{}, MCPServers: []string{}}, nil
 }
 
@@ -55,7 +59,7 @@ func restFixtureWithConfig(t *testing.T, config Config) (*sqlstore.Database, *gi
 		}
 	}
 	router := gin.New()
-	Register(router.Group(Prefix), fixtureService(repo.RunStores()), fixtureApplication{}, slog.New(slog.DiscardHandler), config)
+	Register(router.Group(Prefix), fixtureService(repo.RunStores()), fixtureSettings(), slog.New(slog.DiscardHandler), config)
 	return repo, router
 }
 
@@ -468,7 +472,7 @@ func TestTranscriptCacheUsesStateFromTheEncodedSnapshot(t *testing.T) {
 	// Change the summary after the preflight cache lookup, before loading the page.
 	stores.Transcripts = changingTranscript{stores.Transcripts, sync.OnceFunc(func() { rename("Changed") })}
 	router := gin.New()
-	Register(router.Group(Prefix), fixtureService(stores), fixtureApplication{}, slog.New(slog.DiscardHandler), DefaultConfig())
+	Register(router.Group(Prefix), fixtureService(stores), fixtureSettings(), slog.New(slog.DiscardHandler), DefaultConfig())
 	read := func(title string, wantHit bool) {
 		t.Helper()
 		ctx, recorder := timing.WithRecorder(auth.WithUser(t.Context(), auth.User{ID: owner}))
@@ -562,7 +566,7 @@ func TestFullTranscriptQueueAllowsPagedReadsAndCancellation(t *testing.T) {
 	entered := make(chan struct{}, 2)
 	stores.Transcripts = stalledExports{stores.Transcripts, entered}
 	router := gin.New()
-	Register(router.Group(Prefix), fixtureService(stores), fixtureApplication{}, slog.New(slog.DiscardHandler),
+	Register(router.Group(Prefix), fixtureService(stores), fixtureSettings(), slog.New(slog.DiscardHandler),
 		Config{Transcript: TranscriptLimits{Exports: 1, Pages: 2}})
 	const path = "/sessions/history/transcript"
 	ctx, cancel := context.WithCancel(auth.WithUser(t.Context(), auth.User{ID: "alice"}))
@@ -678,7 +682,7 @@ func TestTranscriptSyncIncrementalAndStopCode(t *testing.T) {
 	}
 	service := run.NewService(repo.RunStores(), resolve, uuid.NewString, controls, nil, run.DefaultWorkspaceTimeouts())
 	router := gin.New()
-	Register(router.Group(Prefix), service, fixtureApplication{}, slog.New(slog.DiscardHandler), DefaultConfig())
+	Register(router.Group(Prefix), service, fixtureSettings(), slog.New(slog.DiscardHandler), DefaultConfig())
 
 	workerCtx, stopWorker := context.WithCancel(t.Context())
 	workerDone := make(chan struct{})

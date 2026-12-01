@@ -42,7 +42,7 @@ type OAuthStore interface {
 	DeleteMCPGrant(ctx context.Context, owner, server string) error
 }
 
-type oauthServerLookup func(context.Context, string, string) (settings.MCPServer, bool)
+type oauthServerLookup func(context.Context, string, string) (settings.MCPServer, bool, error)
 
 type OAuth struct {
 	store          OAuthStore
@@ -122,7 +122,10 @@ func (o *OAuth) reserveFlow(ctx context.Context, state, previous string, incomin
 		return settings.MCPServer{}, err
 	}
 	defer release()
-	server, ok := lookup(ctx, incoming.owner, incoming.name)
+	server, ok, err := lookup(ctx, incoming.owner, incoming.name)
+	if err != nil {
+		return settings.MCPServer{}, err
+	}
 	if err := ctx.Err(); err != nil {
 		return settings.MCPServer{}, err
 	}
@@ -179,7 +182,10 @@ func (o *OAuth) Finish(ctx context.Context, owner, state, code, issuer string, l
 		delete(o.flows, state)
 	}()
 	grant := flow.grant
-	server, ok := lookup(ctx, owner, flow.name)
+	server, ok, err := lookup(ctx, owner, flow.name)
+	if err != nil {
+		return err
+	}
 	if !ok || grant.Fingerprint != fingerprint(server) || code == "" ||
 		((grant.RequireIssuer || issuer != "") && issuer != grant.Issuer) {
 		return ErrOAuthFlow
@@ -213,7 +219,11 @@ func (o *OAuth) Finish(ctx context.Context, owner, state, code, issuer string, l
 	if cause := context.Cause(ctx); cause != nil {
 		return cause
 	}
-	if current, ok := lookup(ctx, owner, flow.name); !ok || fingerprint(current) != grant.Fingerprint {
+	current, ok, err := lookup(ctx, owner, flow.name)
+	if err != nil {
+		return err
+	}
+	if !ok || fingerprint(current) != grant.Fingerprint {
 		return ErrOAuthFlow
 	}
 	defer timing.Start(ctx, "mcp_oauth_save_grant")()
@@ -228,7 +238,11 @@ func (o *OAuth) disconnect(ctx context.Context, owner, name string, lookup oauth
 	defer timing.Start(ctx, "mcp_oauth_disconnect")()
 	return o.ApplyServerChanges(ctx, owner, func() ([]string, error) {
 		if lookup != nil {
-			if server, ok := lookup(ctx, owner, name); !ok || server.OAuth == nil {
+			server, ok, err := lookup(ctx, owner, name)
+			if err != nil {
+				return nil, err
+			}
+			if !ok || server.OAuth == nil {
 				return nil, errOAuthServerNotFound
 			}
 		}

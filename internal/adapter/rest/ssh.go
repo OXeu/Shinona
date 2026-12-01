@@ -7,7 +7,7 @@ import (
 )
 
 func (r *handler) SSHServers(ctx context.Context) ([]settings.SSHServerInfo, error) {
-	servers, err := r.app.SSHServers(ctx)
+	servers, err := r.settings.SSH.SSHServers(ctx)
 	return nonNilSlice(servers), r.apiError(err)
 }
 
@@ -21,16 +21,16 @@ func (input sshServerInput) server() settings.SSHServer {
 }
 
 func (r *handler) SaveSSHServer(ctx context.Context, input sshServerInput) (settings.SSHServerInfo, error) {
-	server, err := r.app.SaveSSHServer(ctx, input.server())
+	server, err := r.settings.SSH.SaveSSHServer(ctx, input.server())
 	return server, settingsError(err, r.apiError)
 }
 
 func (r *handler) TestSSHServer(ctx context.Context, input sshServerInput) error {
-	err := r.app.TestSSHServer(ctx, input.server())
+	err := r.settings.SSH.TestSSHServer(ctx, input.server())
 	return settingsError(err, r.apiError)
 }
 
 func (r *handler) RemoveSSHServer(ctx context.Context, args resourceID) error {
-	err := r.app.RemoveSSHServer(ctx, args.ID)
+	err := r.settings.SSH.RemoveSSHServer(ctx, args.ID)
 	return r.apiError(err)
 }

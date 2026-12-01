@@ -52,7 +52,7 @@ func TestTurnAdmissionQueryCounts(t *testing.T) {
 	)
 	service.SetAdmissionTargetResolver(app.ResolveForAdmission)
 	api := gin.New()
-	rest.Register(api.Group(rest.Prefix), service, app, slog.New(slog.DiscardHandler), rest.DefaultConfig())
+	rest.Register(api.Group(rest.Prefix), service, app.restSettings(), slog.New(slog.DiscardHandler), rest.DefaultConfig())
 	session, err := service.CreateSession(ctx, "alice", "")
 	if err != nil {
 		t.Fatal(err)

@@ -124,8 +124,8 @@ func newBenchmarkAPI(b testing.TB, repo *sqlstore.Database, target run.Target, n
 	authHandler := httpauth.New(accounts, nil, false, logger)
 	server := httptest.NewUnstartedServer(nil)
 	newHandler := func() http.Handler {
-		router := newAPIRouter(ctx, service, nil, authHandler, logger, rest.DefaultConfig())
-		return httpserver.ServerTiming(allowedHost(router, func() string { return "" }))
+		router := newAPIRouter(ctx, service, rest.Settings{}, authHandler, logger, rest.DefaultConfig())
+		return httpserver.ServerTiming(httpserver.AllowedHost(router, func() string { return "" }))
 	}
 	server.Config.Handler = newHandler()
 	server.Start()

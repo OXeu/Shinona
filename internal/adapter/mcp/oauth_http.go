@@ -42,9 +42,25 @@ func submittedName(w http.ResponseWriter, r *http.Request) (string, bool) {
 	return input.Name, true
 }
 
-func (h oauthHandler) findServer(ctx context.Context, owner, name string) (settings.MCPServer, bool) {
+type oauthLookupError struct{ error }
+
+func (h oauthHandler) findServer(ctx context.Context, owner, name string) (settings.MCPServer, bool, error) {
 	defer timing.Start(ctx, "mcp_server_lookup")()
-	return h.lookup(ctx, owner, name)
+	server, found, err := h.lookup(ctx, owner, name)
+	if err != nil {
+		return settings.MCPServer{}, false, oauthLookupError{err}
+	}
+	return server, found, nil
+}
+
+func (h oauthHandler) writeLookupError(w http.ResponseWriter, ctx context.Context, err error) bool {
+	var lookupErr oauthLookupError
+	if !errors.As(err, &lookupErr) {
+		return false
+	}
+	h.logger.ErrorContext(ctx, "look up MCP OAuth server", "error", lookupErr.error)
+	httpserver.WriteError(w, http.StatusInternalServerError, "SERVICE_UNAVAILABLE", "Could not load MCP server settings.")
+	return true
 }
 
 func (h oauthHandler) start(w http.ResponseWriter, r *http.Request) {
@@ -55,6 +71,9 @@ func (h oauthHandler) start(w http.ResponseWriter, r *http.Request) {
 	}
 	state, destination, err := h.oauth.Start(r.Context(), auth.CurrentUser(r.Context()).ID, name, stateCookie(r), h.findServer)
 	if err != nil {
+		if h.writeLookupError(w, r.Context(), err) {
+			return
+		}
 		if errors.Is(err, errOAuthServerNotFound) {
 			httpserver.WriteError(w, http.StatusNotFound, "MCP_SERVER_NOT_FOUND", "MCP OAuth server not found.")
 			return
@@ -86,6 +105,9 @@ func (h oauthHandler) callback(w http.ResponseWriter, r *http.Request) {
 	if state != "" && subtle.ConstantTimeCompare([]byte(cookie), []byte(state)) == 1 {
 		owner := auth.CurrentUser(r.Context()).ID
 		err := h.oauth.Finish(r.Context(), owner, state, query.Get("code"), query.Get("iss"), h.findServer)
+		if h.writeLookupError(w, r.Context(), err) {
+			return
+		}
 		if err == nil {
 			result = "connected"
 		} else if !errors.Is(err, ErrOAuthFlow) {
@@ -102,6 +124,9 @@ func (h oauthHandler) disconnect(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, owner := r.Context(), auth.CurrentUser(r.Context()).ID
 	err := h.oauth.disconnect(ctx, owner, name, h.findServer)
+	if h.writeLookupError(w, ctx, err) {
+		return
+	}
 	if errors.Is(err, errOAuthServerNotFound) {
 		httpserver.WriteError(w, http.StatusNotFound, "MCP_SERVER_NOT_FOUND", "MCP OAuth server not found.")
 		return

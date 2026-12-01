@@ -72,35 +72,22 @@ func (servers MCPConfig) Save(input MCPServerInput) (MCPConfig, error) {
 	if strings.ContainsAny(input.Name, "\x00\r\n") || strings.ContainsAny(input.URL, "\x00\r\n") {
 		return nil, Invalid("INVALID_MCP_SERVERS", "the MCP server name or endpoint contains an invalid character")
 	}
-	entry := MCPServer{Name: strings.TrimSpace(input.Name), URL: strings.TrimSpace(input.URL)}
-	if input.Token != nil {
-		entry.Token = *input.Token
-	}
 	oauth := input.OAuth != nil && *input.OAuth
 	if !oauth && (input.OAuthClientID != nil || input.OAuthClientSecret != nil) {
 		return nil, Invalid("INVALID_MCP_OAUTH", "enable OAuth to configure an OAuth client")
 	}
 	index := -1
-	var previousClient *MCPOAuthConfig
+	var saved MCPServer
 	if input.PreviousName != nil {
 		index = servers.index(*input.PreviousName)
 		if index < 0 {
 			return nil, mcpServerNotFound()
 		}
-		saved := servers[index]
-		if input.Token == nil && !oauth {
-			if saved.Token != "" && saved.URL != entry.URL {
-				return nil, Invalid("MCP_TOKEN_REQUIRED_FOR_URL_CHANGE", "enter a new token or select no authentication when changing the endpoint")
-			}
-			entry.Token = saved.Token
-		}
-		if saved.URL == entry.URL {
-			previousClient = saved.OAuth
-		}
+		saved = servers[index]
 	}
-	if oauth {
-		client := input.oauthClient(previousClient)
-		entry.OAuth = &client
+	entry, err := input.server(saved)
+	if err != nil {
+		return nil, err
 	}
 	next := slices.Clone(servers)
 	if index < 0 {
@@ -109,6 +96,30 @@ func (servers MCPConfig) Save(input MCPServerInput) (MCPConfig, error) {
 		next[index] = entry
 	}
 	return next, next.Validate()
+}
+
+func (input MCPServerInput) server(saved MCPServer) (MCPServer, error) {
+	entry := MCPServer{Name: strings.TrimSpace(input.Name), URL: strings.TrimSpace(input.URL)}
+	if input.Token != nil {
+		entry.Token = *input.Token
+	}
+	if input.OAuth != nil && *input.OAuth {
+		var previous *MCPOAuthConfig
+		if saved.URL == entry.URL {
+			previous = saved.OAuth
+		}
+		client := input.oauthClient(previous)
+		entry.OAuth = &client
+		return entry, nil
+	}
+	if input.Token == nil {
+		if saved.Token != "" && saved.URL != entry.URL {
+			return MCPServer{}, Invalid("MCP_TOKEN_REQUIRED_FOR_URL_CHANGE",
+				"enter a new token or select no authentication when changing the endpoint")
+		}
+		entry.Token = saved.Token
+	}
+	return entry, nil
 }
 
 func (input MCPServerInput) oauthClient(previous *MCPOAuthConfig) MCPOAuthConfig {
@@ -152,30 +163,46 @@ func (servers MCPConfig) Validate() error {
 	}
 	names := make(map[string]bool, len(servers))
 	for _, entry := range servers {
-		if len(entry.URL) > 2048 || len(entry.Token) > 4096 {
-			return Invalid("MCP_SERVER_FIELD_LIMIT", "MCP URLs are limited to 2048 bytes and tokens to 4096 bytes")
-		}
-		target, err := url.Parse(entry.URL)
-		if !mcpconfig.ValidName(entry.Name) ||
-			err != nil || target.Hostname() == "" || target.User != nil || target.RawQuery != "" ||
-			target.ForceQuery || target.Fragment != "" || (target.Scheme != "https" && target.Scheme != "http") ||
-			strings.ContainsAny(target.Path, "\x00\r\n") || strings.ContainsAny(entry.Token, "\x00\r\n") {
-			return Invalid("INVALID_MCP_SERVERS", "enter a name and an HTTP(S) MCP endpoint without embedded credentials, a query, or a fragment")
+		if err := entry.validateFields(); err != nil {
+			return err
 		}
 		if names[entry.Name] {
 			return Invalid("MCP_SERVER_DUPLICATE", "MCP server names must be unique")
 		}
-		if client := entry.OAuth; client != nil {
-			if entry.Token != "" {
-				return Invalid("INVALID_MCP_OAUTH", "choose OAuth without a bearer token")
-			}
-			if len(client.ClientID) > 2048 || len(client.ClientSecret) > 4096 ||
-				strings.ContainsAny(client.ClientID, "\x00\r\n") || strings.ContainsAny(client.ClientSecret, "\x00\r\n") ||
-				(client.ClientSecret != "" && strings.TrimSpace(client.ClientID) == "") {
-				return Invalid("INVALID_MCP_OAUTH_CLIENT", "enter a valid client ID for the OAuth client secret")
-			}
+		if err := entry.validateOAuth(); err != nil {
+			return err
 		}
 		names[entry.Name] = true
+	}
+	return nil
+}
+
+func (entry MCPServer) validateFields() error {
+	if len(entry.URL) > 2048 || len(entry.Token) > 4096 {
+		return Invalid("MCP_SERVER_FIELD_LIMIT", "MCP URLs are limited to 2048 bytes and tokens to 4096 bytes")
+	}
+	target, err := url.Parse(entry.URL)
+	if !mcpconfig.ValidName(entry.Name) ||
+		err != nil || target.Hostname() == "" || target.User != nil || target.RawQuery != "" ||
+		target.ForceQuery || target.Fragment != "" || (target.Scheme != "https" && target.Scheme != "http") ||
+		strings.ContainsAny(target.Path, "\x00\r\n") || strings.ContainsAny(entry.Token, "\x00\r\n") {
+		return Invalid("INVALID_MCP_SERVERS", "enter a name and an HTTP(S) MCP endpoint without embedded credentials, a query, or a fragment")
+	}
+	return nil
+}
+
+func (entry MCPServer) validateOAuth() error {
+	client := entry.OAuth
+	if client == nil {
+		return nil
+	}
+	if entry.Token != "" {
+		return Invalid("INVALID_MCP_OAUTH", "choose OAuth without a bearer token")
+	}
+	if len(client.ClientID) > 2048 || len(client.ClientSecret) > 4096 ||
+		strings.ContainsAny(client.ClientID, "\x00\r\n") || strings.ContainsAny(client.ClientSecret, "\x00\r\n") ||
+		(client.ClientSecret != "" && strings.TrimSpace(client.ClientID) == "") {
+		return Invalid("INVALID_MCP_OAUTH_CLIENT", "enter a valid client ID for the OAuth client secret")
 	}
 	return nil
 }

@@ -52,7 +52,7 @@ func settingsTestApp(t *testing.T, legacy settings.Values) (*runtime, *sqlstore.
 	}
 	service := run.NewService(repo.RunStores(), app.ResolveForAccount, uuid.NewString, &run.Controls{}, app.ProjectTargets, run.DefaultWorkspaceTimeouts())
 	api := gin.New()
-	rest.Register(api.Group(rest.Prefix), service, app, slog.New(slog.DiscardHandler), rest.DefaultConfig())
+	rest.Register(api.Group(rest.Prefix), service, app.restSettings(), slog.New(slog.DiscardHandler), rest.DefaultConfig())
 	query := func(owner, method, path string, body any) string {
 		t.Helper()
 		ctx := auth.WithUser(t.Context(), auth.User{ID: owner})

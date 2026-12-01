@@ -47,10 +47,10 @@ func DefaultConfig() Config {
 }
 
 // Register installs resource routes on the authenticated API group.
-func Register(api *gin.RouterGroup, service *run.Service, app Application, logger *slog.Logger, config Config) {
+func Register(api *gin.RouterGroup, service *run.Service, services Settings, logger *slog.Logger, config Config) {
 	limits := config.Transcript
 	h := &handler{
-		service: service, app: app, logger: logger, pinAgents: config.PinAgents,
+		service: service, settings: services, logger: logger, pinAgents: config.PinAgents,
 		sandboxPeeks:    newSandboxPeekStore(config.Lifetime),
 		fullTranscript:  semaphore.NewWeighted(int64(limits.Exports)),
 		pagedTranscript: semaphore.NewWeighted(int64(limits.Pages)),
@@ -70,7 +70,7 @@ func Register(api *gin.RouterGroup, service *run.Service, app Application, logge
 	if h.pinAgents != nil {
 		h.registerPinAgentRoutes(api)
 	}
-	api.GET("/mode", read(func(context.Context) (string, error) { return h.app.Mode(), nil }))
+	api.GET("/mode", read(func(context.Context) (string, error) { return h.settings.Instance.Mode(), nil }))
 	api.POST("/sessions", endpoint(http.StatusCreated, true, h.createSession))
 	api.PATCH("/sessions/:id", endpoint(http.StatusOK, true, h.updateSession))
 	api.DELETE("/sessions/:id", command(false, h.archiveSession))

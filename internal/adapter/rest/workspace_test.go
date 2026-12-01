@@ -124,7 +124,7 @@ func TestWorkspaceCommitRejectsAStaleSelection(t *testing.T) {
 	resolve := func(context.Context, string, string) (run.Target, error) { return run.Target{Provider: provider}, nil }
 	service = run.NewService(stores, resolve, uuid.NewString, &run.Controls{}, nil, run.DefaultWorkspaceTimeouts())
 	router := gin.New()
-	Register(router.Group(Prefix), service, fixtureApplication{}, slog.New(slog.DiscardHandler), DefaultConfig())
+	Register(router.Group(Prefix), service, fixtureSettings(), slog.New(slog.DiscardHandler), DefaultConfig())
 	path := "/sessions/" + moving.ID + "/workspace/"
 	request := map[string]any{"message": "save work", "paths": []string{"patch.txt"}}
 	rejectCommit := func() {

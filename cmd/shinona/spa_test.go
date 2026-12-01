@@ -25,7 +25,7 @@ func TestRouterWithEmbeddedSPAPreservesAPIRoutesAndHostChecks(t *testing.T) {
 		logger,
 	)
 
-	router := newAPIRouter(t.Context(), service, nil, authHandler, logger, rest.DefaultConfig())
+	router := newAPIRouter(t.Context(), service, rest.Settings{}, authHandler, logger, rest.DefaultConfig())
 	fakeAssets := fstest.MapFS{
 		"index.html":        {Data: []byte("<!doctype html><title>Shinona</title>")},
 		"assets/app-123.js": {Data: []byte("console.log('ok');")},
@@ -33,7 +33,7 @@ func TestRouterWithEmbeddedSPAPreservesAPIRoutesAndHostChecks(t *testing.T) {
 	if err := httpserver.RegisterSPA(router, fakeAssets); err != nil {
 		t.Fatalf("RegisterSPA: %v", err)
 	}
-	handler := httpserver.AuthenticatedServerTiming(allowedHost(router, func() string { return "shinona.example.com" }))
+	handler := httpserver.AuthenticatedServerTiming(httpserver.AllowedHost(router, func() string { return "shinona.example.com" }))
 
 	do := func(method, target, host string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, target, nil)

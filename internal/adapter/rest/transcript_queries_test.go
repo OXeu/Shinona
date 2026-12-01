@@ -24,7 +24,7 @@ func TestTranscriptRequestQueryCounts(t *testing.T) {
 	newRouter := func() http.Handler {
 		fresh := gin.New()
 		service := fixtureService(repo.RunStores())
-		Register(fresh.Group(Prefix), service, fixtureApplication{}, slog.New(slog.DiscardHandler), DefaultConfig())
+		Register(fresh.Group(Prefix), service, fixtureSettings(), slog.New(slog.DiscardHandler), DefaultConfig())
 		return fresh
 	}
 	now := time.Now().UTC().Truncate(time.Microsecond)

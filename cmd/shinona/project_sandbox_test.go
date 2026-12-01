@@ -204,7 +204,7 @@ func TestProjectSandboxTimeoutOverridesReachProvisioning(t *testing.T) {
 		db.RunStores(), app.ResolveForAccount, uuid.NewString, controls, app.ProjectTargets, run.DefaultWorkspaceTimeouts(),
 	)
 	api := gin.New()
-	rest.Register(api.Group(rest.Prefix), service, app, slog.New(slog.DiscardHandler), rest.DefaultConfig())
+	rest.Register(api.Group(rest.Prefix), service, app.restSettings(), slog.New(slog.DiscardHandler), rest.DefaultConfig())
 	const owner = "alice"
 	ctx := auth.WithUser(t.Context(), auth.User{ID: owner})
 	for _, tt := range []struct {
@@ -353,7 +353,7 @@ func TestChangingE2BDurationKeepsTheProjectSandbox(t *testing.T) {
 		t.Fatal(err)
 	}
 	api := gin.New()
-	rest.Register(api.Group(rest.Prefix), service, app, slog.New(slog.DiscardHandler), rest.DefaultConfig())
+	rest.Register(api.Group(rest.Prefix), service, app.restSettings(), slog.New(slog.DiscardHandler), rest.DefaultConfig())
 	response := performSandboxREST(t, api, auth.WithUser(ctx, auth.User{ID: owner}), http.MethodGet, "/projects/default/sandbox", nil)
 	var status struct {
 		ActiveOnTimeout string

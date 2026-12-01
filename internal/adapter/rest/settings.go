@@ -12,7 +12,7 @@ func (r *handler) ApplicationSettings(ctx context.Context) []settings.Field {
 	if !auth.CurrentUser(ctx).Admin {
 		return []settings.Field{}
 	}
-	return r.app.Fields()
+	return r.settings.Instance.Fields()
 }
 
 type settingChange struct {
@@ -32,7 +32,7 @@ func (r *handler) UpdateApplicationSettings(ctx context.Context, args struct{ Ch
 	if !auth.CurrentUser(ctx).Admin {
 		return nil, codedError{errors.New("administrator access is required"), "ADMIN_REQUIRED"}
 	}
-	fields, err := r.app.Update(ctx, settingChanges(args.Changes))
+	fields, err := r.settings.Instance.Update(ctx, settingChanges(args.Changes))
 	if err != nil {
 		return nil, settingsError(err, func(err error) error {
 			r.logger.Error("save application settings", "error", err)

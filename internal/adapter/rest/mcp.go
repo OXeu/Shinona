@@ -8,24 +8,24 @@ import (
 )
 
 func (r *handler) MCPSettings(ctx context.Context) (settings.MCPSettings, error) {
-	result, err := r.app.MCPSettings(ctx)
+	result, err := r.settings.MCP.MCPSettings(ctx)
 	return result, r.mcpError("read", err)
 }
 
 func (r *handler) SaveMCPServer(ctx context.Context, input settings.MCPServerInput) (settings.MCPSettings, error) {
-	result, err := r.app.SaveMCPServer(ctx, input)
+	result, err := r.settings.MCP.SaveMCPServer(ctx, input)
 	return result, r.mcpError("save", err)
 }
 
 func (r *handler) RemoveMCPServer(ctx context.Context, args struct {
 	Name string `form:"name"`
 }) (settings.MCPSettings, error) {
-	result, err := r.app.RemoveMCPServer(ctx, args.Name)
+	result, err := r.settings.MCP.RemoveMCPServer(ctx, args.Name)
 	return result, r.mcpError("remove", err)
 }
 
 func (r *handler) ResetMCPSettings(ctx context.Context) (settings.MCPSettings, error) {
-	result, err := r.app.ResetMCPSettings(ctx)
+	result, err := r.settings.MCP.ResetMCPSettings(ctx)
 	return result, r.mcpError("reset", err)
 }
 

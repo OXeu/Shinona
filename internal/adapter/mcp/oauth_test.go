@@ -118,8 +118,8 @@ func TestOAuthToolAccessAndRefresh(t *testing.T) {
 	fixture = httptest.NewServer(mux)
 	t.Cleanup(fixture.Close)
 	server := settings.MCPServer{Name: "fixture", URL: fixture.URL + "/mcp", OAuth: &settings.MCPOAuthConfig{}}
-	lookup := func(_ context.Context, owner, name string) (settings.MCPServer, bool) {
-		return server, owner == "owner" && name == server.Name
+	lookup := func(_ context.Context, owner, name string) (settings.MCPServer, bool, error) {
+		return server, owner == "owner" && name == server.Name, nil
 	}
 	oauth := NewOAuth(store.Settings, origin)
 	state, destination, err := oauth.Start(ctx, "owner", server.Name, "", lookup)
@@ -421,8 +421,8 @@ func TestOAuthStartWaitsForServerChanges(t *testing.T) {
 	configured := true
 	oauth := NewOAuth(nil, "https://shinona.example.test")
 	handler := oauthHandler{oauth: oauth, logger: slog.New(slog.DiscardHandler),
-		lookup: func(_ context.Context, account, name string) (settings.MCPServer, bool) {
-			return server, configured && account == owner && name == server.Name
+		lookup: func(_ context.Context, account, name string) (settings.MCPServer, bool, error) {
+			return server, configured && account == owner && name == server.Name, nil
 		},
 	}
 	start := func(ctx context.Context) *httptest.ResponseRecorder {
@@ -504,8 +504,8 @@ func TestDisconnectCancelsPendingOAuthRequests(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 	handler := oauthHandler{oauth: oauth, logger: slog.New(slog.DiscardHandler),
-		lookup: func(_ context.Context, account, name string) (settings.MCPServer, bool) {
-			return server, account == owner && name == server.Name
+		lookup: func(_ context.Context, account, name string) (settings.MCPServer, bool, error) {
+			return server, account == owner && name == server.Name, nil
 		},
 	}
 	request := httptest.NewRequestWithContext(auth.WithUser(ctx, auth.User{ID: owner}), http.MethodPost,

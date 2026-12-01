@@ -110,7 +110,7 @@ func TestSandboxPeekDetachesRequestAndScopesResult(t *testing.T) {
 	config := DefaultConfig()
 	config.Lifetime = lifetime
 	router := gin.New()
-	Register(router.Group(Prefix), nil, app, logger, config)
+	Register(router.Group(Prefix), nil, Settings{SSH: app}, logger, config)
 	ctx, cancel := context.WithCancel(auth.WithUser(t.Context(), auth.User{ID: "alice", Email: "alice@example.test"}))
 	defer cancel()
 	request := httptest.NewRequestWithContext(ctx, http.MethodPost, Prefix+"/settings/ssh/connection-test", strings.NewReader("{}"))
@@ -131,7 +131,7 @@ func TestSandboxPeekDetachesRequestAndScopesResult(t *testing.T) {
 	expectPeekMissing(t, pollPeek(t.Context(), router, "bob", id))
 	expectPeekMissing(t, pollPeek(t.Context(), router, "alice", uuid.NewString()))
 	other := gin.New()
-	Register(other.Group(Prefix), nil, app, logger, config)
+	Register(other.Group(Prefix), nil, Settings{SSH: app}, logger, config)
 	expectPeekMissing(t, pollPeek(t.Context(), other, "alice", id))
 
 	stop()
@@ -145,7 +145,7 @@ func TestSandboxPeekDetachesRequestAndScopesResult(t *testing.T) {
 }
 
 type peekSSHApplication struct {
-	fixtureApplication
+	SSHSettings
 	test func(context.Context, settings.SSHServer) error
 }
 
@@ -232,7 +232,7 @@ func newPeekWorkspace(t *testing.T, box sandbox.Workspace) (*gin.Engine, run.Ses
 	router := gin.New()
 	config := DefaultConfig()
 	config.Lifetime = t.Context()
-	Register(router.Group(Prefix), service, fixtureApplication{}, slog.New(slog.DiscardHandler), config)
+	Register(router.Group(Prefix), service, fixtureSettings(), slog.New(slog.DiscardHandler), config)
 	return router, session
 }
 
