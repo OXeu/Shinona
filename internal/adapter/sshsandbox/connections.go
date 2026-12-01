@@ -1,28 +1,51 @@
 package sshsandbox
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"time"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/OXeu/shinona/internal/keylock"
+	"github.com/OXeu/shinona/internal/sandbox"
+	"github.com/OXeu/shinona/internal/timing"
 )
 
 const (
+	connectTimeout            = 10 * time.Second
 	projectIdleTimeout        = 30 * time.Second
 	projectConnectionAge      = 5 * time.Minute
 	maxIdleProjectConnections = 64
 	maxIdleConnectionsPerKey  = 4
 )
 
-// ProjectConnections holds idle SSH transports for retained workspace requests.
+// ProjectConnections shares idle SSH transports and provisioning state.
 // Each transport belongs to one lease at a time. The zero value is ready to use.
 type ProjectConnections struct {
+	gates  keylock.Locks[provisionKey]
+	limits legacyLimitTracker
 	mu     sync.Mutex
 	idle   map[projectConnectionKey][]*idleProjectConnection
 	count  int
 	closed bool
+}
+
+type provisionKey struct {
+	connection projectConnectionKey
+	project    sandbox.ProjectKey
+}
+
+func (p *Provider) connectionKey(spec sandbox.Spec) projectConnectionKey {
+	return projectConnectionKey{owner: spec.OwnerID, identity: p.identity}
+}
+
+func (p *Provider) lockProject(ctx context.Context, spec sandbox.Spec) (func(), error) {
+	key := provisionKey{connection: p.connectionKey(spec), project: spec.ProjectKey()}
+	return p.projects.gates.Acquire(ctx, key, false)
 }
 
 type projectConnectionKey struct {
@@ -118,4 +141,67 @@ func (p *ProjectConnections) Close() error {
 		}
 	}
 	return err
+}
+
+func (p *Provider) connect(ctx context.Context, spec sandbox.Spec) (*workspace, error) {
+	client, err := p.connectClient(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return p.newWorkspace(client, spec), nil
+}
+
+func (p *Provider) newWorkspace(client *ssh.Client, spec sandbox.Spec) *workspace {
+	return &workspace{client: client, name: fmt.Sprintf("shinona-%x", projectHash(spec)), cleanup: p.cleanup}
+}
+
+func (p *Provider) connectClient(ctx context.Context) (*ssh.Client, error) {
+	defer timing.Start(ctx, "ssh_connect")()
+	ctx, cancel := context.WithTimeout(ctx, connectTimeout)
+	defer cancel()
+	dialed := timing.Start(ctx, "ssh_dial")
+	conn, err := p.dial(ctx, "tcp", p.address)
+	dialed()
+	if err != nil {
+		return nil, fmt.Errorf("dial the sandbox SSH host: %w", err)
+	}
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	handshake := timing.Start(ctx, "ssh_handshake")
+	client, channels, requests, err := ssh.NewClientConn(conn, p.address, p.client)
+	handshake()
+	if !stop() || err != nil {
+		_ = conn.Close()
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, fmt.Errorf("%w: %w", ErrHandshake, err)
+	}
+	return ssh.NewClient(client, channels, requests), nil
+}
+
+// TestConnection checks SSH authentication and Docker access without changing the host.
+func (p *Provider) TestConnection(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, connectTimeout)
+	defer cancel()
+	probe := *p
+	client := *p.client
+	client.AuthCallback = func(attempt *ssh.ClientAuthContext) (ssh.AuthMethod, error) {
+		if len(attempt.AllowedMethods) > 0 && (!slices.Contains(attempt.AllowedMethods, "publickey") ||
+			slices.Contains(attempt.TriedMethods, "publickey")) {
+			return nil, ErrAuthentication
+		}
+		return nil, nil
+	}
+	probe.client = &client
+	ws, err := probe.connect(ctx, sandbox.Spec{})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = ws.Close(ctx) }()
+	stop := context.AfterFunc(ctx, func() { _ = ws.Close(ctx) })
+	defer stop()
+	if err := ws.docker(ctx, "info", "--format", "{{.ServerVersion}}\n"); err != nil {
+		return errors.Join(ErrDockerUnavailable, ctx.Err(), err)
+	}
+	return nil
 }

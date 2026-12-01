@@ -56,7 +56,8 @@ func (w *workspace) status(ctx context.Context) (sandbox.ProjectStatus, error) {
 
 func (w *workspace) containerStatus(ctx context.Context) (dockerStatus, error) {
 	defer timing.Start(ctx, "ssh_project_status")()
-	const format = `{{.ID}} {{.State}} {{if eq (.Label "` + containerPolicyLabel + `") "` + containerPolicy + `"}}hardened{{else}}legacy{{end}}`
+	const format = `{{.ID}} {{.State}} ` +
+		`{{if eq (.Label "` + containerPolicyLabel + `") "` + containerPolicy + `"}}hardened{{else}}legacy{{end}}`
 	result, err := w.command(ctx, nil, sandbox.DefaultOutputLimit,
 		"ps", "--all", "--no-trunc", "--filter", "name=^/"+w.name+"$", "--format", format)
 	if err = commandError(result, err); err != nil {
@@ -69,7 +70,11 @@ func (w *workspace) containerStatus(ctx context.Context) (dockerStatus, error) {
 	if len(fields) != 3 {
 		return dockerStatus{}, errors.New("unexpected project sandbox status from Docker")
 	}
-	status := dockerStatus{ProjectStatus: sandbox.ProjectStatus{ID: fields[0]}, created: fields[1] == "created", hardened: fields[2] == "hardened"}
+	status := dockerStatus{
+		ProjectStatus: sandbox.ProjectStatus{ID: fields[0]},
+		created:       fields[1] == "created",
+		hardened:      fields[2] == "hardened",
+	}
 	switch fields[1] {
 	case "running":
 		status.State = sandbox.ProjectRunning
@@ -125,15 +130,15 @@ func (w *workspace) ReadFile(ctx context.Context, name string) ([]byte, error) {
 	if err = commandError(result, err); err != nil {
 		return nil, err
 	}
-	if len(result.Stdout) > sandbox.MaxFileBytes {
-		return nil, errors.New("file exceeds 64 KiB")
+	if err := sandbox.CheckFileSize(len(result.Stdout)); err != nil {
+		return nil, err
 	}
 	return []byte(result.Stdout), nil
 }
 
 func (w *workspace) WriteFile(ctx context.Context, name string, data []byte) error {
-	if len(data) > sandbox.MaxFileBytes {
-		return errors.New("file exceeds 64 KiB")
+	if err := sandbox.CheckFileSize(len(data)); err != nil {
+		return err
 	}
 	clean, err := sandbox.WorkspacePath(name)
 	if err != nil {

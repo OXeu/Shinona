@@ -47,19 +47,13 @@ func (c ContainerConfig) Validate() error {
 	return nil
 }
 
-func (c ContainerConfig) limits() []string {
-	memory := strconv.Itoa(c.MemoryMiB) + "m"
-	return []string{"--cpus", strconv.Itoa(c.CPUs), "--memory", memory, "--memory-swap", memory,
-		"--pids-limit", strconv.Itoa(c.Pids)}
-}
-
 func (c ContainerConfig) createArgs(name, template string) []string {
 	args := []string{"create", "--init", "--security-opt", "no-new-privileges", "--cap-drop", "ALL",
 		"--name", name, "--label", containerPolicyLabel + "=" + containerPolicy,
 		"--user", strconv.Itoa(c.UID) + ":" + strconv.Itoa(c.GID),
 		"--workdir", c.WorkDirectory, "--env", "HOME=" + containerHome,
 		"--entrypoint", "sh"}
-	args = append(args, c.limits()...)
+	args = append(args, c.resourceLimits().args()...)
 	return append(args, "--", template, "-c", containerIdle)
 }
 
@@ -95,14 +89,8 @@ func (p *Provider) ensureRunning(ctx context.Context, ws *workspace, spec sandbo
 		status = dockerStatus{created: true, hardened: true, ProjectStatus: sandbox.ProjectStatus{State: sandbox.ProjectStopped}}
 	}
 	if !status.hardened {
-		// Docker can update resource limits in place. The user and capabilities
-		// take effect when a legacy container is explicitly recreated.
-		if _, applied := p.legacyLimits.Get(status.ID); !applied {
-			args := append([]string{"update"}, p.container.limits()...)
-			if err := ws.docker(ctx, append(args, ws.name)...); err != nil {
-				return err
-			}
-			p.legacyLimits.Put(status.ID, struct{}{}, len(status.ID))
+		if err := p.updateLegacyLimits(ctx, ws, status.ID); err != nil {
+			return err
 		}
 	}
 	switch status.State {
@@ -114,12 +102,7 @@ func (p *Provider) ensureRunning(ctx context.Context, ws *workspace, spec sandbo
 	if status.created && status.hardened {
 		// A container left in 'created' can be repaired after a canceled
 		// provisioning request. Only an already-started container has user data.
-		directories, err := p.container.directories()
-		if err != nil {
-			return err
-		}
-		result, err := ws.command(ctx, directories, sandbox.DefaultOutputLimit, "cp", "--archive", "-", ws.name+":/")
-		if err := commandError(result, err); err != nil {
+		if err := p.copyContainerDirectories(ctx, ws); err != nil {
 			return err
 		}
 	}
@@ -131,4 +114,13 @@ func (p *Provider) ensureRunning(ctx context.Context, ws *workspace, spec sandbo
 		err = errors.New("SSH sandbox image did not keep its container running")
 	}
 	return err
+}
+
+func (p *Provider) copyContainerDirectories(ctx context.Context, ws *workspace) error {
+	directories, err := p.container.directories()
+	if err != nil {
+		return err
+	}
+	result, err := ws.command(ctx, directories, sandbox.DefaultOutputLimit, "cp", "--archive", "-", ws.name+":/")
+	return commandError(result, err)
 }
