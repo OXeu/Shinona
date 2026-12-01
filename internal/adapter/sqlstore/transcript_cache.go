@@ -174,6 +174,7 @@ func latestTranscriptSize(turns []run.Run, earlier *run.Run) int {
 	return size
 }
 
+// transcriptTurnSize estimates the retained size of a turn, including steering message IDs.
 func transcriptTurnSize(turn run.Run) int {
 	size := int(unsafe.Sizeof(run.Run{})) + len(turn.ID) + len(turn.OwnerID) + len(turn.SessionID) + len(turn.Backend) +
 		len(turn.Policy) + len(turn.Status) + len(turn.Prompt) + len(turn.Output) +

@@ -243,13 +243,23 @@ Use a Linux SSH host with `sh`, `base64`, and a user that can run the Docker CLI
 
 User-configured SSH hosts use public network addresses by default. An operator can allow exact private addresses through `SHINONA_TRUSTED_SSH_ADDRESSES`. An operator can also supply an optional shared SSH provider with the startup values in [.env.example](../.env.example).
 
+When you change a saved server's host or port, provide a private key again before saving or testing the draft. Shinona rejects a changed address with an omitted key before it connects. Edits to the same canonical host and port can keep the saved key.
+
 The SSH provider keeps one container per account and project across runs and SSH connections. It creates new containers as UID and GID 0 (root) with an owned home and workspace, all Linux capabilities dropped, and no-new-privileges enabled. The default limits are 2 CPUs, 4 GiB of memory with no additional swap, and 512 processes. Operators can override these settings for shared and personal SSH providers using the `SHINONA_SSH_CONTAINER_*` startup variables.
 
 The default Docker image is `buildpack-deps:bookworm-scm` and the default working directory is `/workspace`. Custom images need `sh`, `sleep`, `setsid`, and standard file utilities. Preloaded workspace files need permissions that let the configured user read or modify them. Include a user entry for the configured UID if tools need to resolve its name. Terminal shells run detached inside the sandbox and use Bash when installed, otherwise `sh`. The terminal runner uses `python3` when available and falls back to `script` from util-linux together with `stty`. The repository panel requires Git.
 
 The `script` backend supports `tty` implementations that omit the trailing newline. It records the device path with a newline and can still resize terminals whose previously recorded paths end at EOF.
 
+The terminal launcher uses `setsid` or `nohup` when available. With neither utility, it detaches the worker by ignoring hangups. Each launch path passes the working directory, terminal dimensions, and original shell umask to both terminal backends.
+
 Shinona applies resource limits to existing containers when they next run. Their original user and capabilities remain in effect until the project sandbox is recreated. Export any workspace files you want to retain before using **Recreate sandbox**.
+
+## Pin Agent integrations
+
+Shinona connects to remote A2A Agent Cards and JSON-RPC endpoints on public network addresses. In trusted deployments that embed the A2A adapter, setting `AllowPrivateEndpoints` explicitly permits private addresses, including non-loopback private networks, at URL validation and when dialing through the adapter's default HTTP client.
+
+Rotating a webhook replaces the URL token and, when configured, its bearer or signing secret in one atomic update. If persistence fails, the previous URL and secret remain valid. Trigger bodies larger than 256 KiB return HTTP 413. The body limit uses the underlying HTTP response writer so the server closes an over-limit HTTP/1.x connection even when middleware wraps that writer.
 
 ## Session transfer
 

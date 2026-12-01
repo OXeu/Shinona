@@ -1,11 +1,14 @@
 package sqlstore
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	mysqldriver "github.com/go-sql-driver/mysql"
+	"gorm.io/driver/mysql"
+	"gorm.io/gorm"
 )
 
 func TestMySQLDriverDSN(t *testing.T) {
@@ -66,5 +69,52 @@ func TestMySQLDriverOptions(t *testing.T) {
 	}
 	if _, err := mysqlDriverDSN(address + "?charset=sjis"); err == nil {
 		t.Error("accepted a character set that cannot be used with interpolation")
+	}
+}
+
+func TestTruncateMySQLTimesForStructDestinations(t *testing.T) {
+	db, err := gorm.Open(mysql.New(mysql.Config{
+		DSN:                       "test@tcp(127.0.0.1:3306)/test",
+		SkipInitializeWithVersion: true,
+	}), &gorm.Config{DisableAutomaticPing: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pool.Close() })
+
+	stamp := time.Date(2026, 12, 1, 0, 0, 0, 123456789, time.UTC)
+	for _, tc := range []struct {
+		name    string
+		pointer bool
+	}{
+		{name: "pointer", pointer: true},
+		{name: "addressable struct"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tx := db.Session(&gorm.Session{Context: t.Context()})
+			row := struct{ Timestamp time.Time }{Timestamp: stamp}
+			tx.Statement.Dest = &row
+			tx.Statement.ReflectValue = reflect.ValueOf(&row)
+			if !tc.pointer {
+				tx.Statement.ReflectValue = tx.Statement.ReflectValue.Elem()
+			}
+			if err := tx.Statement.Parse(&row); err != nil {
+				t.Fatal(err)
+			}
+
+			defer func() {
+				if recovered := recover(); recovered != nil {
+					t.Fatalf("truncateMySQLTimes panicked: %v", recovered)
+				}
+			}()
+			truncateMySQLTimes(tx)
+			if want := stamp.Truncate(time.Microsecond); tx.Error != nil || !row.Timestamp.Equal(want) {
+				t.Fatalf("timestamp = %s, error = %v, want %s and no error", row.Timestamp, tx.Error, want)
+			}
+		})
 	}
 }

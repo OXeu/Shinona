@@ -165,9 +165,14 @@ func TestStoredTranscriptPartsAreAnArray(t *testing.T) {
 }
 
 func TestLatestTranscriptCacheRejectsPagesOverItsBudget(t *testing.T) {
-	page := &run.Transcript{Turns: []run.Run{{ID: "turn", Output: "Completed"}}}
+	page := &run.Transcript{Turns: []run.Run{{
+		ID: "turn", Output: "Completed", Steering: []run.SteeringMessage{{Text: "Continue"}},
+	}}}
 	key := latestTranscriptKey{owner: "owner", session: "session"}
 	size := latestTranscriptSize(page.Turns, nil) + len(key.owner) + len(key.session)
+	steering := &page.Turns[0].Steering[0]
+	steering.ID = "message"
+	size += len(steering.ID)
 	for _, budget := range []int{0, size - 1, size} {
 		cache := newLatestTranscriptCache(budget)
 		cache.put(key, page)

@@ -105,6 +105,46 @@ func TestSSHMetadataEditDoesNotOverwriteConcurrentKeyRotation(t *testing.T) {
 	}
 }
 
+func TestSSHAddressChangeRequiresPrivateKey(t *testing.T) {
+	// The draft address is allowed by the network policy so the key check is exercised independently.
+	const newAddress = "127.0.0.1:1"
+	hostKey, savedKey := sshTestKey(t)
+	t.Setenv("SHINONA_TRUSTED_SSH_ADDRESSES", newAddress)
+
+	app, repo, _ := settingsTestApp(t, nil)
+	ctx, cancel := context.WithTimeout(auth.WithUser(t.Context(), auth.User{ID: "alice"}), 3*time.Second)
+	defer cancel()
+	saved, err := app.SaveSSHServer(ctx, settings.SSHServer{
+		SSHServerInfo: settings.SSHServerInfo{Name: "Original", Address: "original.example.test:22", User: "worker",
+			HostFingerprint: ssh.FingerprintSHA256(hostKey.PublicKey())},
+		PrivateKey: savedKey,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft := settings.SSHServer{SSHServerInfo: saved}
+	draft.Address = newAddress
+
+	t.Run("test connection", func(t *testing.T) {
+		err := app.TestSSHServer(ctx, draft)
+		validation, ok := errors.AsType[*settings.ValidationError](err)
+		if !ok || validation.Code != "SSH_INVALID_PRIVATE_KEY" {
+			t.Fatalf("testing changed SSH address without a key returned %v, want private key validation before dialing", err)
+		}
+	})
+	t.Run("save", func(t *testing.T) {
+		_, saveErr := app.SaveSSHServer(ctx, draft)
+		persisted, err := repo.Settings.SSHServer(ctx, "alice", saved.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !errors.Is(saveErr, settings.ErrInvalid) || persisted.Address != saved.Address || persisted.PrivateKey != savedKey {
+			t.Fatalf("saving changed SSH address without a key: error = %v, saved address changed = %t, saved key changed = %t",
+				saveErr, persisted.Address != saved.Address, persisted.PrivateKey != savedKey)
+		}
+	})
+}
+
 func TestAccountsCanBindAndSelectMultipleSSHServers(t *testing.T) {
 	app, repo, query := settingsTestApp(t, nil)
 	query = peekSettingsQuery(t, query)
