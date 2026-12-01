@@ -21,10 +21,14 @@ watch([open, dialog], ([value, element]) => {
 }, { flush: 'post' })
 
 function cancel(event: Event) {
+  if (event.target !== dialog.value) return
+  event.stopPropagation()
   if (props.busy) event.preventDefault()
 }
 
-function closed() {
+function closed(event: Event) {
+  if (event.target !== dialog.value) return
+  event.stopPropagation()
   if (dialog.value?.open) return
   releaseHost?.()
   releaseHost = undefined

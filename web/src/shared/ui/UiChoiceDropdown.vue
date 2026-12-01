@@ -66,11 +66,19 @@ const displayValue = computed(() => selected.value?.label ?? props.placeholder ?
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-width: 0;
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface);
 }
+.choice-trigger > :first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.choice-trigger > .ui-icon { flex: none; }
 .choice-dropdown:hover .choice-trigger { border-color: var(--border-hover); }
 .choice-text .choice-dropdown { display: inline-block; }
 .choice-text .choice-trigger {

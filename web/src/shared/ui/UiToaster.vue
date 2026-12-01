@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, shallowRef } from 'vue'
+import { onMounted, onUnmounted, shallowRef, watch } from 'vue'
 
 import { t } from '../i18n'
 import { notificationHost, notificationView } from '../notifications'
@@ -11,14 +11,25 @@ defineProps<{ belowHeader: boolean }>()
 const state = shallowRef(notificationView.state())
 let unsubscribe: (() => void) | undefined
 
+function resumeNotifications() {
+  notificationView.resume()
+}
+
+watch(notificationHost, resumeNotifications, { flush: 'post' })
+
 onMounted(() => {
   const sync = () => {
     state.value = notificationView.state()
   }
   unsubscribe = notificationView.subscribe(sync)
+  window.addEventListener('blur', resumeNotifications)
   sync()
 })
-onUnmounted(() => unsubscribe?.())
+
+onUnmounted(() => {
+  unsubscribe?.()
+  window.removeEventListener('blur', resumeNotifications)
+})
 </script>
 
 <template>
@@ -32,8 +43,8 @@ onUnmounted(() => unsubscribe?.())
         class="notification"
         :data-tone="item.type"
         :data-phase="item.phase"
-        @mouseenter="notificationView.pause(item.id)"
-        @mouseleave="notificationView.resume(item.id)"
+        @pointerenter="notificationView.pause(item.id)"
+        @pointerleave="notificationView.resume(item.id)"
         @focusin="notificationView.pause(item.id)"
         @focusout="notificationView.resume(item.id)"
       >
@@ -63,21 +74,23 @@ onUnmounted(() => unsubscribe?.())
 .notification-list {
   position: fixed;
   z-index: var(--z-toast);
-  inset-block-start: 12px;
-  inset-inline-end: 12px;
+  // Extend the scroll area so the shadow fits while the toast keeps its 12px and 16px offsets.
+  inset-block-start: -4px;
+  inset-inline-end: -8px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  inline-size: min(24rem, calc(100vw - 24px));
+  inline-size: min(calc(24rem + 52px), calc(100vw + 8px));
   max-block-size: 50vh;
   margin: 0;
-  padding: 4px;
+  padding-block: 16px 32px;
+  padding-inline: 28px 24px;
   overflow: auto;
   list-style: none;
   pointer-events: none;
 }
 
-.notification-list--below-header { inset-block-start: calc(var(--header-height) + 12px); }
+.notification-list--below-header { inset-block-start: calc(var(--header-height) - 4px); }
 
 .notification {
   display: flex;
