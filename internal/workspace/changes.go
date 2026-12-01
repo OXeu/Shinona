@@ -9,14 +9,14 @@ import (
 )
 
 func (r Repository) Changes(ctx context.Context) (Changes, error) {
-	result, err := r.workspace.Exec(ctx, r.ChangesCommand())
+	result, err := r.workspace.Exec(ctx, r.changesCommand())
 	if err != nil {
 		return Changes{}, err
 	}
-	return r.ParseChanges(result)
+	return r.parseChanges(result)
 }
 
-func (r Repository) ChangesCommand() sandbox.Command {
+func (r Repository) changesCommand() sandbox.Command {
 	return r.gitInspectionCommand(sandbox.MaxFileBytes, "shinona-changes", changesScript, strconv.Itoa(sandbox.DefaultOutputLimit))
 }
 
@@ -112,7 +112,7 @@ $status
 EOF
 `
 
-func (r Repository) ParseChanges(result sandbox.Result) (Changes, error) {
+func (r Repository) parseChanges(result sandbox.Result) (Changes, error) {
 	fields := terminatedFields(result.Stdout)
 	if result.ExitCode != 0 || len(fields) < 4 || (fields[2] != "0" && fields[2] != "1") {
 		return Changes{}, ErrRepository

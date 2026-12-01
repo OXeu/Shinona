@@ -25,11 +25,11 @@ func (r Repository) gitInspectionCommand(limit int, name, script string, args ..
 }
 
 func (r Repository) History(ctx context.Context) (History, error) {
-	result, err := r.workspace.Exec(ctx, r.HistoryCommand())
+	result, err := r.workspace.Exec(ctx, r.historyCommand())
 	if err != nil {
 		return History{}, err
 	}
-	return r.ParseHistory(result)
+	return r.parseHistory(result)
 }
 
 const historyScript = `
@@ -37,11 +37,11 @@ git_run rev-parse --quiet --verify HEAD >/dev/null || exit 0
 git_run log -z -n 40 --format=%H%x00%h%x00%an%x00%aI%x00%s -- .
 `
 
-func (r Repository) HistoryCommand() sandbox.Command {
+func (r Repository) historyCommand() sandbox.Command {
 	return r.gitInspectionCommand(0, "shinona-history", historyScript)
 }
 
-func (r Repository) ParseHistory(result sandbox.Result) (History, error) {
+func (r Repository) parseHistory(result sandbox.Result) (History, error) {
 	if result.ExitCode != 0 {
 		return History{}, ErrRepository
 	}
@@ -56,7 +56,7 @@ func (r Repository) ParseHistory(result sandbox.Result) (History, error) {
 }
 
 func (r Repository) Diff(ctx context.Context, name, revision string) (Preview, error) {
-	command, err := r.DiffCommand(name, revision)
+	command, err := r.diffCommand(name, revision)
 	if err != nil {
 		return Preview{}, err
 	}
@@ -64,7 +64,7 @@ func (r Repository) Diff(ctx context.Context, name, revision string) (Preview, e
 	if err != nil {
 		return Preview{}, err
 	}
-	return r.ParseDiff(result)
+	return r.parseDiff(result)
 }
 
 // With --exit-code, Git signals a nonempty diff with status 1. This lets the
@@ -87,7 +87,7 @@ fi
 cd -P "$root" || exit 2
 ` + readPreview
 
-func (r Repository) DiffCommand(name, revision string) (sandbox.Command, error) {
+func (r Repository) diffCommand(name, revision string) (sandbox.Command, error) {
 	if revision != "" {
 		if !objectID(revision) {
 			return sandbox.Command{}, ErrPath
@@ -103,11 +103,11 @@ func (r Repository) DiffCommand(name, revision string) (sandbox.Command, error) 
 		name, path.Dir(fullName), path.Base(fullName), strconv.Itoa(previewBytes+1)), nil
 }
 
-func (r Repository) ParseDiff(result sandbox.Result) (Preview, error) {
+func (r Repository) parseDiff(result sandbox.Result) (Preview, error) {
 	if result.ExitCode == 10 {
 		return Preview{}, ErrRepository
 	}
-	return parsePreview(result)
+	return r.parseFile(result)
 }
 
 func objectID(value string) bool {

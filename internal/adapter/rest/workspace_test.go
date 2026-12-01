@@ -9,16 +9,89 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
+	"github.com/OXeu/shinona/internal/adapter/httpserver"
 	"github.com/OXeu/shinona/internal/run"
 	"github.com/OXeu/shinona/internal/sandbox"
 	"github.com/OXeu/shinona/internal/workspace"
 )
+
+func TestWorkspaceChangesPeekOnlyReadsMemory(t *testing.T) {
+	started := make(chan sandbox.Command, 1)
+	release := make(chan struct{})
+	var calls atomic.Int32
+	box := peekWorkspaceFixture{exec: func(ctx context.Context, cmd sandbox.Command) (sandbox.Result, error) {
+		if calls.Add(1) != 1 {
+			return sandbox.Result{}, errors.New("workspace ran the command more than once")
+		}
+		started <- cmd
+		select {
+		case <-release:
+			return sandbox.Result{Stdout: "\x00main\x000\x002 1\x00 M patch.txt\x00\x00"}, nil
+		case <-ctx.Done():
+			return sandbox.Result{}, ctx.Err()
+		}
+	}}
+	router, session := newPeekWorkspace(t, box)
+	path := "/sessions/" + session.ID + "/workspace/changes"
+	id := pendingID(t, perform(t, router, "alice", http.MethodGet, path, nil, http.StatusAccepted))
+	select {
+	case cmd := <-started:
+		if cmd.Program != "sh" || len(cmd.Args) < 3 {
+			t.Fatalf("workspace command program = %q with %d arguments", cmd.Program, len(cmd.Args))
+		}
+		if len(cmd.Args) < 4 || cmd.Args[2] != "shinona-changes" || cmd.Args[3] != "src" {
+			t.Fatalf("expected a direct batched changes command in src, got %q", cmd.Args[2])
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("workspace command did not start")
+	}
+
+	checkTiming := func(response *httptest.ResponseRecorder) {
+		t.Helper()
+		if metrics := response.Header().Values("Server-Timing"); len(metrics) != 1 || !strings.HasPrefix(metrics[0], "app;dur=") {
+			t.Errorf("peek recorded business phases: %v", metrics)
+		}
+	}
+	timed := httpserver.ServerTiming(router)
+	foreign := pollPeek(t.Context(), timed, "bob", id)
+	expectPeekMissing(t, foreign)
+	checkTiming(foreign)
+	response := make(chan *httptest.ResponseRecorder, 1)
+	go func() { response <- pollPeek(t.Context(), timed, "alice", id) }()
+	select {
+	case pending := <-response:
+		if got := pendingID(t, pending); got != id {
+			t.Fatalf("pending ID = %q, want %q", got, id)
+		}
+		checkTiming(pending)
+	case <-time.After(time.Second):
+		t.Fatal("peek blocked on the in-flight workspace command")
+	}
+	close(release)
+
+	final := awaitPeek(t, timed, "alice", id)
+	if final.Code != http.StatusOK {
+		t.Fatalf("workspace result: %d %s", final.Code, final.Body)
+	}
+	checkTiming(final)
+	changes := decode[workspaceChangesResponse](t, final)
+	if changes.Branch != "main" || changes.Selection.Root != "src" || len(changes.Entries) != 1 ||
+		changes.Entries[0].Path != "patch.txt" || changes.Additions != 2 || changes.Deletions != 1 {
+		t.Fatalf("incorrect workspace changes: %+v", changes)
+	}
+	expectPeekMissing(t, pollPeek(t.Context(), timed, "alice", id))
+	if count := calls.Load(); count != 1 {
+		t.Errorf("workspace commands = %d, want 1", count)
+	}
+}
 
 func TestWorkspaceCommitRejectsAStaleSelection(t *testing.T) {
 	ctx := t.Context()
@@ -109,29 +182,40 @@ func TestWorkspaceFilesKeepSessionOwnershipChecks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, route := range []string{"files?path=.", "preview?path=file.txt"} {
-		response := perform(t, router, "bob", http.MethodGet, "/sessions/"+session.ID+"/workspace/"+route, nil, http.StatusNotFound)
+	for _, owner := range []string{"alice", "bob"} {
+		id := session.ID
+		if owner == "alice" {
+			id = uuid.NewString()
+		}
+		prefix := "/sessions/" + id + "/workspace/"
+		for _, route := range []string{"changes", "history", "files?path=.", "preview?path=file.txt"} {
+			response := perform(t, router, owner, http.MethodGet, prefix+route, nil, http.StatusNotFound)
+			checkCode(t, response, "SESSION_NOT_FOUND")
+		}
+		for _, root := range []string{"src", "."} {
+			body := gin.H{"root": root}
+			response := perform(t, router, owner, http.MethodPut, prefix+"root", body, http.StatusNotFound)
+			checkCode(t, response, "SESSION_NOT_FOUND")
+		}
+		response := perform(t, router, owner, http.MethodPost, prefix+"commits",
+			gin.H{"message": "save", "paths": []string{"patch.txt"}, "selection": workspaceSelection{}}, http.StatusNotFound)
 		checkCode(t, response, "SESSION_NOT_FOUND")
 	}
 }
 
-func TestWorkspaceRootPeekPersistsAfterDurableCompletion(t *testing.T) {
-	var starts, probes atomic.Int32
-	box := peekWorkspaceFixture{exec: func(_ context.Context, cmd sandbox.Command) (sandbox.Result, error) {
-		switch cmd.Args[2] {
-		case "durable-start":
-			starts.Add(1)
-			if cmd.Args[8] != "shinona-root" || cmd.Args[9] != "new-root" {
-				return sandbox.Result{}, fmt.Errorf("unexpected root command: %q, %q", cmd.Args[8], cmd.Args[9])
-			}
-			return sandbox.Result{Stdout: "RUNNING 0 0"}, nil
-		case "durable-probe":
-			if probes.Add(1) == 1 {
-				return sandbox.Result{Stdout: "RUNNING 0 0"}, nil
-			}
-			return sandbox.Result{Stdout: "DONE 0 0 0"}, nil
-		default:
-			return sandbox.Result{}, fmt.Errorf("unexpected durable command: %q", cmd.Args[2])
+func TestWorkspaceRootPeekPersistsAfterValidation(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	box := peekWorkspaceFixture{exec: func(ctx context.Context, cmd sandbox.Command) (sandbox.Result, error) {
+		if calls.Add(1) != 1 || cmd.Program != "sh" || len(cmd.Args) != 4 || cmd.Args[2] != "shinona-root" || cmd.Args[3] != "new-root" {
+			return sandbox.Result{}, fmt.Errorf("unexpected root command: %s %q", cmd.Program, cmd.Args)
+		}
+		close(started)
+		select {
+		case <-release:
+			return sandbox.Result{}, nil
+		case <-ctx.Done():
+			return sandbox.Result{}, ctx.Err()
 		}
 	}}
 	router, session := newPeekWorkspace(t, box)
@@ -144,16 +228,22 @@ func TestWorkspaceRootPeekPersistsAfterDurableCompletion(t *testing.T) {
 	}
 	request := map[string]string{"root": "new-root"}
 	id := pendingID(t, perform(t, router, "alice", http.MethodPut, path, request, http.StatusAccepted))
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("root validation did not start")
+	}
 	pendingID(t, pollPeek(t.Context(), router, "alice", id))
 	wantStoredRoot("src")
+	close(release)
 	response := awaitPeek(t, router, "alice", id)
 	if response.Code != http.StatusOK || decode[string](t, response) != "new-root" {
 		t.Fatalf("root update: %d %s", response.Code, response.Body)
 	}
 	wantStoredRoot("new-root")
 	response = performPeek(t, router, "alice", http.MethodPut, path, map[string]string{"root": "."}, http.StatusOK)
-	if decode[string](t, response) != "" || starts.Load() != 1 || probes.Load() != 2 {
-		t.Fatalf("reset issued sandbox commands: %s, %d starts, %d probes", response.Body, starts.Load(), probes.Load())
+	if decode[string](t, response) != "" || calls.Load() != 1 {
+		t.Fatalf("reset returned %s after %d total sandbox commands, want an empty root and one command", response.Body, calls.Load())
 	}
 	wantStoredRoot("")
 }
@@ -174,6 +264,7 @@ func TestSandboxPeekValidatesRequestsBeforeStarting(t *testing.T) {
 		{http.MethodGet, path + "files?path=" + badPath, "WORKSPACE_INVALID_PATH", nil, http.StatusBadRequest},
 		{http.MethodGet, path + "preview?path=" + badPath, "WORKSPACE_INVALID_PATH", nil, http.StatusBadRequest},
 		{http.MethodGet, path + "preview?diff=true&revision=HEAD", "WORKSPACE_INVALID_PATH", nil, http.StatusBadRequest},
+		{http.MethodGet, path + "preview?diff=true&path=file.txt&revision=HEAD", "WORKSPACE_INVALID_PATH", nil, http.StatusBadRequest},
 		{http.MethodPut, path + "root", "WORKSPACE_INVALID_ROOT", gin.H{"root": "../outside"}, http.StatusBadRequest},
 		{http.MethodPost, path + "commits", "WORKSPACE_SELECTION_CHANGED", gin.H{}, http.StatusConflict},
 		{http.MethodDelete, "/projects/default/sandbox?provider=e2b", "INVALID_PROJECT_SANDBOX", nil, http.StatusBadRequest},
@@ -186,34 +277,26 @@ func TestSandboxPeekValidatesRequestsBeforeStarting(t *testing.T) {
 	}
 }
 
-func TestWorkspacePeekConsumesFailedDurableJobs(t *testing.T) {
+func TestWorkspacePeekConsumesFailedOperations(t *testing.T) {
 	for _, test := range []struct {
-		name, start, probe, code string
-		status                   int
+		name, code string
+		status     int
+		result     sandbox.Result
+		err        error
 	}{
-		{"lost on start", "LOST", "", "SERVICE_UNAVAILABLE", http.StatusInternalServerError},
-		{"lost on probe", "RUNNING 0 0", "LOST", "SERVICE_UNAVAILABLE", http.StatusInternalServerError},
-		{"no repository", "RUNNING 0 0", "DONE 10 0 0", "WORKSPACE_NO_REPOSITORY", http.StatusBadRequest},
+		{"execution failed", "SERVICE_UNAVAILABLE", http.StatusInternalServerError, sandbox.Result{}, errors.New("connection lost")},
+		{"no repository", "WORKSPACE_NO_REPOSITORY", http.StatusBadRequest, sandbox.Result{ExitCode: 10}, nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			box := peekWorkspaceFixture{exec: func(_ context.Context, cmd sandbox.Command) (sandbox.Result, error) {
-				switch cmd.Args[2] {
-				case "durable-start":
-					return sandbox.Result{Stdout: test.start}, nil
-				case "durable-probe":
-					return sandbox.Result{Stdout: test.probe}, nil
-				case "durable-output":
-					return sandbox.Result{Stdout: "RUNNING 0 0"}, nil
-				default:
-					return sandbox.Result{}, fmt.Errorf("unexpected durable command: %q", cmd.Args[2])
-				}
+			box := peekWorkspaceFixture{exec: func(context.Context, sandbox.Command) (sandbox.Result, error) {
+				return test.result, test.err
 			}}
 			router, session := newPeekWorkspace(t, box)
 			path := "/sessions/" + session.ID + "/workspace/changes"
 			id := pendingID(t, perform(t, router, "alice", http.MethodGet, path, nil, http.StatusAccepted))
 			response := awaitPeek(t, router, "alice", id)
 			if response.Code != test.status {
-				t.Fatalf("durable failure: %d %s", response.Code, response.Body)
+				t.Fatalf("workspace failure: %d %s", response.Code, response.Body)
 			}
 			checkCode(t, response, test.code)
 			expectPeekMissing(t, pollPeek(t.Context(), router, "alice", id))
@@ -259,22 +342,12 @@ func (b *commitWorkspaceFixture) Close(context.Context) error { return nil }
 
 func (b *commitWorkspaceFixture) Exec(_ context.Context, cmd sandbox.Command) (sandbox.Result, error) {
 	b.commands++
-	const changes = "\x00main\x000\x001 0\x00 M patch.txt\x00\x00"
-	if len(cmd.Args) >= 3 && cmd.Program == "sh" {
-		switch cmd.Args[2] {
-		case "durable-start":
-			if len(cmd.Args) < 10 || cmd.Args[8] != "shinona-changes" || cmd.Args[9] != "default-repo" {
-				return sandbox.Result{}, errors.New("expected batched changes in default-repo")
-			}
-			return sandbox.Result{Stdout: fmt.Sprintf("DONE 0 %d 0", len(changes))}, nil
-		case "durable-read":
-			return sandbox.Result{Stdout: changes}, nil
-		}
-	}
-	if cmd.Program != "sh" || len(cmd.Args) < 5 || cmd.Args[3] != "default-repo" {
+	if cmd.Program != "sh" || len(cmd.Args) < 4 || cmd.Args[3] != "default-repo" {
 		return sandbox.Result{}, fmt.Errorf("Git called in the wrong workspace directory: %q", cmd.Args)
 	}
 	switch {
+	case cmd.Args[2] == "shinona-changes":
+		return sandbox.Result{Stdout: "\x00main\x000\x001 0\x00 M patch.txt\x00\x00"}, nil
 	case slices.Contains(cmd.Args, "--show-prefix"):
 		return sandbox.Result{Stdout: "true\n\n"}, nil
 	case slices.Contains(cmd.Args, "symbolic-ref"):

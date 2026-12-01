@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/OXeu/shinona/internal/sandbox"
 )
@@ -226,57 +225,5 @@ func TestDiffUsesOneExec(t *testing.T) {
 	patch, err := New(ws).At("api").Diff(t.Context(), "main.go", "")
 	if err != nil || ws.calls != 1 || !patch.Truncated || len(patch.Text) != sandbox.DefaultOutputLimit {
 		t.Fatalf("long patch = %d bytes, truncated=%t, %v, with %d calls", len(patch.Text), patch.Truncated, err, ws.calls)
-	}
-}
-
-type localDurableWorkspace struct {
-	localWorkspace
-	jobs string
-}
-
-func (w localDurableWorkspace) Exec(ctx context.Context, command sandbox.Command) (sandbox.Result, error) {
-	if command.Program == "sh" && len(command.Args) >= 4 && strings.HasPrefix(command.Args[2], "durable-") {
-		command.Args = slices.Clone(command.Args)
-		command.Args[3] = filepath.Join(w.jobs, filepath.Base(command.Args[3]))
-	}
-	return w.localWorkspace.Exec(ctx, command)
-}
-
-func TestChangesCommandRunsAsDurableJob(t *testing.T) {
-	dir := scaffold(t)
-	write(t, dir, "api/extra\n.go", "package extra\n")
-	ws := localDurableWorkspace{localWorkspace: localWorkspace{dir}, jobs: t.TempDir()}
-	repo := New(ws).At("api")
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	command := repo.ChangesCommand()
-	missing, err := sandbox.ProbeDurableCommand(ctx, ws, "missing", command.StdoutLimit)
-	if err == nil || missing != (sandbox.DurableSnapshot{State: sandbox.DurableLost}) {
-		t.Fatalf("missing job = %+v, %v", missing, err)
-	}
-	start, err := sandbox.StartDurableCommand(ctx, ws, "changes", command)
-	if err != nil || (start.State != sandbox.DurableRunning && start.State != sandbox.DurableDone) {
-		t.Fatalf("start = %+v, %v", start, err)
-	}
-	ticker := time.NewTicker(10 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		snapshot, err := sandbox.ProbeDurableCommand(ctx, ws, "changes", command.StdoutLimit)
-		if err != nil {
-			t.Fatalf("probe = %+v, %v", snapshot, err)
-		}
-		if snapshot.State == sandbox.DurableDone {
-			changes, err := repo.ParseChanges(snapshot.Result)
-			want := []Change{{Path: "extra\n.go", Status: "??", Untracked: true}}
-			if err != nil || !slices.Equal(changes.Entries, want) || changes.Additions != 1 || changes.Truncated {
-				t.Fatalf("durable Changes = %+v, %v", changes, err)
-			}
-			return
-		}
-		select {
-		case <-ctx.Done():
-			t.Fatal(ctx.Err())
-		case <-ticker.C:
-		}
 	}
 }

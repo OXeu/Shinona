@@ -87,7 +87,7 @@ func Register(api *gin.RouterGroup, service *run.Service, app Application, logge
 	api.GET("/sessions/:id/workspace/history", workspaceRoute(h, false, h.WorkspaceHistory))
 	api.GET("/sessions/:id/workspace/files", workspaceRoute(h, false, h.WorkspaceDirectory))
 	api.GET("/sessions/:id/workspace/preview", workspaceRoute(h, false, h.WorkspacePreview))
-	api.POST("/sessions/:id/workspace/commits", peekRoute(h, true, h.CommitWorkspace))
+	api.POST("/sessions/:id/workspace/commits", workspaceRoute(h, true, h.CommitWorkspace))
 	api.GET("/sandbox/peek/:peekId", h.PeekSandbox)
 
 	api.GET("/projects", read(h.Projects))

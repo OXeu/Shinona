@@ -30,7 +30,7 @@ const readPreview = resolveFile + `[ -f "$target" ] && dd if="$target" bs="$3" c
 const previewBytes = sandbox.DefaultOutputLimit
 
 func (r Repository) Directory(ctx context.Context, folder string) (Directory, error) {
-	command, err := r.DirectoryCommand(folder)
+	command, err := r.directoryCommand(folder)
 	if err != nil {
 		return Directory{}, err
 	}
@@ -38,10 +38,10 @@ func (r Repository) Directory(ctx context.Context, folder string) (Directory, er
 	if err != nil {
 		return Directory{}, err
 	}
-	return r.ParseDirectory(folder, result)
+	return r.parseDirectory(folder, result)
 }
 
-func (r Repository) DirectoryCommand(folder string) (sandbox.Command, error) {
+func (r Repository) directoryCommand(folder string) (sandbox.Command, error) {
 	if folder != "." && !validPath(folder) {
 		return sandbox.Command{}, ErrPath
 	}
@@ -60,7 +60,7 @@ done`, "shinona-list", folder,
 	}}, nil
 }
 
-func (r Repository) ParseDirectory(folder string, result sandbox.Result) (Directory, error) {
+func (r Repository) parseDirectory(folder string, result sandbox.Result) (Directory, error) {
 	if result.ExitCode != 0 {
 		return Directory{}, ErrPath
 	}
@@ -88,7 +88,7 @@ func (r Repository) ParseDirectory(folder string, result sandbox.Result) (Direct
 // ResolveRoot verifies that a workspace-relative directory exists, stays inside
 // the workspace, and is not the Git metadata directory.
 func (r Repository) ResolveRoot(ctx context.Context, root string) error {
-	command, noop, err := r.ResolveRootCommand(root)
+	command, noop, err := r.resolveRootCommand(root)
 	if err != nil || noop {
 		return err
 	}
@@ -96,10 +96,10 @@ func (r Repository) ResolveRoot(ctx context.Context, root string) error {
 	if err != nil {
 		return err
 	}
-	return r.ParseResolveRoot(result)
+	return r.parseResolveRoot(result)
 }
 
-func (r Repository) ResolveRootCommand(root string) (sandbox.Command, bool, error) {
+func (r Repository) resolveRootCommand(root string) (sandbox.Command, bool, error) {
 	if root == "" || root == "." {
 		return sandbox.Command{}, true, nil
 	}
@@ -109,7 +109,7 @@ func (r Repository) ResolveRootCommand(root string) (sandbox.Command, bool, erro
 	return sandbox.Command{Program: "sh", Args: []string{"-c", resolveDirectory, "shinona-root", root}}, false, nil
 }
 
-func (r Repository) ParseResolveRoot(result sandbox.Result) error {
+func (r Repository) parseResolveRoot(result sandbox.Result) error {
 	if result.ExitCode != 0 {
 		return ErrPath
 	}
@@ -119,7 +119,7 @@ func (r Repository) ParseResolveRoot(result sandbox.Result) error {
 // File previews a workspace-relative file, so the files panel can browse the
 // whole workspace and choose a directory.
 func (r Repository) File(ctx context.Context, name string) (Preview, error) {
-	command, err := r.FileCommand(name)
+	command, err := r.fileCommand(name)
 	if err != nil {
 		return Preview{}, err
 	}
@@ -127,10 +127,10 @@ func (r Repository) File(ctx context.Context, name string) (Preview, error) {
 	if err != nil {
 		return Preview{}, err
 	}
-	return r.ParseFile(result)
+	return r.parseFile(result)
 }
 
-func (r Repository) FileCommand(name string) (sandbox.Command, error) {
+func (r Repository) fileCommand(name string) (sandbox.Command, error) {
 	if !validPath(name) {
 		return sandbox.Command{}, ErrPath
 	}
@@ -140,11 +140,7 @@ func (r Repository) FileCommand(name string) (sandbox.Command, error) {
 	}}, nil
 }
 
-func (r Repository) ParseFile(result sandbox.Result) (Preview, error) {
-	return parsePreview(result)
-}
-
-func parsePreview(result sandbox.Result) (Preview, error) {
+func (r Repository) parseFile(result sandbox.Result) (Preview, error) {
 	if result.ExitCode != 0 {
 		return Preview{}, ErrPath
 	}

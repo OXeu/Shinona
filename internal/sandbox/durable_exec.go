@@ -19,20 +19,13 @@ const (
 	durableUpdateInterval = 500 * time.Millisecond
 )
 
-// DurableState describes the state of a command retained in a sandbox.
-type DurableState string
+type durableState string
 
 const (
-	DurableRunning DurableState = "RUNNING"
-	DurableDone    DurableState = "DONE"
-	DurableLost    DurableState = "LOST"
+	durableRunning durableState = "RUNNING"
+	durableDone    durableState = "DONE"
+	durableLost    durableState = "LOST"
 )
-
-// DurableSnapshot carries captured output for a completed or lost command.
-type DurableSnapshot struct {
-	State  DurableState
-	Result Result
-}
 
 type durableExecution struct {
 	workspace   Workspace
@@ -45,7 +38,7 @@ type durableOutputSize struct {
 }
 
 type durableStatus struct {
-	state    DurableState
+	state    durableState
 	exitCode int
 	size     durableOutputSize
 }
@@ -68,35 +61,6 @@ func RunDurableCommand(ctx context.Context, ws Workspace, key string, command Co
 	return result, err
 }
 
-// StartDurableCommand starts or reattaches to a keyed job and returns its current state.
-func StartDurableCommand(ctx context.Context, ws Workspace, key string, command Command) (DurableSnapshot, error) {
-	job, err := prepareDurableCommand(ctx, ws, key, command)
-	if err != nil {
-		return DurableSnapshot{}, err
-	}
-	status, err := job.start(ctx, command)
-	if err != nil {
-		return DurableSnapshot{}, err
-	}
-	return job.snapshot(ctx, status, Result{})
-}
-
-// ProbeDurableCommand checks an existing keyed job and captures output when it stops.
-func ProbeDurableCommand(ctx context.Context, ws Workspace, key string, stdoutLimit int) (DurableSnapshot, error) {
-	if err := ctx.Err(); err != nil {
-		return DurableSnapshot{}, err
-	}
-	if err := validateDurableKey(key); err != nil {
-		return DurableSnapshot{}, err
-	}
-	job := newDurableExecution(ws, key, (Command{StdoutLimit: stdoutLimit}).OutputLimit())
-	status, err := job.query(ctx, "durable-probe", durableProbeScript)
-	if err != nil {
-		return DurableSnapshot{}, err
-	}
-	return job.snapshot(ctx, status, Result{})
-}
-
 func prepareDurableCommand(ctx context.Context, ws Workspace, key string, command Command) (durableExecution, error) {
 	if err := ctx.Err(); err != nil {
 		return durableExecution{}, err
@@ -104,26 +68,15 @@ func prepareDurableCommand(ctx context.Context, ws Workspace, key string, comman
 	if err := validateDurableCommand(key, command); err != nil {
 		return durableExecution{}, err
 	}
-	return newDurableExecution(ws, key, command.OutputLimit()), nil
-}
-
-func newDurableExecution(ws Workspace, key string, stdoutLimit int) durableExecution {
 	digest := sha256.Sum256([]byte(key))
 	return durableExecution{
-		workspace: ws, directory: durableJobRoot + "/" + hex.EncodeToString(digest[:16]), stdoutLimit: stdoutLimit,
-	}
-}
-
-func validateDurableKey(key string) error {
-	if key == "" {
-		return errors.New("durable command key is empty")
-	}
-	return nil
+		workspace: ws, directory: durableJobRoot + "/" + hex.EncodeToString(digest[:16]), stdoutLimit: command.OutputLimit(),
+	}, nil
 }
 
 func validateDurableCommand(key string, command Command) error {
-	if err := validateDurableKey(key); err != nil {
-		return err
+	if key == "" {
+		return errors.New("durable command key is empty")
 	}
 	if command.Program == "" {
 		return errors.New("durable command program is empty")
@@ -149,9 +102,12 @@ func (job durableExecution) poll(ctx context.Context, status durableStatus, onUp
 		if err := ctx.Err(); err != nil {
 			return progress.preview, err
 		}
-		if status.state != DurableRunning {
-			snapshot, err := job.snapshot(ctx, status, progress.preview)
-			return snapshot.Result, err
+		switch status.state {
+		case durableDone:
+			return job.capture(ctx, status)
+		case durableLost:
+			result, err := job.partial(ctx, "durable-output", durableOutputScript, progress.preview)
+			return result, errors.Join(errors.New("durable command terminated without an exit code"), err)
 		}
 		progress.update(ctx, job, status, onUpdate)
 		if err := waitDurablePoll(ctx, intervals[index]); err != nil {
@@ -163,19 +119,6 @@ func (job durableExecution) poll(ctx context.Context, status durableStatus, onUp
 			return progress.preview, err
 		}
 	}
-}
-
-func (job durableExecution) snapshot(ctx context.Context, status durableStatus, preview Result) (DurableSnapshot, error) {
-	snapshot := DurableSnapshot{State: status.state}
-	var err error
-	switch status.state {
-	case DurableDone:
-		snapshot.Result, err = job.capture(ctx, status)
-	case DurableLost:
-		snapshot.Result, err = job.partial(ctx, "durable-output", durableOutputScript, preview)
-		err = errors.Join(errors.New("durable command terminated without an exit code"), err)
-	}
-	return snapshot, err
 }
 
 type durableProgress struct {
@@ -248,16 +191,16 @@ func parseDurableStatus(output string) (durableStatus, error) {
 	invalid := errors.New("invalid durable command status")
 	var status durableStatus
 	switch {
-	case len(fields) == 1 && DurableState(fields[0]) == DurableLost:
-		return durableStatus{state: DurableLost}, nil
-	case len(fields) == 3 && DurableState(fields[0]) == DurableRunning:
-		status.state = DurableRunning
-	case len(fields) == 4 && DurableState(fields[0]) == DurableDone:
+	case len(fields) == 1 && durableState(fields[0]) == durableLost:
+		return durableStatus{state: durableLost}, nil
+	case len(fields) == 3 && durableState(fields[0]) == durableRunning:
+		status.state = durableRunning
+	case len(fields) == 4 && durableState(fields[0]) == durableDone:
 		code, err := strconv.Atoi(fields[1])
 		if err != nil || code < 0 {
 			return durableStatus{}, invalid
 		}
-		status.state, status.exitCode = DurableDone, code
+		status.state, status.exitCode = durableDone, code
 	default:
 		return durableStatus{}, invalid
 	}

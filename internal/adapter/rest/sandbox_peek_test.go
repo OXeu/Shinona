@@ -8,8 +8,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -74,6 +74,27 @@ func expectPeekMissing(t *testing.T, response *httptest.ResponseRecorder) {
 		t.Fatalf("unexpected missing response: %d %s", response.Code, response.Body)
 	}
 	checkCode(t, response, "PEEK_NOT_FOUND")
+}
+
+func TestSandboxPeekPendingDoesNotWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := &handler{sandboxPeeks: newSandboxPeekStore(t.Context())}
+		router := gin.New()
+		router.GET(Prefix+peekPath+":peekId", r.PeekSandbox)
+		id, _ := r.sandboxPeeks.insert("alice")
+
+		start := time.Now()
+		response := pollPeek(t.Context(), router, "alice", id)
+		if elapsed := time.Since(start); elapsed != 0 {
+			t.Errorf("pending peek waited %s", elapsed)
+		}
+		if got := pendingID(t, response); got != id {
+			t.Fatalf("pending ID = %q, want %q", got, id)
+		}
+		if got := response.Header().Get("Cache-Control"); got != "private, no-store" {
+			t.Fatalf("pending cache control = %q", got)
+		}
+	})
 }
 
 func TestSandboxPeekDetachesRequestAndScopesResult(t *testing.T) {
@@ -149,130 +170,50 @@ func TestSandboxPeekFinalResponseIsConsumedOnce(t *testing.T) {
 			peekResult{err: (&handler{}).apiError(sandbox.ErrProjectChanged)}, http.StatusConflict},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			r := &handler{sandboxPeeks: newSandboxPeekStore(t.Context())}
-			router := gin.New()
-			router.POST(Prefix+"/start", func(c *gin.Context) {
-				r.startSandboxPeek(c, func(context.Context, string) (peekResult, *durableWorkspacePeek) {
-					return test.result, nil
+			synctest.Test(t, func(t *testing.T) {
+				r := &handler{sandboxPeeks: newSandboxPeekStore(t.Context())}
+				router := gin.New()
+				router.POST(Prefix+"/start", func(c *gin.Context) {
+					r.startSandboxPeek(c, func(context.Context) peekResult {
+						return test.result
+					})
 				})
-			})
-			router.GET(Prefix+peekPath+":peekId", r.PeekSandbox)
-			id := pendingID(t, perform(t, router, "alice", http.MethodPost, "/start", nil, http.StatusAccepted))
-			r.sandboxPeeks.mu.Lock()
-			ready := r.sandboxPeeks.entries[id].ready
-			r.sandboxPeeks.mu.Unlock()
-			waitPeekSignal(t, ready)
+				router.GET(Prefix+peekPath+":peekId", r.PeekSandbox)
+				id := pendingID(t, perform(t, router, "alice", http.MethodPost, "/start", nil, http.StatusAccepted))
+				synctest.Wait()
 
-			const concurrent = 8
-			var wg sync.WaitGroup
-			responses := make(chan *httptest.ResponseRecorder, concurrent)
-			for range concurrent {
-				wg.Go(func() { responses <- pollPeek(t.Context(), router, "alice", id) })
-			}
-			wg.Wait()
-			close(responses)
-			completions := 0
-			for response := range responses {
-				if response.Code == http.StatusNotFound {
-					expectPeekMissing(t, response)
-					continue
+				const concurrent = 8
+				var wg sync.WaitGroup
+				responses := make(chan *httptest.ResponseRecorder, concurrent)
+				for range concurrent {
+					wg.Go(func() { responses <- pollPeek(t.Context(), router, "alice", id) })
 				}
-				completions++
-				if response.Code != test.want || response.Header().Get("X-Shinona-Error-Code") != test.code {
-					t.Fatalf("unexpected final response: %d, %s", response.Code, response.Body)
+				wg.Wait()
+				close(responses)
+				completions := 0
+				for response := range responses {
+					if response.Code == http.StatusNotFound {
+						expectPeekMissing(t, response)
+						continue
+					}
+					completions++
+					if response.Code != test.want || response.Header().Get("X-Shinona-Error-Code") != test.code {
+						t.Fatalf("unexpected final response: %d, %s", response.Code, response.Body)
+					}
+					wantBody := test.body
+					if test.result.err != nil && wantBody == "" {
+						wantBody = fmt.Sprintf("{\"code\":%q,\"message\":%q}\n", test.code, test.result.err.Error())
+					}
+					if response.Body.String() != wantBody {
+						t.Fatalf("final body = %q, want %q", response.Body, wantBody)
+					}
 				}
-				wantBody := test.body
-				if test.result.err != nil && wantBody == "" {
-					wantBody = fmt.Sprintf("{\"code\":%q,\"message\":%q}\n", test.code, test.result.err.Error())
+				if completions != 1 {
+					t.Fatalf("final response delivered %d times", completions)
 				}
-				if response.Body.String() != wantBody {
-					t.Fatalf("final body = %q, want %q", response.Body, wantBody)
-				}
-			}
-			if completions != 1 {
-				t.Fatalf("final response delivered %d times", completions)
-			}
+			})
 		})
 	}
-}
-
-func TestSandboxPeekProbesDurableChangesOnDemand(t *testing.T) {
-	const output = "\x00main\x000\x002 1\x00 M patch.txt\x00\x00"
-	started, probing, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
-	var probes atomic.Int32
-	var directory string
-	box := peekWorkspaceFixture{exec: func(ctx context.Context, cmd sandbox.Command) (sandbox.Result, error) {
-		switch cmd.Args[2] {
-		case "durable-start":
-			if cmd.Args[8] != "shinona-changes" || cmd.Args[9] != "src" {
-				return sandbox.Result{}, fmt.Errorf("unexpected changes command: %q, %q", cmd.Args[8], cmd.Args[9])
-			}
-			directory = cmd.Args[3]
-			close(started)
-			return sandbox.Result{Stdout: "RUNNING 0 0"}, nil
-		case "durable-probe":
-			if cmd.Args[3] != directory {
-				return sandbox.Result{}, fmt.Errorf("probe used a different job directory: %s", cmd.Args[3])
-			}
-			if probes.Add(1) == 1 {
-				close(probing)
-				select {
-				case <-release:
-				case <-ctx.Done():
-					return sandbox.Result{}, ctx.Err()
-				}
-				return sandbox.Result{Stdout: "RUNNING 0 0"}, nil
-			}
-			return sandbox.Result{Stdout: fmt.Sprintf("DONE 0 %d 0", len(output))}, nil
-		case "durable-read":
-			return sandbox.Result{Stdout: output}, nil
-		default:
-			return sandbox.Result{}, fmt.Errorf("unexpected durable command: %q", cmd.Args[2])
-		}
-	}}
-	router, session := newPeekWorkspace(t, box)
-	path := "/sessions/" + session.ID + "/workspace/"
-	id := pendingID(t, perform(t, router, "alice", http.MethodGet, path+"changes", nil, http.StatusAccepted))
-	waitPeekSignal(t, started)
-	if probes.Load() != 0 {
-		t.Fatal("the starter probed without a client peek")
-	}
-
-	first := make(chan *httptest.ResponseRecorder, 1)
-	go func() {
-		for t.Context().Err() == nil {
-			response := pollPeek(t.Context(), router, "alice", id)
-			if probes.Load() > 0 || response.Code != http.StatusAccepted {
-				first <- response
-				return
-			}
-		}
-	}()
-	waitPeekSignal(t, probing)
-	overlap := make(chan *httptest.ResponseRecorder, 1)
-	go func() { overlap <- pollPeek(t.Context(), router, "alice", id) }()
-	select {
-	case response := <-overlap:
-		if pendingID(t, response) != id || probes.Load() != 1 {
-			t.Fatal("concurrent peek entered the in-flight probe")
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("concurrent peek blocked on the in-flight probe")
-	}
-	close(release)
-	if pendingID(t, <-first) != id {
-		t.Fatal("running probe returned a different peek ID")
-	}
-	response := pollPeek(t.Context(), router, "alice", id)
-	if response.Code != http.StatusOK {
-		t.Fatalf("completed probe: %d %s", response.Code, response.Body)
-	}
-	changes := decode[workspaceChangesResponse](t, response)
-	if changes.Branch != "main" || changes.Selection.Root != "src" || len(changes.Entries) != 1 ||
-		changes.Entries[0].Path != "patch.txt" || changes.Additions != 2 || changes.Deletions != 1 {
-		t.Fatalf("incorrect parsed changes: %+v", changes)
-	}
-	expectPeekMissing(t, pollPeek(t.Context(), router, "alice", id))
 }
 
 func newPeekWorkspace(t *testing.T, box sandbox.Workspace) (*gin.Engine, run.Session) {
@@ -306,15 +247,6 @@ func (w peekWorkspaceFixture) Exec(ctx context.Context, command sandbox.Command)
 
 func (peekWorkspaceFixture) Close(context.Context) error { return nil }
 
-func waitPeekSignal(t *testing.T, signal <-chan struct{}) {
-	t.Helper()
-	select {
-	case <-signal:
-	case <-time.After(5 * time.Second):
-		t.Fatal("sandbox peek stage did not run")
-	}
-}
-
 func TestSandboxPeekStoreLimitsAndExpiry(t *testing.T) {
 	store := newSandboxPeekStore(t.Context())
 	now := time.Now()
@@ -332,8 +264,8 @@ func TestSandboxPeekStoreLimitsAndExpiry(t *testing.T) {
 		t.Fatal("owner exceeded the entry limit")
 	}
 	store.entries[oldest].expires = now
-	if store.lookup(oldest, "alice").entry != nil {
-		t.Fatal("lookup returned an expired entry")
+	if _, state := store.peek(oldest, "alice"); state != peekMissing {
+		t.Fatal("peek returned an expired entry")
 	}
 	for i := maxOwnerSandboxPeeks - 1; i < maxSandboxPeeks; i++ {
 		if _, entry := store.insert(fmt.Sprint(i)); entry == nil {
@@ -350,7 +282,7 @@ func TestSandboxPeekStoreLimitsAndExpiry(t *testing.T) {
 	if entry == nil || len(store.entries) != 1 {
 		t.Fatal("insert failed to prune expired entries")
 	}
-	store.finishWork(id, entry, peekResult{status: http.StatusOK}, nil)
+	store.finishWork(id, entry, peekResult{status: http.StatusOK})
 	if untilExpiry := time.Until(entry.expires); untilExpiry <= 0 || untilExpiry > sandboxPeekResultTTL {
 		t.Fatalf("invalid completed result expiry: %s", untilExpiry)
 	}

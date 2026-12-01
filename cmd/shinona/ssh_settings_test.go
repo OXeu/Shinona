@@ -17,7 +17,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -368,16 +367,14 @@ func TestRetainedSSHWorkspaceReusesConnection(t *testing.T) {
 						return "", 0, true
 					}
 					return "container-id " + current + " hardened\n", 0, true
-				case args[0] == "exec" && slices.Contains(args, "durable-start") && slices.Contains(args, "shinona-list"):
+				case args[0] == "exec" && slices.Contains(args, "shinona-list"):
 					listCalls.Add(1)
 					if current != "running" {
-						return "", 2, true
+						return "", 1, true
 					}
 					if args[len(args)-1] == "missing" {
-						return "DONE 2 0 0", 0, true
+						return "", 2, true
 					}
-					return "DONE 0 " + strconv.Itoa(len(listing)) + " 0", 0, true
-				case args[0] == "exec" && slices.Contains(args, "durable-read"):
 					return listing, 0, true
 				default:
 					return "", 0, false

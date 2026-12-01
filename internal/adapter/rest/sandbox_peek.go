@@ -19,7 +19,6 @@ const (
 	maxOwnerSandboxPeeks = 64
 	sandboxPeekTTL       = 5 * time.Minute
 	sandboxPeekResultTTL = time.Minute
-	sandboxPeekYield     = 15 * time.Millisecond
 )
 
 var errPeekNotFound = codedError{errors.New("sandbox peek operation was not found"), "PEEK_NOT_FOUND"}
@@ -46,9 +45,15 @@ func (result peekResult) deliver(c *gin.Context) {
 	}
 }
 
-// A work function either produces a final response or leaves a durable job
-// for the client to drive via the peek route.
-type peekWork func(context.Context, string) (peekResult, *durableWorkspacePeek)
+type peekWork func(context.Context) peekResult
+
+type peekState int
+
+const (
+	peekMissing peekState = iota
+	peekPendingState
+	peekDone
+)
 
 type sandboxPeekStore struct {
 	mu       sync.Mutex
@@ -56,15 +61,10 @@ type sandboxPeekStore struct {
 	lifetime context.Context
 }
 
-// The store mutex protects all fields except the immutable owner and ready
-// channel reference. Closing ready signals the end of background work.
 type sandboxPeekEntry struct {
 	owner   string
 	expires time.Time
-	ready   chan struct{}
 	result  *peekResult
-	job     *durableWorkspacePeek
-	probing bool
 }
 
 func newSandboxPeekStore(lifetime context.Context) *sandboxPeekStore {
@@ -100,71 +100,35 @@ func (s *sandboxPeekStore) insert(owner string) (string, *sandboxPeekEntry) {
 		return "", nil
 	}
 	id := uuid.NewString()
-	entry := &sandboxPeekEntry{owner: owner, expires: now.Add(sandboxPeekTTL), ready: make(chan struct{})}
+	entry := &sandboxPeekEntry{owner: owner, expires: now.Add(sandboxPeekTTL)}
 	s.entries[id] = entry
 	return id, entry
 }
 
-func (s *sandboxPeekStore) finishWork(id string, entry *sandboxPeekEntry, result peekResult, job *durableWorkspacePeek) {
-	defer close(entry.ready)
+func (s *sandboxPeekStore) finishWork(id string, entry *sandboxPeekEntry, result peekResult) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now()
 	if s.entries[id] != entry || !now.Before(entry.expires) {
 		return
 	}
-	entry.job = job
-	if job == nil {
-		entry.result = &result
-		entry.expires = now.Add(sandboxPeekResultTTL)
-	}
+	entry.result = &result
+	entry.expires = now.Add(sandboxPeekResultTTL)
 }
 
-type sandboxPeekLookup struct {
-	entry  *sandboxPeekEntry
-	ready  <-chan struct{}
-	result *peekResult
-	job    *durableWorkspacePeek
-}
-
-// lookup consumes a finished response or reserves a single durable probe.
-func (s *sandboxPeekStore) lookup(id, owner string) sandboxPeekLookup {
+func (s *sandboxPeekStore) peek(id, owner string) (peekResult, peekState) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.prune(time.Now())
 	entry := s.entries[id]
 	if entry == nil || entry.owner != owner {
-		return sandboxPeekLookup{}
+		return peekResult{}, peekMissing
 	}
-	found := sandboxPeekLookup{entry: entry}
-	switch {
-	case entry.result != nil:
-		found.result = entry.result
-		delete(s.entries, id)
-	case entry.job == nil:
-		found.ready = entry.ready
-	case !entry.probing:
-		entry.probing = true
-		found.job = entry.job
+	if entry.result == nil {
+		return peekResult{}, peekPendingState
 	}
-	return found
-}
-
-func (s *sandboxPeekStore) finishProbe(id string, entry *sandboxPeekEntry, complete bool) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.entries[id] != entry {
-		return false
-	}
-	if !time.Now().Before(entry.expires) {
-		delete(s.entries, id)
-		return false
-	}
-	if complete {
-		delete(s.entries, id)
-	}
-	entry.probing = false
-	return true
+	delete(s.entries, id)
+	return *entry.result, peekDone
 }
 
 func peekRoute[Input any](r *handler, body bool, prepare func(context.Context, Input) (peekWork, error)) gin.HandlerFunc {
@@ -183,9 +147,9 @@ func peekRoute[Input any](r *handler, body bool, prepare func(context.Context, I
 }
 
 func peekOutput[Output any](status int, operation func(context.Context) (Output, error)) peekWork {
-	return func(ctx context.Context, _ string) (peekResult, *durableWorkspacePeek) {
+	return func(ctx context.Context) peekResult {
 		body, err := operation(ctx)
-		return peekResult{status: status, body: body, err: err}, nil
+		return peekResult{status: status, body: body, err: err}
 	}
 }
 
@@ -216,43 +180,27 @@ func (r *handler) startSandboxPeek(c *gin.Context, work peekWork) {
 
 func (r *handler) runSandboxPeek(ctx context.Context, id string, entry *sandboxPeekEntry, work peekWork) {
 	var result peekResult
-	var job *durableWorkspacePeek
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			r.logger.Error("sandbox peek operation panicked", "error", recovered, "stack", string(debug.Stack()))
 			result.err = errors.New("the run service is unavailable")
 		}
-		r.sandboxPeeks.finishWork(id, entry, result, job)
+		r.sandboxPeeks.finishWork(id, entry, result)
 	}()
-	result, job = work(ctx, id)
+	result = work(ctx)
 }
 
 func (r *handler) PeekSandbox(c *gin.Context) {
 	c.Header("Cache-Control", "private, no-store")
-	ctx := c.Request.Context()
-	id, owner := c.Param("peekId"), auth.CurrentUser(ctx).ID
-	found := r.sandboxPeeks.lookup(id, owner)
-	if found.ready != nil {
-		timer := time.NewTimer(sandboxPeekYield)
-		defer timer.Stop()
-		select {
-		case <-ctx.Done():
-			writePeekPending(c, id)
-			return
-		case <-timer.C:
-		case <-found.ready:
-		}
-		found = r.sandboxPeeks.lookup(id, owner)
-	}
-	switch {
-	case found.entry == nil:
+	id, owner := c.Param("peekId"), auth.CurrentUser(c.Request.Context()).ID
+	result, state := r.sandboxPeeks.peek(id, owner)
+	switch state {
+	case peekMissing:
 		writeError(c, errPeekNotFound)
-	case found.result != nil:
-		found.result.deliver(c)
-	case found.job != nil:
-		r.peekWorkspaceJob(c, id, found)
-	default:
+	case peekPendingState:
 		writePeekPending(c, id)
+	case peekDone:
+		result.deliver(c)
 	}
 }
 
