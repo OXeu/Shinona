@@ -6,25 +6,19 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
-	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 
 	"github.com/OXeu/shinona/internal/adapter/a2a"
 	"github.com/OXeu/shinona/internal/adapter/webhook"
 	"github.com/OXeu/shinona/internal/auth"
-	"github.com/OXeu/shinona/internal/mcpconfig"
 	"github.com/OXeu/shinona/internal/pinagent"
-	"github.com/OXeu/shinona/internal/run"
 )
 
-// PinAgentServices enables Pin Agent routes and session defaults. Store is required.
+// PinAgentServices enables Pin Agent routes and session defaults.
 type PinAgentServices struct {
-	Store    pinagent.AgentStore
+	Agents   pinagent.Service
 	A2A      *a2a.Service
 	Webhooks *webhook.Service
 }
@@ -112,60 +106,11 @@ func (p pinAgentInput) draft() (pinagent.AgentDraft, error) {
 		}
 		draft.ProjectID = &id
 	}
-	if err := validatePinAgentDraft(&draft); err != nil {
-		return pinagent.AgentDraft{}, err
-	}
 	return draft, nil
 }
 
-func validatePinAgentDraft(draft *pinagent.AgentDraft) error {
-	if draft.Name != nil && (strings.TrimSpace(*draft.Name) == "" || utf8.RuneCountInString(*draft.Name) > 80) {
-		return fmt.Errorf("%w: name must have 1 to 80 characters", pinagent.ErrInvalid)
-	}
-	if draft.SystemPrompt != nil && utf8.RuneCountInString(*draft.SystemPrompt) > 16_000 {
-		return fmt.Errorf("%w: systemPrompt must have at most 16000 characters", pinagent.ErrInvalid)
-	}
-	if draft.Model != nil {
-		model := strings.TrimSpace(*draft.Model)
-		if len(model) > run.MaxModelBytes {
-			return fmt.Errorf("%w: model must have at most %d bytes", pinagent.ErrInvalid, run.MaxModelBytes)
-		}
-		draft.Model = &model
-	}
-	if draft.Thinking != nil && !run.ValidThinking(*draft.Thinking) {
-		return fmt.Errorf("%w: invalid thinking", pinagent.ErrInvalid)
-	}
-	if draft.EnabledTools != nil && !run.ValidBuiltinTools(*draft.EnabledTools) {
-		return fmt.Errorf("%w: invalid enabledTools", pinagent.ErrInvalid)
-	}
-	if draft.EnabledPlugins != nil {
-		plugins, err := normalizePinAgentPlugins(*draft.EnabledPlugins)
-		if err != nil {
-			return err
-		}
-		draft.EnabledPlugins = &plugins
-	}
-	if draft.MCPServers != nil && !mcpconfig.ValidSelection(*draft.MCPServers) {
-		return fmt.Errorf("%w: invalid mcpServers", pinagent.ErrInvalid)
-	}
-	return nil
-}
-
-func normalizePinAgentPlugins(selection []string) ([]string, error) {
-	plugins := make([]string, 0, len(run.BuiltinPlugins))
-	for _, plugin := range selection {
-		if !slices.Contains(run.BuiltinPlugins, plugin) {
-			return nil, fmt.Errorf("%w: invalid enabledPlugins", pinagent.ErrInvalid)
-		}
-		if !slices.Contains(plugins, plugin) {
-			plugins = append(plugins, plugin)
-		}
-	}
-	return plugins, nil
-}
-
 func (r *handler) listPinAgents(ctx context.Context) (pinAgentListResponse, error) {
-	agents, err := r.pinAgents.Store.ListPinAgents(ctx, auth.CurrentUser(ctx).ID)
+	agents, err := r.pinAgents.Agents.Store.ListPinAgents(ctx, auth.CurrentUser(ctx).ID)
 	if err != nil {
 		return pinAgentListResponse{}, r.apiError(err)
 	}
@@ -181,26 +126,7 @@ func (r *handler) createPinAgent(ctx context.Context, input pinAgentInput) (crea
 	if err != nil {
 		return createdPinAgentResponse{}, r.apiError(err)
 	}
-	if draft.Name == nil {
-		return createdPinAgentResponse{}, r.apiError(fmt.Errorf("%w: name is required", pinagent.ErrInvalid))
-	}
-	raw, hash := pinagent.GenerateToken("a2a_")
-	agent := pinagent.Agent{
-		ID: uuid.NewString(), OwnerID: auth.CurrentUser(ctx).ID, SessionID: uuid.NewString(),
-		Name: *draft.Name, Description: stringValue(draft.Description), ProjectID: stringValue(draft.ProjectID),
-		SystemPrompt: stringValue(draft.SystemPrompt), Model: stringValue(draft.Model), Thinking: stringValue(draft.Thinking),
-		EnabledTools: run.BuiltinTools, A2ATokenHash: hash,
-	}
-	if draft.EnabledTools != nil {
-		agent.EnabledTools = *draft.EnabledTools
-	}
-	if draft.EnabledPlugins != nil {
-		agent.EnabledPlugins = *draft.EnabledPlugins
-	}
-	if draft.MCPServers != nil {
-		agent.MCPServers = *draft.MCPServers
-	}
-	created, err := r.pinAgents.Store.CreatePinAgent(ctx, agent)
+	created, raw, err := r.pinAgents.Agents.Create(ctx, auth.CurrentUser(ctx).ID, draft)
 	if err != nil {
 		return createdPinAgentResponse{}, r.apiError(err)
 	}
@@ -208,7 +134,7 @@ func (r *handler) createPinAgent(ctx context.Context, input pinAgentInput) (crea
 }
 
 func (r *handler) getPinAgent(ctx context.Context, args resourceID) (pinAgentEnvelope, error) {
-	agent, err := r.pinAgents.Store.GetPinAgent(ctx, auth.CurrentUser(ctx).ID, args.ID)
+	agent, err := r.pinAgents.Agents.Store.GetPinAgent(ctx, auth.CurrentUser(ctx).ID, args.ID)
 	return pinAgentEnvelope{r.publicPinAgent(agent)}, r.apiError(err)
 }
 
@@ -217,18 +143,18 @@ func (r *handler) updatePinAgent(ctx context.Context, input pinAgentInput) (pinA
 	if err != nil {
 		return pinAgentEnvelope{}, r.apiError(err)
 	}
-	agent, err := r.pinAgents.Store.UpdatePinAgent(ctx, auth.CurrentUser(ctx).ID, input.ID, draft)
+	agent, err := r.pinAgents.Agents.Update(ctx, auth.CurrentUser(ctx).ID, input.ID, draft)
 	return pinAgentEnvelope{r.publicPinAgent(agent)}, r.apiError(err)
 }
 
 func (r *handler) deletePinAgent(ctx context.Context, args resourceID) error {
 	owner := auth.CurrentUser(ctx).ID
-	agent, lookupErr := r.pinAgents.Store.GetPinAgent(ctx, owner, args.ID)
+	agent, lookupErr := r.pinAgents.Agents.Store.GetPinAgent(ctx, owner, args.ID)
 	if lookupErr != nil && !errors.Is(lookupErr, pinagent.ErrNotFound) {
 		return r.apiError(lookupErr)
 	}
 	// Older versions could archive the backing session of a Pin Agent that can still be deleted by ID.
-	if err := r.pinAgents.Store.DeletePinAgent(ctx, owner, args.ID); err != nil {
+	if err := r.pinAgents.Agents.Store.DeletePinAgent(ctx, owner, args.ID); err != nil {
 		return r.apiError(err)
 	}
 	if lookupErr == nil {

@@ -256,7 +256,7 @@ func (r *handler) pinAgentOptions(ctx context.Context, owner, sessionID string) 
 	if r.pinAgents == nil {
 		return run.Options{}, nil
 	}
-	agent, err := r.pinAgents.Store.GetPinAgentBySession(ctx, owner, sessionID)
+	agent, err := r.pinAgents.Agents.Store.GetPinAgentBySession(ctx, owner, sessionID)
 	if errors.Is(err, pinagent.ErrNotFound) {
 		return run.Options{}, nil
 	}

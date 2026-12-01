@@ -40,7 +40,7 @@ type webhookResourceID struct {
 
 func (r *handler) listWebhooks(ctx context.Context, args resourceID) (pinWebhooksResponse, error) {
 	owner := auth.CurrentUser(ctx).ID
-	if _, err := r.pinAgents.Store.GetPinAgent(ctx, owner, args.ID); err != nil {
+	if _, err := r.pinAgents.Agents.Store.GetPinAgent(ctx, owner, args.ID); err != nil {
 		return pinWebhooksResponse{}, r.apiError(err)
 	}
 	hooks, err := r.pinAgents.Webhooks.List(ctx, owner, args.ID)

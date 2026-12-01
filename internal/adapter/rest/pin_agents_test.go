@@ -69,8 +69,8 @@ func newPinAgentRESTFixture(t *testing.T) pinAgentRESTFixture {
 	router := gin.New()
 	authHandler := httpauth.NewWithConfig(accounts, func() httpauth.Config { return httpauth.Config{} }, httpauth.DefaultLimits(), logger)
 	config := DefaultConfig()
-	config.PinAgents = &PinAgentServices{Store: store, A2A: agents, Webhooks: hooks}
-	Register(router.Group(Prefix, authHandler.RequireGinUser), service, fixtureApplication{}, logger, config)
+	config.PinAgents = &PinAgentServices{Agents: pinagent.Service{Store: store, NewID: uuid.NewString}, A2A: agents, Webhooks: hooks}
+	Register(router.Group(Prefix, authHandler.RequireGinUser), service, fixtureSettings(), logger, config)
 	return pinAgentRESTFixture{db: db, router: router, a2a: agents, tokens: tokens}
 }
 

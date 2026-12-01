@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/OXeu/shinona/internal/auth"
+	"github.com/OXeu/shinona/internal/pinagent"
 	"github.com/OXeu/shinona/internal/run"
 	"github.com/OXeu/shinona/internal/sandbox"
 )
@@ -37,7 +38,7 @@ func TestDeletePinAgentClosesSessionTerminals(t *testing.T) {
 		return run.Target{Provider: provider}, nil
 	}
 	service := run.NewService(f.db.RunStores(), resolve, uuid.NewString, &run.Controls{}, nil, run.DefaultWorkspaceTimeouts())
-	h := &handler{service: service, pinAgents: &PinAgentServices{Store: f.db.PinAgents}}
+	h := &handler{service: service, pinAgents: &PinAgentServices{Agents: pinagent.Service{Store: f.db.PinAgents}}}
 	ctx := auth.WithUser(t.Context(), auth.User{ID: "alice"})
 	if err := h.deletePinAgent(ctx, resourceID{ID: agent.ID}); err != nil {
 		t.Fatal(err)
