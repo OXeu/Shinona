@@ -5,6 +5,8 @@ import { t } from '../../shared/i18n'
 import { notify } from '../../shared/notifications'
 import UiChoiceDropdown from '../../shared/ui/UiChoiceDropdown.vue'
 import UiDialog from '../../shared/ui/UiDialog.vue'
+import UiDisclosure from '../../shared/ui/UiDisclosure.vue'
+import UiIcon from '../../shared/ui/UiIcon.vue'
 import UiInput from '../../shared/ui/UiInput.vue'
 import UiTextarea from '../../shared/ui/UiTextarea.vue'
 import { UiBox, UiButton, UiForm, UiInline, UiSubheading } from '../../shared/ui/elements'
@@ -16,7 +18,7 @@ import { usePinAgentStore } from './pinAgentStore'
 import { usePinAgentDialog } from './usePinAgentDialog'
 
 const props = defineProps<{ agent?: PinAgent | null; projects: Project[]; catalog: ComposerOptions }>()
-const emit = defineEmits<{ created: [id: string, a2aToken: string] }>()
+const emit = defineEmits<{ created: [id: string] }>()
 const open = defineModel<boolean>({ required: true })
 const store = usePinAgentStore()
 const field = useId()
@@ -68,7 +70,7 @@ function save() {
       await store.update(agent.id, settings)
     } else {
       const result = await store.create(settings)
-      if (!signal.aborted) emit('created', result.pinAgent.id, result.a2aToken)
+      if (!signal.aborted) emit('created', result.pinAgent.id)
     }
     if (signal.aborted) return
     notify.success(t(agent ? 'pinAgents.saved' : 'pinAgents.created'))
@@ -99,14 +101,14 @@ function save() {
         :label="t('pinAgents.description')"
         :disabled="busy"
       />
-      <UiBox class="pin-form-grid">
-        <UiChoiceDropdown
-          v-model="draft.projectId"
-          :label="t('pinAgents.project')"
-          :options="projects"
-          :placeholder="draft.projectId"
-          :disabled="busy"
-        />
+      <UiChoiceDropdown
+        v-model="draft.projectId"
+        :label="t('pinAgents.project')"
+        :options="projects"
+        :placeholder="draft.projectId"
+        :disabled="busy"
+      />
+      <UiBox class="pin-model-row">
         <UiChoiceDropdown
           v-model="draft.model"
           :label="t('pinAgents.model')"
@@ -121,16 +123,27 @@ function save() {
           :disabled="busy"
         />
       </UiBox>
-      <UiTextarea
-        :id="field + '-prompt'"
-        v-model="draft.systemPrompt"
-        :label="t('pinAgents.customSystemPrompt')"
-        :placeholder="t('pinAgents.customSystemPromptPlaceholder')"
-        :aria-describedby="field + '-prompt-help'"
-        :disabled="busy"
-        rows="4"
-      />
-      <UiInline :id="field + '-prompt-help'" class="pin-help">{{ t('pinAgents.customSystemPromptHelp') }}</UiInline>
+      <UiDisclosure class="pin-prompt-disclosure">
+        <template #summary>
+          <UiInline class="pin-disclosure-summary">
+            <UiIcon name="arrow-right-s-line" />
+            <UiInline>{{ t('pinAgents.customSystemPrompt') }}</UiInline>
+            <UiInline class="pin-disclosure-status">
+              {{ t(draft.systemPrompt.trim() ? 'settings.configured' : 'pinAgents.optional') }}
+            </UiInline>
+          </UiInline>
+        </template>
+        <UiTextarea
+          :id="field + '-prompt'"
+          v-model="draft.systemPrompt"
+          :label="t('pinAgents.customSystemPrompt')"
+          :placeholder="t('pinAgents.customSystemPromptPlaceholder')"
+          :aria-describedby="field + '-prompt-help'"
+          :disabled="busy"
+          rows="4"
+        />
+        <UiInline :id="field + '-prompt-help'" class="pin-help">{{ t('pinAgents.customSystemPromptHelp') }}</UiInline>
+      </UiDisclosure>
       <AgentCapabilitySwitches
         v-model="draft.mcpServers"
         v-model:enabled-tools="draft.enabledTools"

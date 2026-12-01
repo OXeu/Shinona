@@ -3,9 +3,11 @@ import { computed, onMounted, ref, useId, watch } from 'vue'
 
 import { t } from '../../shared/i18n'
 import UiDialog from '../../shared/ui/UiDialog.vue'
-import UiIconButton from '../../shared/ui/UiIconButton.vue'
+import UiIcon from '../../shared/ui/UiIcon.vue'
 import UiInput from '../../shared/ui/UiInput.vue'
+import UiMoreMenu from '../../shared/ui/UiMoreMenu.vue'
 import UiSwitch from '../../shared/ui/UiSwitch.vue'
+import UiTip from '../../shared/ui/UiTip.vue'
 import { UiBox, UiButton, UiForm, UiInline, UiList, UiListItem, UiSection, UiSubheading } from '../../shared/ui/elements'
 import PinAgentCredential from './PinAgentCredential.vue'
 import { pinAgentApi } from './pinAgentApi'
@@ -13,7 +15,7 @@ import type { A2APeer, A2ATarget, PinAgent } from './pinAgentApi'
 import { usePinAgentStore } from './pinAgentStore'
 import { usePinAgentDialog } from './usePinAgentDialog'
 
-const props = defineProps<{ agent: PinAgent; issuedToken?: string }>()
+const props = defineProps<{ agent: PinAgent }>()
 const open = defineModel<boolean>({ required: true })
 const store = usePinAgentStore()
 const field = useId()
@@ -23,7 +25,7 @@ const peers = ref<A2APeer[]>([])
 const targets = ref<A2ATarget[]>([])
 const cardUrl = ref('')
 const authToken = ref('')
-const issuedToken = ref(props.issuedToken ?? '')
+const issuedToken = ref('')
 const loaded = ref(false)
 
 async function loadTargets(signal: AbortSignal) {
@@ -94,29 +96,39 @@ watch(enabled, load)
   >
     <UiSubheading>{{ t('pinAgents.a2a.title') }}</UiSubheading>
     <UiBox class="pin-dialog-body">
-      <UiInline v-if="!enabled" class="pin-help">{{ t('pinAgents.a2a.enableHint') }}</UiInline>
-      <UiBox v-if="issuedToken" class="pin-issued">
-        <UiInline class="pin-help">{{ t('pinAgents.a2a.tokenOnceWarning') }}</UiInline>
+      <UiTip v-if="!enabled" tone="info" icon="information-line">{{ t('pinAgents.a2a.enableHint') }}</UiTip>
+      <UiTip v-if="issuedToken" tone="warning" icon="information-line">
+        <UiInline>{{ t('pinAgents.a2a.tokenOnceWarning') }}</UiInline>
         <PinAgentCredential
           :label="t('pinAgents.a2a.bearerToken')"
           :value="issuedToken"
           :copy-label="t('pinAgents.a2a.copyToken')"
         />
-      </UiBox>
+      </UiTip>
       <UiBox class="pin-access">
-        <PinAgentCredential
-          :label="t('pinAgents.a2a.cardUrl')"
-          :value="agent.cardUrl"
-          :copy-label="t('pinAgents.a2a.copyCardUrl')"
-        />
-        <PinAgentCredential
-          :label="t('pinAgents.a2a.endpointUrl')"
-          :value="agent.a2aEndpointUrl"
-          :copy-label="t('pinAgents.a2a.copyEndpointUrl')"
-        />
-        <UiButton class="secondary-button" :disabled="busy" @click="rotateToken">
-          {{ t('pinAgents.a2a.rotateToken') }}
-        </UiButton>
+        <UiBox class="pin-record-body">
+          <PinAgentCredential
+            :label="t('pinAgents.a2a.cardUrl')"
+            :value="agent.cardUrl"
+            :copy-label="t('pinAgents.a2a.copyCardUrl')"
+          />
+          <PinAgentCredential
+            :label="t('pinAgents.a2a.endpointUrl')"
+            :value="agent.a2aEndpointUrl"
+            :copy-label="t('pinAgents.a2a.copyEndpointUrl')"
+          />
+        </UiBox>
+        <UiMoreMenu :label="t('pinAgents.a2a.endpointActions')" boundary=".pin-dialog" :disabled="busy">
+          <template #default="{ close }">
+            <UiButton
+              class="menu-item"
+              @click="close(true);
+                      rotateToken()"
+            >
+              <UiIcon name="refresh-line" /> {{ t('pinAgents.a2a.rotateToken') }}
+            </UiButton>
+          </template>
+        </UiMoreMenu>
       </UiBox>
 
       <UiSection v-if="enabled" class="pin-dialog-section">
@@ -155,20 +167,28 @@ watch(enabled, load)
               />
               <UiInline v-if="peer.lastError" class="pin-help">{{ t('pinAgents.error.a2aRemoteFailed') }}</UiInline>
             </UiBox>
-            <UiBox class="pin-record-actions">
-              <UiIconButton
-                icon="refresh-line"
-                :label="t('pinAgents.a2a.refreshPeer')"
-                :disabled="busy"
-                @click="updatePeer(peer.id, { refresh: true })"
-              />
-              <UiIconButton
-                icon="delete-bin-line"
-                :label="t('pinAgents.a2a.removePeer')"
-                :disabled="busy"
-                @click="removePeer(peer.id)"
-              />
-            </UiBox>
+            <UiMoreMenu
+              :label="t('pinAgents.actionsFor', { name: peer.name })"
+              boundary=".pin-dialog"
+              :disabled="busy"
+            >
+              <template #default="{ close }">
+                <UiButton
+                  class="menu-item"
+                  @click="close(true);
+                          updatePeer(peer.id, { refresh: true })"
+                >
+                  <UiIcon name="refresh-line" /> {{ t('pinAgents.a2a.refreshPeer') }}
+                </UiButton>
+                <UiButton
+                  class="menu-item danger"
+                  @click="close(true);
+                          removePeer(peer.id)"
+                >
+                  <UiIcon name="delete-bin-line" /> {{ t('pinAgents.a2a.removePeer') }}
+                </UiButton>
+              </template>
+            </UiMoreMenu>
           </UiListItem>
         </UiList>
         <UiInline v-else-if="loaded" class="pin-help">{{ t('pinAgents.a2a.noExternalPeers') }}</UiInline>

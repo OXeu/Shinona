@@ -1,51 +1,35 @@
-.pin-navigation {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  height: 100%;
-  padding: 12px 8px;
-  background: var(--sidebar-bg);
+.pin-navigation .session-nav-tools .search-field {
+  background: var(--surface);
 }
 
-.pin-navigation-controls {
-  display: grid;
-  gap: 10px;
-  padding-inline: 4px;
-}
-
-.pin-new {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 34px;
-  padding-block: 4px;
-  font-size: 0.875rem;
-}
-
-.pin-navigation-list,
+.pin-agent-list,
 .pin-records {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.pin-navigation-list {
+.pin-navigation .pin-agent-list {
+  flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
+  padding: 8px 10px;
 }
 
 .pin-navigation-item {
   display: flex;
   align-items: center;
   gap: 2px;
-  margin-block-end: 2px;
-  padding-inline-end: 2px;
   border-radius: var(--radius-md);
 }
 
 .pin-navigation-item:is(:hover, :focus-within, [data-selected='true']) {
   background: var(--selection-bg);
+}
+
+.pin-navigation-item > .more-menu {
+  flex: none;
+  margin-inline-end: 3px;
 }
 
 .pin-navigation-link {
@@ -54,15 +38,27 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
-  min-height: 38px;
-  padding-inline: 8px 2px;
+  min-height: 40px;
+  padding: 5px 7px;
   border-radius: var(--radius-md);
-  color: var(--foreground);
-  font-size: 0.875rem;
+  color: var(--foreground-soft);
+  font-size: 0.83rem;
   text-decoration: none;
 }
 
+.pin-navigation-item[data-selected='true'] .pin-navigation-link {
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.pin-navigation-link > .ui-icon {
+  flex: none;
+  color: var(--muted);
+}
+
 .pin-navigation-name {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -85,71 +81,28 @@
 
 .pin-plugin-count {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 3px;
-  margin-inline-start: auto;
   color: var(--muted);
   font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
 }
 
-.pin-navigation-empty { padding-inline: 8px; }
+.pin-navigation-empty { padding: 8px 14px; }
 
-.pin-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  flex: none;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px 12px;
-  padding: 6px 12px;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
+.pin-welcome { min-width: 0; }
+
+.pin-welcome-action {
+  align-self: center;
+  width: auto;
 }
 
-.pin-toolbar-title,
-.pin-toolbar-actions,
-.pin-toolbar-active {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.pin-toolbar-title { min-width: 0; }
-.pin-toolbar-actions { flex-wrap: wrap; }
-.pin-toolbar-actions .ghost-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 5px 7px;
-  font-size: 0.8125rem;
-}
-
-.pin-toolbar-active {
-  color: var(--muted);
-  font-size: 0.75rem;
-}
-
-.pin-empty {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  padding: 24px;
-  color: var(--muted);
-  text-align: center;
-}
-
-.pin-empty > .ui-icon { font-size: 1.5rem; }
-
-.ui-dialog.pin-dialog { width: min(36rem, calc(100% - 2rem)); }
+.ui-dialog.pin-dialog { width: min(38rem, calc(100% - 2rem)); }
 
 .pin-dialog-body,
 .pin-dialog-section,
 .pin-access,
-.pin-issued,
 .pin-credential,
 .pin-record-body {
   display: grid;
@@ -159,9 +112,19 @@
 
 .pin-dialog-body { gap: 14px; }
 .pin-dialog-body h2 { margin: 0; }
-.pin-access,
-.pin-issued { gap: 10px; }
-.pin-access > button { justify-self: start; }
+
+.pin-dialog-action {
+  display: inline-flex;
+  justify-self: start;
+  align-items: center;
+  gap: 6px;
+}
+
+.pin-access {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+}
 
 .pin-dialog-section {
   gap: 8px;
@@ -169,25 +132,47 @@
   border-block-start: 1px solid var(--border);
 }
 
-.pin-form-grid {
+.pin-form-grid,
+.pin-model-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
   align-items: start;
   gap: 10px;
+}
+
+.pin-form-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); }
+.pin-model-row { grid-template-columns: minmax(0, 1fr) 10.5rem; }
+
+@media (max-width: 480px) {
+  .pin-model-row { grid-template-columns: minmax(0, 1fr); }
+}
+
+.pin-disclosure-summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+  border-radius: var(--radius-md);
+  font-weight: 550;
+}
+
+.pin-disclosure-summary:hover { background: var(--selection-bg); }
+.pin-prompt-disclosure[open] .pin-disclosure-summary > .ui-icon { transform: rotate(90deg); }
+.pin-prompt-disclosure[open] > .ui-disclosure-trigger { margin-block-end: 8px; }
+
+.pin-disclosure-status {
+  margin-inline-start: auto;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  background: var(--surface);
+  font-size: 0.75rem;
+  font-weight: 400;
 }
 
 .pin-help {
   color: var(--muted);
   font-size: 0.8125rem;
   overflow-wrap: anywhere;
-}
-
-.pin-issued {
-  padding: 10px;
-  border: 1px solid var(--border);
-  border-inline-start: 3px solid var(--accent);
-  border-radius: var(--radius-md);
-  background: var(--surface);
 }
 
 .pin-credential-value {
@@ -229,8 +214,4 @@
   font-weight: 650;
 }
 
-.pin-record-actions {
-  display: flex;
-  flex: none;
-  gap: 2px;
-}
+.pin-record > .more-menu { flex: none; }

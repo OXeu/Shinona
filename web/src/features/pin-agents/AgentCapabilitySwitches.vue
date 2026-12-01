@@ -28,12 +28,8 @@ const groups = computed(() => {
   const toolsGroup = {
     label: t('composer.toolsGroup'),
     disabled: false,
-    choices: [
-      { name: 'read', label: t('composer.toolRead') },
-      { name: 'write', label: t('composer.toolWrite') },
-      { name: 'bash', label: t('composer.toolBash') },
-    ].map(({ name, label }) => ({
-      label,
+    choices: ['read', 'write', 'bash'].map(name => ({
+      label: name,
       enabled: tools.value.includes(name),
       change: (value: boolean) => { tools.value = setCapability(tools.value, name, value) },
     })),
