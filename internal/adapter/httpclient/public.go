@@ -75,10 +75,18 @@ func CheckHost(host string) error {
 	return nil
 }
 
+// IsLoopbackHost recognizes localhost and loopback IP literals.
+func IsLoopbackHost(host string) bool {
+	ip, err := netip.ParseAddr(host)
+	return strings.EqualFold(host, "localhost") || err == nil && isLoopbackIP(ip)
+}
+
+func isLoopbackIP(ip netip.Addr) bool {
+	return ip.Unmap().IsLoopback()
+}
+
 func Public() *http.Client {
-	return &http.Client{Transport: PublicTransport(defaultDialTimeout, false), CheckRedirect: func(*http.Request, []*http.Request) error {
-		return http.ErrUseLastResponse
-	}}
+	return NoRedirectClient(&http.Client{Transport: PublicTransport(defaultDialTimeout, false)})
 }
 
 // ModelPolicy permits private addresses for the operator's exact HTTPS origins.
@@ -180,7 +188,7 @@ func checkAddress(address string, loopback bool) error {
 	if err != nil {
 		return err
 	}
-	if publicIP(ip) || (loopback && ip.Unmap().IsLoopback()) {
+	if publicIP(ip) || (loopback && isLoopbackIP(ip)) {
 		return nil
 	}
 	return ErrPrivateEndpoint
