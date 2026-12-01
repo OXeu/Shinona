@@ -10,70 +10,34 @@ import (
 )
 
 func installSessionListRevisionTriggers(db *gorm.DB) error {
-	for _, table := range []struct {
-		name    string
-		columns []string
-	}{
-		{"agent_sessions", []string{"owner_id", "project_id", "id", "title", "custom_title", "turn_count", "updated_at", "pinned", "read_through", "archived_at"}},
-		{"projects", []string{"owner_id", "id", "name"}},
-		{"runs", []string{"owner_id", "session_id", "status"}},
-	} {
-		var insertWhen, deleteWhen, updateWhen string
-		if table.name == "runs" {
-			insertWhen = "NEW.status IN ('QUEUED','RUNNING')"
-			deleteWhen = "OLD.status IN ('QUEUED','RUNNING')"
-			updateWhen = `(NEW.status IN ('QUEUED','RUNNING')) != (OLD.status IN ('QUEUED','RUNNING'))
-				OR ((NEW.status IN ('QUEUED','RUNNING') OR OLD.status IN ('QUEUED','RUNNING'))
-					AND (NEW.owner_id IS NOT OLD.owner_id OR NEW.session_id IS NOT OLD.session_id))`
-		} else {
-			changed := make([]string, 0, len(table.columns))
-			for _, column := range table.columns {
-				changed = append(changed, fmt.Sprintf("NEW.%[1]s IS NOT OLD.%[1]s", column))
-			}
-			updateWhen = strings.Join(changed, " OR ")
-		}
-		for _, operation := range []struct {
-			name, event, when string
-			owners            []string
-		}{
-			{"insert", "INSERT", insertWhen, []string{"NEW"}},
-			{"delete", "DELETE", deleteWhen, []string{"OLD"}},
-			{"update", "UPDATE OF " + strings.Join(table.columns, ", "), updateWhen, []string{"NEW", "OLD"}},
-		} {
-			when := ""
-			if operation.when != "" {
-				when = "WHEN " + operation.when
-			}
-			var changes string
-			for _, owner := range operation.owners {
-				var predicates []string
-				switch {
-				case operation.name == "delete":
-					// Account cascades must not recreate a deleted owner's revision.
-					predicates = append(predicates, fmt.Sprintf(revisionOwnerExistsSQL, owner))
-				case table.name == "runs":
-					// Unowned legacy runs have no session or revision.
-					predicates = append(predicates, owner+".owner_id IS NOT NULL")
-				}
-				if operation.name == "update" && owner == "OLD" {
-					predicates = append(predicates, "NEW.owner_id IS NOT OLD.owner_id")
-				}
-				values := "VALUES (" + owner + ".owner_id, 1)"
-				if len(predicates) != 0 {
-					values = "SELECT " + owner + ".owner_id, 1 WHERE " + strings.Join(predicates, " AND ")
-				}
-				changes += "INSERT INTO session_list_revisions (owner_id, revision) " + values +
-					" ON CONFLICT(owner_id) DO UPDATE SET revision = revision + 1; "
-			}
-			name := fmt.Sprintf("session_list_%s_%s", table.name, operation.name)
+	for _, trigger := range revisionTriggers() {
+		for _, operation := range trigger.operations("IS", "NEW.%[1]s IS NOT OLD.%[1]s") {
+			name := fmt.Sprintf("session_list_%s_%s", trigger.table, operation.suffix)
 			if err := db.Exec("DROP TRIGGER IF EXISTS " + name).Error; err != nil {
 				return err
 			}
-			trigger := fmt.Sprintf(`CREATE TRIGGER %s AFTER %s ON %s %s BEGIN %s END`, name, operation.event, table.name, when, changes)
-			if err := db.Exec(trigger).Error; err != nil {
+			if err := db.Exec(sqliteRevisionTrigger(name, trigger, operation)).Error; err != nil {
 				return err
 			}
 		}
 	}
 	return nil
+}
+
+func sqliteRevisionTrigger(name string, trigger revisionTrigger, operation revisionOperation) string {
+	event := operation.event
+	if operation.suffix == "update" {
+		event += " OF " + strings.Join(trigger.columns, ", ")
+	}
+	when := ""
+	if operation.when != "" {
+		when = " WHEN " + operation.when
+	}
+	var changes string
+	for _, owner := range operation.owners {
+		values := operation.ownerValues(trigger.table, owner, "NEW.owner_id IS NOT OLD.owner_id", "")
+		changes += "INSERT INTO session_list_revisions (owner_id, revision) " + values +
+			" ON CONFLICT(owner_id) DO UPDATE SET revision = revision + 1; "
+	}
+	return fmt.Sprintf("CREATE TRIGGER %s AFTER %s ON %s%s BEGIN %sEND", name, event, trigger.table, when, changes)
 }
