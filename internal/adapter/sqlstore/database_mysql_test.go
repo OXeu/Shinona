@@ -1,11 +1,14 @@
 package sqlstore
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	mysqldriver "github.com/go-sql-driver/mysql"
+	"gorm.io/driver/mysql"
+	"gorm.io/gorm"
 )
 
 func TestMySQLDriverDSN(t *testing.T) {
@@ -67,4 +70,78 @@ func TestMySQLDriverOptions(t *testing.T) {
 	if _, err := mysqlDriverDSN(address + "?charset=sjis"); err == nil {
 		t.Error("accepted a character set that cannot be used with interpolation")
 	}
+}
+
+func TestTruncateMySQLTimesForStructDestinations(t *testing.T) {
+	db, err := gorm.Open(mysql.New(mysql.Config{
+		DSN:                       "test@tcp(127.0.0.1:3306)/test",
+		SkipInitializeWithVersion: true,
+	}), &gorm.Config{DisableAutomaticPing: true, SkipDefaultTransaction: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pool.Close() })
+
+	stamp := time.Date(2026, 12, 1, 0, 0, 0, 123456789, time.UTC)
+	type row struct{ Timestamp time.Time }
+	for _, tc := range []struct {
+		name    string
+		pointer bool
+	}{
+		{name: "pointer", pointer: true},
+		{name: "addressable struct"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tx := db.Session(&gorm.Session{Context: t.Context()})
+			record := row{Timestamp: stamp}
+			tx.Statement.Dest = &record
+			tx.Statement.ReflectValue = reflect.ValueOf(&record)
+			if !tc.pointer {
+				tx.Statement.ReflectValue = tx.Statement.ReflectValue.Elem()
+			}
+			if err := tx.Statement.Parse(&record); err != nil {
+				t.Fatal(err)
+			}
+
+			defer func() {
+				if recovered := recover(); recovered != nil {
+					t.Fatalf("truncateMySQLTimes panicked: %v", recovered)
+				}
+			}()
+			truncateMySQLTimes(tx)
+			if want := stamp.Truncate(time.Microsecond); tx.Error != nil || !record.Timestamp.Equal(want) {
+				t.Fatalf("timestamp = %s, error = %v, want %s and no error", record.Timestamp, tx.Error, want)
+			}
+		})
+	}
+
+	if err := registerMySQLTimeTruncation(db); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("batch", func(t *testing.T) {
+		batch := [2]*row{{Timestamp: stamp}, {Timestamp: stamp.Add(time.Hour)}}
+		tx := db.Session(&gorm.Session{Context: t.Context(), DryRun: true}).Create(&batch)
+		if tx.Error != nil {
+			t.Fatal(tx.Error)
+		}
+		for i, record := range batch {
+			want := stamp.Add(time.Duration(i) * time.Hour).Truncate(time.Microsecond)
+			if !record.Timestamp.Equal(want) {
+				t.Errorf("row %d timestamp = %s, want %s", i, record.Timestamp, want)
+			}
+		}
+	})
+	t.Run("update with separate model", func(t *testing.T) {
+		model := row{Timestamp: stamp.Add(time.Hour)}
+		record := row{Timestamp: stamp}
+		tx := db.Session(&gorm.Session{Context: t.Context(), DryRun: true, AllowGlobalUpdate: true}).
+			Model(&model).UpdateColumns(&record)
+		if want := stamp.Truncate(time.Microsecond); tx.Error != nil || !record.Timestamp.Equal(want) {
+			t.Fatalf("timestamp = %s, error = %v, want %s and no error", record.Timestamp, tx.Error, want)
+		}
+	})
 }

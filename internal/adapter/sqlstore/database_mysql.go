@@ -135,29 +135,36 @@ func truncateMySQLTimes(db *gorm.DB) {
 	if statement == nil || engineOf(db) != engineMySQL {
 		return
 	}
-	if values, ok := statement.Dest.(map[string]any); ok {
+	switch values := statement.Dest.(type) {
+	case map[string]any:
 		truncateMySQLMapTimes(values)
+		return
+	case []map[string]any:
+		for _, row := range values {
+			truncateMySQLMapTimes(row)
+		}
+		return
 	}
 	if statement.Schema == nil {
 		return
 	}
-	value := statement.ReflectValue
-	for value.Kind() == reflect.Pointer || value.Kind() == reflect.Slice || value.Kind() == reflect.Array {
-		if value.Kind() == reflect.Pointer && value.IsNil() {
-			return
+	// GORM can set ReflectValue to the model on update. Truncate the actual write destination.
+	value := mysqlIndirect(reflect.ValueOf(statement.Dest))
+	switch value.Kind() {
+	case reflect.Slice, reflect.Array:
+		for i := 0; i < value.Len(); i++ {
+			truncateStructTimes(statement, mysqlIndirect(value.Index(i)))
 		}
-		if value.Kind() != reflect.Struct {
-			for index := 0; index < value.Len(); index++ {
-				truncateStructTimes(statement, value.Index(index))
-			}
-			return
-		}
+	case reflect.Struct:
+		truncateStructTimes(statement, value)
+	}
+}
+
+func mysqlIndirect(value reflect.Value) reflect.Value {
+	for value.Kind() == reflect.Pointer {
 		value = value.Elem()
 	}
-	if value.Kind() != reflect.Struct {
-		return
-	}
-	truncateStructTimes(statement, value)
+	return value
 }
 
 func truncateMySQLMapTimes(values map[string]any) {
@@ -176,32 +183,31 @@ func truncateMySQLMapTimes(values map[string]any) {
 }
 
 func truncateStructTimes(statement *gorm.Statement, value reflect.Value) {
-	if value.Kind() == reflect.Pointer {
-		if value.IsNil() {
-			return
-		}
-		value = value.Elem()
-	}
-	if value.Kind() != reflect.Struct {
+	if value.Kind() != reflect.Struct || !value.CanAddr() {
 		return
 	}
-	for _, field := range statement.Schema.Fields {
+	rowSchema := statement.Schema
+	if value.Type() != rowSchema.ModelType {
+		destination := &gorm.Statement{DB: statement.DB}
+		if err := destination.Parse(value.Addr().Interface()); err != nil {
+			_ = statement.AddError(err)
+			return
+		}
+		rowSchema = destination.Schema
+	}
+	for _, field := range rowSchema.Fields {
 		if field.DataType != gormschema.Time || !field.Readable {
 			continue
 		}
-		fieldValue, ok := field.ValueOf(statement.Context, value)
-		if !ok {
+		fieldValue, isZero := field.ValueOf(statement.Context, value)
+		if isZero {
 			continue
 		}
 		switch moment := fieldValue.(type) {
 		case time.Time:
-			if !moment.IsZero() {
-				statement.SetColumn(field.DBName, moment.Truncate(time.Microsecond))
-			}
+			_ = statement.AddError(field.Set(statement.Context, value, moment.Truncate(time.Microsecond)))
 		case *time.Time:
-			if moment != nil {
-				statement.SetColumn(field.DBName, moment.Truncate(time.Microsecond))
-			}
+			_ = statement.AddError(field.Set(statement.Context, value, moment.Truncate(time.Microsecond)))
 		}
 	}
 }
