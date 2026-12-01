@@ -24,13 +24,13 @@ type partProjection struct {
 
 // liveParts keeps only the Pi turn still emitting messages or tool results.
 func liveParts(report func(int, []run.TurnPart), finalize func(int)) func(agent.AgentEvent) {
+	if report == nil {
+		return func(agent.AgentEvent) {}
+	}
 	var lastReport time.Time
 	var committed int
 	view := partProjection{toolCalls: make(map[string]int)}
 	return func(event agent.AgentEvent) {
-		if report == nil {
-			return
-		}
 		switch event.Type {
 		case agent.EvMessageUpdate, agent.EvToolExecutionUpdate:
 			if time.Since(lastReport) < 150*time.Millisecond {
@@ -43,13 +43,7 @@ func liveParts(report func(int, []run.TurnPart), finalize func(int)) func(agent.
 			if message == nil {
 				return
 			}
-			var parts []run.TurnPart
-			for _, block := range message.Content {
-				if part, ok := textPart(block, true); ok {
-					parts = append(parts, part)
-				}
-			}
-			report(committed+len(view.parts), parts)
+			report(committed+len(view.parts), streamingTextParts(message.Content))
 		case agent.EvMessageEnd:
 			index, changed := view.addMessage(event.Message, false)
 			if !changed {
@@ -57,14 +51,9 @@ func liveParts(report func(int, []run.TurnPart), finalize func(int)) func(agent.
 			}
 			report(committed+index, view.parts[index:])
 		case agent.EvToolExecutionStart, agent.EvToolExecutionUpdate:
-			index, ok := view.toolCalls[event.ToolCallID]
-			if !ok {
+			index, changed := view.updateTool(event)
+			if !changed {
 				return
-			}
-			part := &view.parts[index]
-			part.Status = string(run.Running)
-			if result, ok := event.PartialResult.(agent.AgentToolResult); ok {
-				part.Output = toolOutput(result.Content)
 			}
 			report(committed+index, view.parts[index:])
 		case agent.EvTurnEnd:
@@ -81,6 +70,29 @@ func liveParts(report func(int, []run.TurnPart), finalize func(int)) func(agent.
 		}
 		lastReport = time.Now()
 	}
+}
+
+func streamingTextParts(blocks ai.ContentList) []run.TurnPart {
+	var parts []run.TurnPart
+	for _, block := range blocks {
+		if part, ok := textPart(block, true); ok {
+			parts = append(parts, part)
+		}
+	}
+	return parts
+}
+
+func (p *partProjection) updateTool(event agent.AgentEvent) (int, bool) {
+	index, ok := p.toolCalls[event.ToolCallID]
+	if !ok {
+		return 0, false
+	}
+	part := &p.parts[index]
+	part.Status = string(run.Running)
+	if result, ok := event.PartialResult.(agent.AgentToolResult); ok {
+		part.Output = toolOutput(result.Content)
+	}
+	return index, true
 }
 
 func transcriptParts(messages []agent.AgentMessage, omitFinalText bool) []run.TurnPart {

@@ -150,19 +150,7 @@ func conversationHistory(exchanges []run.Exchange, fallbackModel ai.Model) (sess
 		}
 	}
 	for _, exchange := range exchanges {
-		prompt := exchange.Prompt
-		if exchange.System != nil {
-			prompt = run.FormatSystemMessageXML(exchange.System, prompt)
-		}
-		if len(exchange.Images) > 0 {
-			content := ai.ContentList{ai.TextContent{Text: prompt}}
-			for _, image := range imageBlocks(exchange.Images) {
-				content = append(content, image)
-			}
-			history = append(history, ai.UserMessage{Content: content})
-		} else if prompt != "" {
-			history = append(history, ai.NewUserText(prompt, 0))
-		}
+		history = appendHistoryPrompt(history, exchange)
 		if len(exchange.AgentMessages) > 0 {
 			var err error
 			history, err = appendMessages(history, exchange.AgentMessages)
@@ -171,19 +159,42 @@ func conversationHistory(exchanges []run.Exchange, fallbackModel ai.Model) (sess
 			}
 			continue
 		}
-		for _, steer := range exchange.Steering {
-			if steer.Delivered {
-				history = append(history, ai.NewUserText(steer.Text, 0))
-			}
-		}
-		if exchange.Output != "" {
-			history = append(history, ai.AssistantMessage{
-				Api: fallbackModel.Api, Provider: fallbackModel.Provider, Model: fallbackModel.ID, StopReason: ai.StopStop,
-				Content: ai.ContentList{ai.TextContent{Text: exchange.Output}},
-			})
-		}
+		history = appendLegacyExchange(history, exchange, fallbackModel)
 	}
 	return sessionHistory{messages: history, checkpoint: checkpoint}, nil
+}
+
+func appendHistoryPrompt(history []agent.AgentMessage, exchange run.Exchange) []agent.AgentMessage {
+	prompt := exchange.Prompt
+	if exchange.System != nil {
+		prompt = run.FormatSystemMessageXML(exchange.System, prompt)
+	}
+	if len(exchange.Images) > 0 {
+		content := ai.ContentList{ai.TextContent{Text: prompt}}
+		for _, image := range imageBlocks(exchange.Images) {
+			content = append(content, image)
+		}
+		return append(history, ai.UserMessage{Content: content})
+	}
+	if prompt != "" {
+		return append(history, ai.NewUserText(prompt, 0))
+	}
+	return history
+}
+
+func appendLegacyExchange(history []agent.AgentMessage, exchange run.Exchange, fallbackModel ai.Model) []agent.AgentMessage {
+	for _, steer := range exchange.Steering {
+		if steer.Delivered {
+			history = append(history, ai.NewUserText(steer.Text, 0))
+		}
+	}
+	if exchange.Output != "" {
+		history = append(history, ai.AssistantMessage{
+			Api: fallbackModel.Api, Provider: fallbackModel.Provider, Model: fallbackModel.ID, StopReason: ai.StopStop,
+			Content: ai.ContentList{ai.TextContent{Text: exchange.Output}},
+		})
+	}
+	return history
 }
 
 func decodeCompactedContext(data []byte) ([]agent.AgentMessage, int, error) {

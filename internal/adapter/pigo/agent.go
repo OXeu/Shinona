@@ -110,15 +110,12 @@ func (a *Agent) selectedModel(options run.Options) (ai.Model, agent.ThinkingLeve
 }
 
 type toolLoadout struct {
-	prompt string
-	tools  []agent.AgentTool
+	prompt   string
+	tools    []agent.AgentTool
+	releases []func() error
 }
 
-func (a *Agent) openTools(ctx context.Context, input run.Input, workspace sandbox.Workspace,
-	step *stepToolControl,
-) (_ toolLoadout, _ func(), err error) {
-	options := input.Payload.Options
-	pluginsEnabled := options.CustomTools || options.A2A || options.Webhook
+func localToolLoadout(options run.Options, workspace sandbox.Workspace, step *stepToolControl) toolLoadout {
 	loadout := toolLoadout{
 		prompt: basePrompt + processSyncPrompt,
 		tools:  tools(workspace, options.CustomTools || options.Permission != run.ReadOnly, step),
@@ -132,44 +129,54 @@ func (a *Agent) openTools(ctx context.Context, input run.Input, workspace sandbo
 		loadout.tools = append(loadout.tools, arrowRenderTool())
 		loadout.prompt += " Use render_ui when a custom visualization or an interactive view would make the answer clearer."
 	}
-	var releases []func() error
-	closeTools := func() {
-		for _, release := range slices.Backward(releases) {
-			_ = release()
-		}
+	return loadout
+}
+
+func (l *toolLoadout) addRemoteTools(tools []run.Tool, release func() error, openErr error) error {
+	if release != nil {
+		l.releases = append(l.releases, release)
 	}
+	if openErr != nil {
+		return openErr
+	}
+	for _, remote := range tools {
+		tool, err := remoteAgentTool(remote)
+		if err != nil {
+			return err
+		}
+		l.tools = append(l.tools, tool)
+	}
+	return nil
+}
+
+func (l *toolLoadout) close() {
+	for _, release := range slices.Backward(l.releases) {
+		_ = release()
+	}
+}
+
+func (a *Agent) openTools(ctx context.Context, input run.Input, workspace sandbox.Workspace,
+	step *stepToolControl,
+) (_ toolLoadout, _ func(), err error) {
+	options := input.Payload.Options
+	pluginsEnabled := options.CustomTools || options.A2A || options.Webhook
+	loadout := localToolLoadout(options, workspace, step)
 	defer func() {
 		if err != nil {
-			closeTools()
+			loadout.close()
 		}
 	}()
-	addTools := func(remoteTools []run.Tool, release func() error, openErr error) error {
-		if release != nil {
-			releases = append(releases, release)
-		}
-		if openErr != nil {
-			return openErr
-		}
-		for _, remote := range remoteTools {
-			tool, err := remoteAgentTool(remote)
-			if err != nil {
-				return err
-			}
-			loadout.tools = append(loadout.tools, tool)
-		}
-		return nil
-	}
 	if names := options.SelectedMCPServers(); len(names) > 0 {
 		if a.remote == nil || (!options.CustomTools && options.Permission == run.ReadOnly) {
 			return toolLoadout{}, nil, run.ErrOptions
 		}
-		if err := addTools(a.remote.Open(ctx, input.OwnerID, names)); err != nil {
+		if err := loadout.addRemoteTools(a.remote.Open(ctx, input.OwnerID, names)); err != nil {
 			return toolLoadout{}, nil, err
 		}
 	}
 	if a.plugins != nil && pluginsEnabled {
 		pluginTools, prompt, release, openErr := a.plugins.OpenPluginTools(ctx, input)
-		if err := addTools(pluginTools, release, openErr); err != nil {
+		if err := loadout.addRemoteTools(pluginTools, release, openErr); err != nil {
 			return toolLoadout{}, nil, err
 		}
 		if prompt != "" {
@@ -185,7 +192,7 @@ func (a *Agent) openTools(ctx context.Context, input run.Input, workspace sandbo
 	for index, tool := range loadout.tools {
 		loadout.tools[index] = withToolTimeout(tool)
 	}
-	return loadout, closeTools, nil
+	return loadout, loadout.close, nil
 }
 
 func turnResult(ctx context.Context, result run.Result, execution sessionExecution, err error) (run.Result, error) {

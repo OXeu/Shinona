@@ -98,10 +98,10 @@ func failedCommandOutput(result sandbox.Result) string {
 	const streamPreview = 3 << 10
 	var output strings.Builder
 	if result.Stderr != "" {
-		fmt.Fprintf(&output, "\nstderr:\n%s", clipPart(strings.ToValidUTF8(result.Stderr, "�"), streamPreview))
+		fmt.Fprintf(&output, "\nstderr:\n%s", clipPart(result.Stderr, streamPreview))
 	}
 	if result.Stdout != "" {
-		fmt.Fprintf(&output, "\nstdout:\n%s", clipPart(strings.ToValidUTF8(result.Stdout, "�"), streamPreview))
+		fmt.Fprintf(&output, "\nstdout:\n%s", clipPart(result.Stdout, streamPreview))
 	}
 	if result.Truncated || len(result.Stderr) > streamPreview || len(result.Stdout) > streamPreview {
 		output.WriteString("\nOutput truncated.")
