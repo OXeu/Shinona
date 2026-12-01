@@ -28,7 +28,7 @@
 - The default project is also a project. It keeps its sessions the same way a named project does.
 - Many sessions and many agents can use one project at the same time. Do not serialize sessions that share a project.
 - Concurrency belongs to the tasks, not to the sandbox. When a sandbox can serve several tasks at the same time, let it do so.
-- Keep a lock only to protect one operation that cannot overlap: provisioning a connection, or changing a project sandbox. Do not hold a lock for the length of a turn.
+- Turns hold a shared project lease while using the workspace, through cleanup. Resumable turns acquire it for each step. Use the exclusive side of that lease for sandbox lifecycle changes and `WithWorkspace` operations such as Git commits. Terminal workspace operations use a separate shared lease that also excludes sandbox lifecycle changes. Keep provisioning locks scoped to the operation they protect.
 
 ## Bug fix workflow
 

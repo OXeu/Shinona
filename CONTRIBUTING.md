@@ -1,20 +1,22 @@
 # Contributing
 
-Keep account workflows in `internal/auth` and conversation behavior in `internal/run`. Transport, ORM, provider, and pi types belong in their adapters. Scope account data by the authenticated account ID. Agent commands use the sandbox execution interfaces, including `sandbox.DurableExecWorkspace` for resumable shell jobs. Go lint enforces domain import boundaries and rejects `os/exec` in app code.
+Keep account workflows in `internal/auth`, session and turn orchestration in `internal/run`, and Pin Agent workflows and store contracts in `internal/pinagent`. Keep settings definitions and validation in `internal/settings`, Git and file operations in `internal/workspace`, and provider contracts and shared execution helpers in `internal/sandbox`. Transport, ORM, provider SDK, and pi types belong in their adapters. Scope account data by the authenticated account ID. Agent commands use sandbox execution interfaces, including `sandbox.DurableExecWorkspace` for resumable shell jobs. Go lint enforces domain import boundaries and rejects `os/exec` in app code. See the [architecture table](docs/guide.md#architecture-and-limits).
 
 ## Vue components and feedback
 
-Compose PascalCase components in feature and app templates. Native HTML and SVG tags belong in `web/src/shared/ui`, where approved components implement semantics and accessibility. Vue slots and structural templates remain available for composition. ESLint rejects native tags, dynamic `component` tags, and direct Vue render-helper imports outside the UI directory.
+Compose PascalCase components in feature and app templates. `web/src/shared/ui/elements.ts` exposes native HTML primitives such as `UiBox`, `UiSection`, and `UiForm` alongside the accessible controls in `web/src/shared/ui`. The primitives render their HTML elements with forwarded attributes and default slot content. Vue slots and structural templates remain available for composition. ESLint rejects native HTML and SVG tags, dynamic `component` tags, and direct Vue render-helper imports outside the UI directory.
 
-Use `notify.success(message)` and `notify.error(message)` from `src/shared/notifications.ts` for transient app feedback. Chat errors appear in the transcript through `ChatSystemMessage`. Keep running and queued states in the composer and activity controls. The app mounts one Ding toaster. Use `UiChoiceDropdown` for form choices and `UiDialog` for confirmations or input. Native select, option, optgroup, alert, and dialog tags are banned in Vue templates. The shared `UiDialog` alone may render the native dialog to provide modal focus and Escape behavior.
+Use `notify.success(message)` and `notify.error(message)` from `web/src/shared/notifications.ts` for transient app feedback. Keep field validation and persistent view states next to the affected content. Display conversation errors in the transcript through `ChatSystemMessage` and keep running and queued states in the composer and activity controls. The app mounts one Ding toaster. Use `UiChoiceDropdown` for form choices and `UiDialog` for confirmations or input. Native select, option, optgroup, alert, and dialog tags are banned in Vue templates. The shared `UiDialog` alone may render the native dialog to provide modal focus and Escape behavior.
 
-Use Vue's conditional directives for optional content. ESLint reserves inline announcements such as `aria-live`, feedback roles, and `output` for the app toaster. Direct Ding imports outside the facade, browser dialogs, and raw HTML bindings are errors. HTTP requests use the shared HTTP client. CI treats ESLint warnings as failures and disables inline ESLint configuration. The feedback rule checks syntax. Review new text and interpolations for transient feedback that belongs in a toast.
+Use `v-if` for conditional rendering and `v-show` when content should stay mounted while hidden. ESLint reserves inline announcements such as `aria-live`, feedback roles, and `output` for the app toaster. Direct Ding imports outside the facade, browser dialogs, and raw HTML bindings are errors. HTTP requests use the shared HTTP client. The main Web lint check treats ESLint warnings as failures and disables inline ESLint configuration. The feedback rule checks syntax. Review new text and interpolations for transient feedback that belongs in a toast.
 
 The style lint rejects `outline-offset` in CSS and Vue styles and checks JavaScript and TypeScript style properties such as `outlineOffset`. The shared toaster renders Ding's state through Vue and uses the app's styles.
 
 ## Translations
 
-Use `t` from `web/src/shared/i18n` for interface text, accessibility labels, and toast messages. Add new keys to all three catalogs and use named placeholders for variable text. Use the locale-aware time formatter in session views. The HTTP API returns stable error codes for the front end to translate. Catalog tests check for missing keys and inconsistent placeholders.
+Use `t` from `web/src/shared/i18n` for interface text, accessibility labels, and toast messages. Add new keys to all three catalogs and use named placeholders for variable text. Use the locale-aware time formatter in session views. Catalog tests check for missing keys and inconsistent placeholders.
+
+Translate coded API errors using `X-Shinona-Error-Code`, which the shared HTTP client exposes as `HttpError.code`. `httpserver.WriteError` sends the same code in the JSON `code` field alongside `message`. The REST `PEEK_NOT_FOUND` response carries its code only in the header and returns `message` in the body. Provide a localized fallback for uncoded responses, including plain-text rejections from `SameOriginJSON` and the embedded SPA fallback. See [HTTP errors](docs/guide.md#http-errors).
 
 ## Database engines
 
@@ -24,10 +26,10 @@ The store builds with SQLite by default. A deployment that does not need SQLite 
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags nosqlite ./cmd/shinona
 ```
 
-Both builds must stay green. A test that needs SQLite carries `//go:build !nosqlite`.
+Both builds must stay green. Use `//go:build !nosqlite` for tests that require the SQLite driver or SQLite-only code at build time.
 
 
-`SHINONA_DATABASE` accepts a SQLite path, `mysql://user:password@host:port/database`, or `postgres://user:password@host:port/database`. A new database is created from `internal/adapter/sqlstore/schema`, which holds one description of every table and one renderer per engine. Change the model, not the SQL.
+`SHINONA_DATABASE` accepts a SQLite path, `mysql://user:password@host:port/database`, or a `postgres://` or `postgresql://` URL. Define application tables and indexes in `internal/adapter/sqlstore/schema`, which renders them for each engine. `internal/adapter/sqlstore` manages engine-specific `schema_migrations` bookkeeping, legacy bootstrap migrations, the `instance_state` seed row, and session-list revision triggers.
 
 `SHINONA_TEST_MYSQL_DSN` and `SHINONA_TEST_POSTGRES_DSN` name the servers. The account in each DSN must be able to create and drop test
 databases. The MySQL image grants a named user one database only, so CI connects as `root`. PostgreSQL makes the user from
@@ -35,9 +37,8 @@ databases. The MySQL image grants a named user one database only, so CI connects
 
 ## Database engine tests
 
-Tests that need a database use `internal/dbtest`. Never pass `":memory:"` or a `t.TempDir()` path to a store constructor. Select the
-engine with `SHINONA_TEST_DATABASE` (`sqlite`, `mysql`, or `postgres`). The default is `sqlite` with the standard build and `mysql`
-with `-tags nosqlite`.
+Use `internal/dbtest` for engine-portable database tests. Select the engine with `SHINONA_TEST_DATABASE` (`sqlite`, `mysql`, or
+`postgres`). The default is `sqlite` with the standard build and `mysql` with `-tags nosqlite`.
 
 ```go
 repo, err := Open(ctx, dbtest.DSN(t))
@@ -50,7 +51,7 @@ database per name within the test binary and clear its data between tests while 
 Use `dbtest.EmptyDSN(t)` for tests that change the schema or migration history. It allocates a fresh database on the selected engine
 and schedules its removal at test cleanup. Save the returned DSN to reopen that database.
 
-Call `dbtest.SkipUnlessSQLite` with a reason when a test asserts SQLite behavior: WAL layout, in-memory DSNs, read pool probes, index definitions, or a fixture that builds a legacy schema. Every other test must pass on each engine.
+Use explicit SQLite fixtures, including temporary files or in-memory DSNs, when testing SQLite behavior such as WAL maintenance or connection pools. Call `dbtest.SkipUnlessSQLite` with a reason when a fixture applies only to SQLite engine runs. State the engine dependencies of fixed fixtures such as schema equivalence tests that compare SQLite with another engine. Engine-portable tests must pass on all three engines.
 
 ```sh
 SHINONA_TEST_DATABASE=sqlite go test -race ./cmd/... ./internal/...
@@ -79,9 +80,20 @@ npm --prefix web run build
 
 CI blocks on unused code reported by Go lint, `deadcode`, or Knip. Go lint also enforces import boundaries and formatting. The reachability check includes tests on CI's Linux target. During a cleanup, run `deadcode` without `-test` to find functions reached only from tests, and check any other supported build targets before deleting a symbol. Review dynamic entry points and migration paths when investigating findings.
 
-The structure reports flag Go and Web duplication, complex functions, lines over 140 characters, and source files over 400 lines. The Go report also flags interfaces with more than 10 methods. The Web report flags multiple statements on one line. Use the findings to review responsibilities and maintenance cost. Repository-wide line counts are an optional trend metric.
+The structure reports flag Go and Web duplication, complex functions, lines over 140 characters, and source files over 400 lines. The Go report also flags interfaces with more than 10 methods. Web structure lint warns about multiple statements on one line and rejects multi-statement Vue template event handlers. Move those handlers to named functions. Use the findings to review responsibilities and maintenance cost. Repository-wide line counts are an optional trend metric.
 
-Coordinate REST route and response changes with the clients in `web/src/features/sessions/sessionApi.ts` and `web/src/features/sessions/settingsApi.ts`. Editable instance setting keys are registered in `internal/settings`. Protect credential fields with server-side redaction, and keep address and database configuration in startup wiring.
+Coordinate HTTP route and response changes with the clients under `web/src/features`.
+
+| Feature | Client modules |
+| --- | --- |
+| `sessions/` | `sessionApi.ts`, `sessionListApi.ts`, `sessionTranscriptApi.ts` |
+| `settings/` | `settingsApi.ts`, `mcpSettingsApi.ts`, `projectSandboxApi.ts` |
+| `workspace/` | `workspaceApi.ts` |
+| `terminal/` | `terminalApi.ts` |
+| `pin-agents/` | `pinAgentApi.ts` |
+| `auth/` | `accountApi.ts`, `authStore.ts` |
+
+Editable instance setting keys are registered in `internal/settings`. Protect credential fields with server-side redaction, and keep address and database configuration in startup wiring.
 
 ## Performance benchmarks
 

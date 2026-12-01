@@ -86,7 +86,7 @@ Use the More menu beside a project to open **Manage sandbox**. The page shows th
 
 You can remove a named project once it has no running turns. Removal closes its terminals and destroys its retained sandbox before stopping queued turns and moving its sessions to the default project. Conversation history remains available. If sandbox cleanup fails, the project remains and its turns stay with it.
 
-The workspace panel has **Changes & Commit**, **Git History**, and **Files**. Workspace inspection is available between turns. The agent or terminal provisions the project workspace on first use. Files supports folders and read-only UTF-8 previews. The Git panels use a repository at the selected workspace folder and support diffs, the latest 40 commits, and a local commit of selected paths. Unrelated staged changes stay staged.
+The workspace panel has **Changes & Commit**, **Git History**, and **Files**. You can inspect the workspace during and between turns once the agent or terminal has provisioned it. Files supports folders and read-only UTF-8 previews. The Git panels use a repository at the selected workspace folder and support diffs, the latest 40 commits, and a local commit of selected paths. A commit requires exclusive workspace access. Unrelated staged changes stay staged.
 
 In the **Files** tab, open a folder and choose **Set as working directory** to use that folder for **Changes & Commit** and **Git History**. The selection applies to all sessions in the project, including sessions in the account's default project. You can change it during a turn while the workspace is available. Changes, history, diffs, and commits stay inside the selected folder. Renames across the folder boundary appear as additions or deletions. **Files** continues to browse the whole workspace, and choosing the workspace root restores the default behavior.
 
@@ -149,11 +149,11 @@ An administrator can permanently delete another account from the same menu. This
 
 ## Sandboxes
 
-A project is one machine. In Shinona that machine is a sandbox: an E2B sandbox, or a Docker container that the SSH provider creates on a Linux host. Think of it as one workspace with one filesystem and one process table.
+A project uses one workspace with one filesystem and one process table, hosted in an E2B sandbox or a Docker container on an SSH host.
 
-Many sessions can use one project at the same time. Each session runs its own agent, and several agents can work in the same workspace together. This is normal use. A sandbox is a computer, and a computer runs several tasks at once.
+Sessions in the same project can run turns concurrently. Each turn holds a shared project lease from workspace setup through cleanup. Resumable turns acquire it for each step. Workspace inspections can borrow a live workspace or take a shared lease of their own.
 
-Concurrency belongs to the tasks, not to the sandbox. Do not serialize sessions that share a project. When the sandbox can serve several tasks at the same time, let it do so. When you start several agent tasks on one machine through a terminal, they also run at the same time.
+Sandbox lifecycle changes and workspace commits take the exclusive side of that in-process project lease. If the lease is busy, the operation returns `409 WORKSPACE_BUSY`. Lifecycle changes also take a database project lock that blocks new turn claims and checks for running turns across instances. Terminal workspace requests use a separate shared lease that excludes lifecycle changes, so terminal requests and turns can proceed concurrently.
 
 Shinona bounds workspace requests independently of the sandbox's idle lifetime. `SHINONA_WORKSPACE_OPERATION_TIMEOUT_SECONDS` sets the service deadline for workspace reads, edits, status checks, and terminal operations, including creation (default 15, range 1–600). `SHINONA_PROJECT_SANDBOX_TIMEOUT_SECONDS` controls project sandbox lifecycle requests and agent startup through sandbox acquisition (default 120, range 1–900).
 
@@ -209,10 +209,9 @@ The server stores the final response in memory. Background workspace inspections
 Poll `GET /api/v1/sandbox/peek/{peekId}` from the same account with no request body. The web app uses exponential backoff starting at 100 ms
 and capped at 3 seconds. Each poll immediately looks up the entry in memory, without sandbox or database calls in the peek handler. It
 returns the same `202` response while the operation is running. The first poll to collect the finished result returns the operation's
-HTTP status and body, including `X-Shinona-Error-Code` for errors, and removes the entry.
+HTTP status and body, including the [coded error header](#http-errors) on failures, and removes the entry.
 
-Peek entries live in the server process. A poll returns `404 PEEK_NOT_FOUND` if it reaches another instance, belongs to another account, or
-references an expired or consumed entry. The web app automatically resends the initial request on that error, up to three restarts.
+Peek entries live in the server process. A poll returns HTTP `404` with `X-Shinona-Error-Code: PEEK_NOT_FOUND` and a JSON `message` if it reaches another instance, belongs to another account, or references an expired or consumed entry. The web app automatically resends the initial request on that error, up to three restarts.
 
 ### E2B Cloud and self-hosted E2B
 
@@ -296,6 +295,12 @@ An open conversation in a visible browser tab loads `GET /api/v1/sessions/{id}/t
 
 On a reverse proxy, forward `/api/v1/` over HTTP to Shinona.
 
+## HTTP errors
+
+Shinona's standard coded error response includes `X-Shinona-Error-Code` and a JSON body with `code` and `message`. The browser reads the code from the header and uses the HTTP status separately. For a missing sandbox peek, the JSON body contains only `message` and the header carries `PEEK_NOT_FOUND`.
+
+`SameOriginJSON` can reject auth and terminal writes with a plain-text `415` when the content type is missing or incompatible, or a plain-text `403` for a cross-origin request. The embedded SPA fallback returns plain-text `404` responses for unmatched API, auth, and asset paths. Clients can handle these responses by HTTP status. The REST group's own checks return coded JSON errors such as `JSON_REQUIRED` and `CROSS_ORIGIN_REQUEST`.
+
 ## Architecture and limits
 
 API responses include `Server-Timing` metrics in milliseconds. `app` measures elapsed time before the Go server starts the response.
@@ -307,7 +312,7 @@ Firefox displays phase durations in the Network Timings panel in a secure contex
 | API | Business phases |
 | --- | --- |
 | Sign-in and OAuth | Session lookup and creation, OIDC token exchange and verification, MCP resource and issuer discovery, registration, and grant persistence. |
-| REST | Model discovery reports upstream HTTP, catalog decoding, normalization, and caller wait time. Sandbox work runs outside HTTP request timing. |
+| REST | Model discovery reports upstream HTTP, catalog decoding, normalization, and caller wait time. Background sandbox peek work runs outside HTTP request timing. |
 | Database-backed APIs | `sqlite`, `mysql`, or `postgres` records SQL statement timing across the request. |
 | Transcript and attachments | Transcript admission wait, retrieval, stored turn JSON decoding (`transcript_json`), cache hits, and Protobuf encoding. Attachments report retrieval and image decoding. |
 | Terminals | `GET /api/terminal/v1` measures session lookup and tab listing (`terminal_list`). Under the same prefix, `/poll`, `/create`, `/close`, `/input`, and `/resize` report `terminal_poll`, `terminal_register`, `terminal_close`, `pty_input`, and `pty_resize`, respectively. |
@@ -317,15 +322,31 @@ measures elapsed turn enqueue time, including the transaction.
 
 | Layer | Responsibility |
 | --- | --- |
-| [cmd/shinona](../cmd/shinona) | Configuration, account CLI, HTTP server, and adapter wiring. |
-| [internal/auth](../internal/auth) | Sign-in, credential storage contracts, and account identities. |
-| [internal/run](../internal/run) | Conversations, stored turns, per-account settings, and worker lifecycle. |
-| [internal/settings](../internal/settings) | Editable instance settings, environment fallbacks, partial overrides, and credential redaction. |
-| [internal/sandbox](../internal/sandbox) | Provider capabilities, workspace acquisition, file operations, process execution, optional interactive terminals, and release. |
-| [internal/adapter](../internal/adapter) | Gin REST, HTTP auth, OIDC, GORM (SQLite, MySQL, PostgreSQL), sky-valley/pi, E2B, SSH Docker. |
-| [web/src](../web/src) | Vue Router, Pinia, REST clients, UI components, and Ding notifications. |
+| [cmd/shinona](../cmd/shinona) | Startup configuration, account CLI, HTTP routing, and wiring for adapters, workers, and plugins. |
+| [internal/auth](../internal/auth) | Sign-in and login sessions, account identities and administration, and auth storage contracts. |
+| [internal/run](../internal/run) | Sessions and projects, turn queues, steering, transcript reads, step workers, and workspace and terminal coordination. |
+| [internal/pinagent](../internal/pinagent) | Pin Agent creation and updates, draft validation, token helpers, and store contracts for agents and their integrations. |
+| [internal/settings](../internal/settings) | Instance and account settings, including defaults, overrides, validation, and credential redaction. |
+| [internal/sandbox](../internal/sandbox) | Provider and workspace contracts, file and command helpers, durable execution, and PTY support. |
+| [internal/workspace](../internal/workspace) | Workspace file browsing and previews, Git status and history, diffs, and commits within the selected scope. |
+| [internal/adapter/httpserver](../internal/adapter/httpserver), [rest](../internal/adapter/rest), [terminal](../internal/adapter/terminal) | Shared HTTP middleware and SPA serving, Gin REST routes, and terminal HTTP endpoints. |
+| [internal/adapter/httpauth](../internal/adapter/httpauth), [oidc](../internal/adapter/oidc) | Auth and account HTTP handlers, cookie sessions, and OIDC discovery, token exchange, and verification. |
+| [internal/adapter/sqlstore](../internal/adapter/sqlstore) | GORM persistence, schema migrations, and database coordination for SQLite, MySQL, and PostgreSQL. |
+| [internal/adapter/pigo](../internal/adapter/pigo) | Pi step execution, model requests, context compaction, and tool assembly. |
+| [internal/adapter/e2b](../internal/adapter/e2b), [sshsandbox](../internal/adapter/sshsandbox), [demo](../internal/adapter/demo) | E2B and SSH Docker providers, plus a demo agent and provider for local development. |
+| [internal/adapter/a2a](../internal/adapter/a2a) | Agent Cards, inbound JSON-RPC, outbound peers, and task lifecycle and recovery for Pin Agents. |
+| [internal/adapter/webhook](../internal/adapter/webhook) | Pin Agent webhook management, trigger authentication, and turn submission. |
+| [internal/adapter/mcp](../internal/adapter/mcp) | Remote MCP tool discovery and invocation, OAuth discovery and registration, and grant refresh. |
+| [internal/adapter/sessiontransfer](../internal/adapter/sessiontransfer) | Protobuf schema, message mapping, transcript encoding and export framing, and attachment downloads. |
+| [internal/adapter/httpclient](../internal/adapter/httpclient) | Outbound endpoint and dialing policy, redirect control, and response size limits. |
+| [web/src/app](../web/src/app), [web/src/shared](../web/src/shared) | Vue app shell, routing, and Pinia setup, plus shared UI, HTTP, translations, and notifications. |
+| [web/src/features/sessions](../web/src/features/sessions) | Session navigation, composer and turn actions, and transcript syncing and rendering. |
+| [web/src/features/settings](../web/src/features/settings) | Preferences, account and instance configuration, SSH servers, and project sandbox management. |
+| [web/src/features/workspace](../web/src/features/workspace), [terminal](../web/src/features/terminal) | Workspace files and Git panels, and terminal tabs, input, and output polling. |
+| [web/src/features/workbench](../web/src/features/workbench) | Layout and panel state for chat, workspace, and terminals. |
+| [web/src/features/pin-agents](../web/src/features/pin-agents), [auth](../web/src/features/auth) | Pin Agent configuration and integrations, and login, profile, and user administration. |
 
-A turn begins with one user submission and can include multiple model requests and tool calls. Each conversation can have up to eight active turns, including one running turn, and a running turn can hold up to 16 pending steering messages. Workers preserve order within a conversation. Sessions in the same project can run concurrently. An unexpired exclusive project lock for a sandbox change blocks new claims in that project.
+A turn begins with one user submission and can include multiple model requests and tool calls. Each conversation can have up to eight active turns, including one running turn, and a running turn can hold up to 16 pending steering messages. Workers preserve order within a conversation.
 
 Shinona serves HTTP and runs embedded step workers in one process. `SHINONA_AGENT_WORKERS` controls worker concurrency
 (default 64, range 1–64). `SHINONA_STEP_LEASE_TTL` sets the renewable lease duration (default 45 seconds). Set
