@@ -92,13 +92,13 @@ func (s *testWebhookStore) UpdateWebhook(_ context.Context, hook pinagent.Webhoo
 	if err != nil {
 		return pinagent.Webhook{}, err
 	}
-	current.Name, current.SecretMode, current.Secret = hook.Name, hook.SecretMode, hook.Secret
+	current.Name = hook.Name
 	current.TimeoutSeconds, current.ExpiresAt, current.MaxCalls = hook.TimeoutSeconds, hook.ExpiresAt, hook.MaxCalls
 	s.hooks[hook.ID] = current
 	return current, nil
 }
 
-func (s *testWebhookStore) RotateWebhook(_ context.Context, owner, id, hash string) (pinagent.Webhook, error) {
+func (s *testWebhookStore) RotateWebhook(_ context.Context, owner, id, hash, secret string) (pinagent.Webhook, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	hook, err := s.get(owner, id)
@@ -106,6 +106,9 @@ func (s *testWebhookStore) RotateWebhook(_ context.Context, owner, id, hash stri
 		return pinagent.Webhook{}, err
 	}
 	hook.TokenHash = hash
+	if secret != "" {
+		hook.Secret = secret
+	}
 	s.hooks[id] = hook
 	return hook, nil
 }

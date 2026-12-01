@@ -59,9 +59,14 @@ func TestPinAgentWebhookConsumption(t *testing.T) {
 		t.Fatalf("updated webhook: %+v, %v", updated, err)
 	}
 	_, hash := pinagent.GenerateToken("hook_")
-	rotated, err := store.RotateWebhook(ctx, pinOwner, hook.ID, hash)
-	if err != nil || rotated.TokenHash != hash || rotated.CallCount != 1 {
+	const secret = "rotated-secret"
+	rotated, err := store.RotateWebhook(ctx, pinOwner, hook.ID, hash, secret)
+	if err != nil || rotated.TokenHash != hash || rotated.Secret != secret || rotated.CallCount != 1 {
 		t.Fatalf("rotated webhook: %+v, %v", rotated, err)
+	}
+	updated, err = store.UpdateWebhook(ctx, hook)
+	if err != nil || updated.TokenHash != hash || updated.Secret != secret {
+		t.Fatalf("updating webhook metadata overwrote rotated credentials: %+v, %v", updated, err)
 	}
 	if _, err := store.GetWebhookByTokenHash(ctx, loaded.TokenHash); !errors.Is(err, pinagent.ErrNotFound) {
 		t.Errorf("old token still resolved: %v", err)

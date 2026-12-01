@@ -42,7 +42,7 @@ type WebhookStore interface {
 	GetWebhookByTokenHash(ctx context.Context, tokenHash string) (Webhook, error)
 	CreateWebhook(ctx context.Context, webhook Webhook) (Webhook, error)
 	UpdateWebhook(ctx context.Context, webhook Webhook) (Webhook, error)
-	RotateWebhook(ctx context.Context, ownerID, id, tokenHash string) (Webhook, error)
+	RotateWebhook(ctx context.Context, ownerID, id, tokenHash, secret string) (Webhook, error)
 	DeleteWebhook(ctx context.Context, ownerID, id string) error
 	ConsumeWebhookCall(ctx context.Context, tokenHash string, now time.Time) (WebhookConsumeResult, error)
 	SweepExpiredWebhooks(ctx context.Context, now time.Time, limit int) ([]Webhook, error)

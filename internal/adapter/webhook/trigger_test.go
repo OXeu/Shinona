@@ -1,16 +1,19 @@
 package webhook
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/OXeu/shinona/internal/adapter/httpserver"
 	"github.com/OXeu/shinona/internal/pinagent"
 )
 
@@ -86,6 +89,54 @@ func TestPayloadLimit(t *testing.T) {
 	assertHTTP(t, f.post(issued.URL, body+"a", nil), http.StatusRequestEntityTooLarge, "WEBHOOK_PAYLOAD_TOO_LARGE")
 	assertHTTP(t, f.post(issued.URL, body, nil), http.StatusAccepted, "")
 }
+
+func TestOversizedWebhookClosesHTTPConnection(t *testing.T) {
+	f := newFixture()
+	serverConn, clientConn := net.Pipe()
+	defer func() { _ = serverConn.Close() }()
+	defer func() { _ = clientConn.Close() }()
+	listener := &webhookPipeListener{conn: serverConn, addr: serverConn.LocalAddr()}
+	server := &http.Server{Handler: httpserver.ServerTiming(f.router)}
+	go func() { _ = server.Serve(listener) }()
+	transport := &http.Transport{
+		DialContext: func(context.Context, string, string) (net.Conn, error) { return clientConn, nil },
+	}
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Transport: transport, Timeout: 3 * time.Second}
+
+	body := strings.NewReader(strings.Repeat("a", int(MaxBodyBytes)+1))
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://webhook.test"+hookPath+"unused", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusRequestEntityTooLarge || !response.Close {
+		t.Fatalf("oversized webhook: status = %d, connection close = %t, want 413 and connection close",
+			response.StatusCode, response.Close)
+	}
+}
+
+// webhookPipeListener serves one in-memory HTTP connection.
+type webhookPipeListener struct {
+	conn net.Conn
+	addr net.Addr
+}
+
+func (l *webhookPipeListener) Accept() (net.Conn, error) {
+	if l.conn == nil {
+		return nil, net.ErrClosed
+	}
+	conn := l.conn
+	l.conn = nil
+	return conn, nil
+}
+
+func (l *webhookPipeListener) Close() error   { return nil }
+func (l *webhookPipeListener) Addr() net.Addr { return l.addr }
 
 func TestDisabledPlugin(t *testing.T) {
 	f := newFixture()

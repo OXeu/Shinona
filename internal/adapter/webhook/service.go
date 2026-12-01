@@ -184,21 +184,18 @@ func (s *Service) Rotate(ctx context.Context, owner, pinAgentID, webhookID strin
 		return IssuedWebhook{}, err
 	}
 	defer release()
-	if _, err := s.Get(ctx, owner, pinAgentID, webhookID); err != nil {
-		return IssuedWebhook{}, err
-	}
-	token, hash := pinagent.GenerateToken("whk_")
-	hook, err := s.Webhooks.RotateWebhook(ctx, owner, webhookID, hash)
+	hook, err := s.Get(ctx, owner, pinAgentID, webhookID)
 	if err != nil {
 		return IssuedWebhook{}, err
 	}
-	// The store rotates only the token hash. Revoke the old URL before changing the secret.
+	token, hash := pinagent.GenerateToken("whk_")
+	var secret string
 	if hook.SecretMode != secretNone {
-		hook.Secret, _ = pinagent.GenerateToken("")
-		hook, err = s.Webhooks.UpdateWebhook(ctx, hook)
-		if err != nil {
-			return IssuedWebhook{}, err
-		}
+		secret, _ = pinagent.GenerateToken("")
+	}
+	hook, err = s.Webhooks.RotateWebhook(ctx, owner, webhookID, hash, secret)
+	if err != nil {
+		return IssuedWebhook{}, err
 	}
 	return s.issued(hook, token), nil
 }

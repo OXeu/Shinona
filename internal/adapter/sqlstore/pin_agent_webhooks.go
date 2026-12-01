@@ -55,8 +55,10 @@ func (r *PinAgentStore) CreateWebhook(ctx context.Context, webhook pinagent.Webh
 
 func (r *PinAgentStore) UpdateWebhook(ctx context.Context, webhook pinagent.Webhook) (pinagent.Webhook, error) {
 	record, err := updatePinRecord[pinWebhookRow](ctx, r.pools, webhook.OwnerID, webhook.ID, map[string]any{
-		"name": webhook.Name, "secret_mode": webhook.SecretMode, "secret": webhook.Secret,
-		"timeout_seconds": webhook.TimeoutSeconds, "expires_at": webhookUTC(webhook.ExpiresAt), "max_calls": webhook.MaxCalls,
+		"name":            webhook.Name,
+		"timeout_seconds": webhook.TimeoutSeconds,
+		"expires_at":      webhookUTC(webhook.ExpiresAt),
+		"max_calls":       webhook.MaxCalls,
 	})
 	return pinagent.Webhook(record), err
 }
@@ -68,11 +70,15 @@ func webhookUTC(value *time.Time) *time.Time {
 	return new(value.UTC())
 }
 
-func (r *PinAgentStore) RotateWebhook(ctx context.Context, ownerID, id, tokenHash string) (pinagent.Webhook, error) {
+func (r *PinAgentStore) RotateWebhook(ctx context.Context, ownerID, id, tokenHash, secret string) (pinagent.Webhook, error) {
 	if tokenHash == "" {
 		return pinagent.Webhook{}, pinagent.ErrInvalid
 	}
-	record, err := updatePinRecord[pinWebhookRow](ctx, r.pools, ownerID, id, map[string]any{"token_hash": tokenHash})
+	updates := map[string]any{"token_hash": tokenHash}
+	if secret != "" {
+		updates["secret"] = secret
+	}
+	record, err := updatePinRecord[pinWebhookRow](ctx, r.pools, ownerID, id, updates)
 	return pinagent.Webhook(record), err
 }
 

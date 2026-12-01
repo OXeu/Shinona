@@ -26,7 +26,8 @@ func (s *Service) Routes(router gin.IRoutes) {
 }
 
 func (s *Service) trigger(c *gin.Context) {
-	body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, MaxBodyBytes))
+	writer := httpserver.UnwrapResponseWriter(c.Writer)
+	body, err := io.ReadAll(http.MaxBytesReader(writer, c.Request.Body, MaxBodyBytes))
 	if err != nil {
 		var limit *http.MaxBytesError
 		if errors.As(err, &limit) {
