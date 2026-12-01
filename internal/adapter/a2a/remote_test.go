@@ -1,14 +1,18 @@
 package a2a
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/OXeu/shinona/internal/adapter/httpclient"
 	"github.com/OXeu/shinona/internal/pinagent"
@@ -103,6 +107,53 @@ func TestAgentCardHTTPPolicy(t *testing.T) {
 		if _, _, err := service.FetchAgentCard(t.Context(), "https://example.com/card", ""); !errors.Is(err, httpclient.ErrPrivateEndpoint) {
 			t.Fatalf("private discovered endpoint %q: %v", endpoint, err)
 		}
+	}
+}
+
+func TestPrivateEndpointsAllowedByDefaultClientWhenEnabled(t *testing.T) {
+	service := &Service{AllowPrivateEndpoints: true}
+	// Port zero avoids relying on a reachable private service.
+	const endpoint = "http://192.168.0.1:0/card"
+	target, err := service.endpointURL(endpoint)
+	if err != nil {
+		t.Fatalf("private Agent Card URL: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := service.client()
+	response, err := client.Do(request)
+	if err == nil {
+		_ = response.Body.Close()
+	}
+	if errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.EACCES) {
+		// If TCP sockets are blocked, run the transport's dial guard on the
+		// same address as a Unix socket name. No listener is needed.
+		roundTripper := client.Transport
+		if roundTripper == nil {
+			roundTripper = http.DefaultTransport
+		}
+		transport, ok := roundTripper.(*http.Transport)
+		if !ok || transport.DialContext == nil {
+			t.Fatal("cannot exercise the default A2A dial guard without TCP")
+		}
+		conn, dialErr := transport.DialContext(ctx, "unix", target.Host)
+		if conn != nil {
+			_ = conn.Close()
+		}
+		// A denied connect still shows that the dialer reached the syscall after applying its policy.
+		var syscallErr *os.SyscallError
+		connectDenied := errors.As(dialErr, &syscallErr) && syscallErr.Syscall == "connect" && errors.Is(syscallErr, os.ErrPermission)
+		if dialErr != nil && !errors.Is(dialErr, os.ErrNotExist) && !errors.Is(dialErr, httpclient.ErrPrivateEndpoint) && !connectDenied {
+			t.Fatalf("unexpected error probing the dial guard: %v", dialErr)
+		}
+		err = dialErr
+	}
+	if errors.Is(err, httpclient.ErrPrivateEndpoint) {
+		t.Fatalf("default A2A client rejected a private endpoint with AllowPrivateEndpoints enabled: %v", err)
 	}
 }
 

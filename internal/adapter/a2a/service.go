@@ -151,14 +151,14 @@ func (s *Service) lockTask(ctx context.Context, id string) (func(), error) {
 }
 
 var publicClient = httpclient.Public()
-var loopbackClient = &http.Client{Transport: httpclient.PublicTransport(defaultTimeout, true)}
+var privateClient = &http.Client{Transport: httpclient.DirectTransport(defaultTimeout)}
 
 func (s *Service) client() *http.Client {
 	client := s.HTTPClient
 	if client == nil {
 		client = publicClient
 		if s.AllowPrivateEndpoints {
-			client = loopbackClient
+			client = privateClient
 		}
 	}
 	return httpclient.NoRedirectClient(client)

@@ -110,7 +110,7 @@ func ParseModelPolicy(allowed string) (ModelPolicy, error) {
 func (p ModelPolicy) Client() *http.Client {
 	client := Public()
 	if len(p.origins) > 0 {
-		trusted := directTransport(&net.Dialer{Timeout: defaultDialTimeout, KeepAlive: 30 * time.Second})
+		trusted := DirectTransport(defaultDialTimeout)
 		client.Transport = modelTransport{public: client.Transport, trusted: trusted, policy: p}
 	}
 	return client
@@ -154,6 +154,11 @@ func httpsAuthority(u *url.URL) string {
 // PublicTransport optionally permits loopback for development adapters.
 func PublicTransport(timeout time.Duration, loopback bool) *http.Transport {
 	return directTransport(publicDialer(timeout, loopback))
+}
+
+// DirectTransport dials public and private endpoints without a proxy.
+func DirectTransport(timeout time.Duration) *http.Transport {
+	return directTransport(&net.Dialer{Timeout: timeout, KeepAlive: 30 * time.Second})
 }
 
 func directTransport(dialer *net.Dialer) *http.Transport {
