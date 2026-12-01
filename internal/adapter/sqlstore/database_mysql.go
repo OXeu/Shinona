@@ -136,18 +136,7 @@ func truncateMySQLTimes(db *gorm.DB) {
 		return
 	}
 	if values, ok := statement.Dest.(map[string]any); ok {
-		for key, value := range values {
-			switch moment := value.(type) {
-			case time.Time:
-				if !moment.IsZero() {
-					values[key] = moment.Truncate(time.Microsecond)
-				}
-			case *time.Time:
-				if moment != nil {
-					values[key] = moment.Truncate(time.Microsecond)
-				}
-			}
-		}
+		truncateMySQLMapTimes(values)
 	}
 	if statement.Schema == nil {
 		return
@@ -169,6 +158,21 @@ func truncateMySQLTimes(db *gorm.DB) {
 		return
 	}
 	truncateStructTimes(statement, value)
+}
+
+func truncateMySQLMapTimes(values map[string]any) {
+	for key, value := range values {
+		switch moment := value.(type) {
+		case time.Time:
+			if !moment.IsZero() {
+				values[key] = moment.Truncate(time.Microsecond)
+			}
+		case *time.Time:
+			if moment != nil {
+				values[key] = moment.Truncate(time.Microsecond)
+			}
+		}
+	}
 }
 
 func truncateStructTimes(statement *gorm.Statement, value reflect.Value) {
