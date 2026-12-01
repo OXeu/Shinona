@@ -343,35 +343,6 @@ type TokenUsage struct {
 	Output int32 `json:"output"`
 }
 
-type StepOutcome uint8
-
-const (
-	StepDone StepOutcome = iota
-	StepContinue
-	StepYielded
-	StepStopped
-	StepFailed
-)
-
-type StepResult struct {
-	Outcome    StepOutcome
-	StepIndex  int
-	Checkpoint *StepCheckpoint
-	Result     Result
-}
-
-type StepAgent interface {
-	RunStep(ctx context.Context, input Input, workspace sandbox.Workspace) (StepResult, error)
-}
-
-type StepEvent struct {
-	RunID string `json:"runId"`
-}
-
-type StepDispatcher interface {
-	DispatchStep(ctx context.Context, event StepEvent) error
-}
-
 type Agent interface {
 	Run(ctx context.Context, input Input, workspace sandbox.Workspace) (Result, error)
 }

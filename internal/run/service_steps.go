@@ -44,17 +44,27 @@ func (s *Service) sweepSteps(ctx context.Context) {
 	if s.stores.Steps == nil || s.stores.Dispatcher == nil {
 		return
 	}
+	s.stepSweepMu.Lock()
+	defer s.stepSweepMu.Unlock()
 	now := time.Now().UnixNano()
-	last := s.lastStepSweep.Load()
-	if now-last < int64(lazyStepSweepInterval) || !s.lastStepSweep.CompareAndSwap(last, now) {
+	if s.stepSweepsClosed || now-s.lastStepSweep < int64(lazyStepSweepInterval) {
 		return
 	}
-	go func() {
+	s.lastStepSweep = now
+	s.stepSweeps.Go(func() {
 		ctx, cancel := context.WithTimeout(timing.WithoutRecorder(context.WithoutCancel(ctx)), lazyStepSweepTimeout)
 		defer cancel()
 		runner := StepRunner{Stores: s.stores, Dispatcher: s.stores.Dispatcher, Logger: s.log()}
 		if err := runner.SweepAndDispatch(ctx, DefaultWorkerConcurrency); err != nil {
 			s.log().Warn("sweep turn steps", "error", err)
 		}
-	}()
+	})
+}
+
+// CloseStepSweeps prevents new lazy sweeps and waits for active ones to finish.
+func (s *Service) CloseStepSweeps() {
+	s.stepSweepMu.Lock()
+	s.stepSweepsClosed = true
+	s.stepSweepMu.Unlock()
+	s.stepSweeps.Wait()
 }

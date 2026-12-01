@@ -3,8 +3,6 @@ package run
 import (
 	"context"
 	"errors"
-	"strings"
-	"unicode/utf8"
 
 	"github.com/OXeu/shinona/internal/sandbox"
 )
@@ -13,7 +11,9 @@ var (
 	ErrProjectName            = errors.New("enter a project name between 1 and 80 characters")
 	ErrProjectExists          = errors.New("a project with this name already exists")
 	ErrProject                = errors.New("project not found")
-	ErrProjectCleanupRequired = errors.New("restore the original E2B control plane to clean up the remaining sandbox before removing this project")
+	ErrProjectCleanupRequired = errors.New(
+		"restore the original E2B control plane to clean up the remaining sandbox before removing this project",
+	)
 )
 
 type Project struct {
@@ -64,8 +64,8 @@ func (s *Service) Projects(ctx context.Context, owner string) ([]Project, error)
 }
 
 func projectName(name string) (string, error) {
-	name = strings.Join(strings.Fields(name), " ")
-	if name == "" || utf8.RuneCountInString(name) > 80 {
+	name, valid := normalizedTitle(name)
+	if !valid {
 		return "", ErrProjectName
 	}
 	return name, nil

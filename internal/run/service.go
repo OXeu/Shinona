@@ -5,9 +5,9 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
-	"unicode/utf8"
 
 	"github.com/OXeu/shinona/internal/keylock"
 	"github.com/OXeu/shinona/internal/sandbox"
@@ -15,7 +15,10 @@ import (
 
 type Service struct {
 	logger           atomic.Pointer[slog.Logger]
-	lastStepSweep    atomic.Int64
+	stepSweepMu      sync.Mutex
+	stepSweeps       sync.WaitGroup
+	lastStepSweep    int64
+	stepSweepsClosed bool
 	stores           ServiceStores
 	resolve          ResolveTarget
 	resolveAdmission ResolveAdmissionTarget
@@ -69,7 +72,7 @@ func (s *Service) Submit(ctx context.Context, owner, sessionID, prompt string, p
 		return Run{}, ErrOptions
 	}
 
-	title := []rune(strings.Join(strings.Fields(prompt), " "))
+	title := []rune(collapseTitleWhitespace(prompt))
 	if len(title) > 64 {
 		title = append(title[:63], '…')
 	}
@@ -91,12 +94,12 @@ func (s *Service) SubmitSystem(ctx context.Context, owner, sessionID, text strin
 	if !validOptions(options) {
 		return Run{}, ErrOptions
 	}
-	title := strings.Join(strings.Fields(system.Title), " ")
+	title := collapseTitleWhitespace(system.Title)
 	if title == "" {
-		title = strings.Join(strings.Fields(system.Reason), " ")
+		title = collapseTitleWhitespace(system.Reason)
 	}
 	if title == "" {
-		title = strings.Join(strings.Fields(text), " ")
+		title = collapseTitleWhitespace(text)
 	}
 	system.PathHops = slices.Clone(system.PathHops)
 	payload := Payload{Options: options, System: &system}
@@ -260,8 +263,8 @@ func (s *Service) AttachmentTurnVisible(ctx context.Context, owner, sessionID, t
 
 func (s *Service) UpdateSession(ctx context.Context, owner, id string, changes SessionChanges) (Session, error) {
 	if changes.Title != nil {
-		title := strings.Join(strings.Fields(*changes.Title), " ")
-		if title == "" || utf8.RuneCountInString(title) > 80 {
+		title, valid := normalizedTitle(*changes.Title)
+		if !valid {
 			return Session{}, ErrInvalidTitle
 		}
 		changes.Title = &title

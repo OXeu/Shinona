@@ -4,24 +4,13 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"regexp"
 	"runtime/debug"
-	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/OXeu/shinona/internal/sandbox"
 )
 
-const (
-	completionWriteTimeout   = 10 * time.Second
-	queueInterval            = 5 * time.Second
-	DefaultWorkerConcurrency = 64
-	FailureInterrupted       = "interrupted"
-)
-
-var errWorkspaceSetup = errors.New("could not prepare the sandbox")
-var errClaimedProjectChanged = errors.New("the conversation moved after this turn was claimed")
+const FailureInterrupted = "interrupted"
 
 // Worker dispatches a bounded number of turns. Claims preserve ordering within
 // each session. Sessions run at the same time, including sessions of one project.
@@ -59,6 +48,7 @@ func (w *Worker) Serve(ctx context.Context) {
 			Stores:   ServiceStores{Steps: steps, Steering: steering, RunControl: control, Execution: w.repo},
 			Projects: w.projects, Resolve: w.resolve, Controls: w.controls, Workspace: w.workspace, Logger: w.logger,
 		}, w.parallelism)
+		dispatcher.Start()
 		<-ctx.Done()
 		dispatcher.Close()
 		return
@@ -136,11 +126,6 @@ func (w *Worker) claimTurn(ctx context.Context, wake <-chan struct{}) *activeTur
 		w.logger.Error("claim queued run", "error", err)
 	}
 	return item
-}
-
-// WorkerShutdownTimeout bounds the worker's workspace cleanup and completion writes.
-func (limits WorkspaceTimeouts) WorkerShutdownTimeout() time.Duration {
-	return limits.Cleanup + completionWriteTimeout
 }
 
 // withShutdownGrace starts a grace period at shutdown or at registration if
@@ -231,39 +216,6 @@ func (w *Worker) runSafely(cleanup context.Context, active *activeTurn) (result 
 		}
 	}()
 	return w.run(active.ctx, cleanup, active)
-}
-
-var diagnosticCredentials = regexp.MustCompile(
-	`(?i)(\b(?:api[ _-]?key|client[ _-]?secret|access[ _-]?token|refresh[ _-]?token|authorization)\b` +
-		`["']?\s*[:=]\s*["']?(?:(?:bearer|basic)[ \t]+)?|\b(?:bearer|basic)[ \t]+)[^\s"',;&}\]]+`,
-)
-
-func failureDetails(err error) string {
-	const limit = 4096
-	details := strings.ToValidUTF8(strings.TrimSpace(diagnosticCredentials.ReplaceAllString(err.Error(), "${1}[redacted]")), "�")
-	if len(details) > limit {
-		end := limit
-		for !utf8.RuneStart(details[end]) {
-			end--
-		}
-		details = details[:end] + "…"
-	}
-	return details
-}
-
-func turnFailureReason(ctx context.Context, err error) string {
-	switch {
-	case errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded):
-		return "deadline"
-	case errors.Is(err, ErrModelIdle):
-		return "model_idle"
-	case errors.Is(err, ErrModelResponse), errors.Is(err, ErrModelConfig):
-		return "model"
-	case errors.Is(err, errWorkspaceSetup), errors.Is(err, ErrPolicy):
-		return "sandbox"
-	default:
-		return ""
-	}
 }
 
 func (w *Worker) run(ctx, cleanup context.Context, active *activeTurn) (Result, error) {

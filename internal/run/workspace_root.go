@@ -3,16 +3,12 @@ package run
 import (
 	"context"
 	"errors"
-	"io/fs"
-	"slices"
-	"strings"
+
+	"github.com/OXeu/shinona/internal/sandbox"
 )
 
 // ErrWorkspaceRoot reports an unusable workspace directory selection.
 var ErrWorkspaceRoot = errors.New("select a folder inside the workspace")
-
-// maxWorkspaceRoot bounds the stored directory so the preference stays small.
-const maxWorkspaceRoot = 1024
 
 // WorkspaceSelection pairs a working directory with its project. An empty root
 // selects the project workspace root.
@@ -27,11 +23,13 @@ func (s *Service) WorkspaceSelection(ctx context.Context, owner, sessionID strin
 
 // SetWorkspaceRoot records the directory that changes, history, and commits use
 // for the session's project. An empty directory restores the workspace root.
-func (s *Service) SetWorkspaceRoot(ctx context.Context, owner, sessionID, root string, validate func(context.Context, string) error) (string, error) {
+func (s *Service) SetWorkspaceRoot(ctx context.Context, owner, sessionID, root string,
+	validate func(context.Context, string) error,
+) (string, error) {
 	if root == "." {
 		root = ""
 	}
-	if root != "" && !validWorkspaceRoot(root) {
+	if root != "" && !sandbox.ValidWorkspaceRelativePath(root) {
 		return "", ErrWorkspaceRoot
 	}
 	projectID, err := s.stores.Sessions.SessionProject(ctx, owner, sessionID)
@@ -47,9 +45,4 @@ func (s *Service) SetWorkspaceRoot(ctx context.Context, owner, sessionID, root s
 		return "", err
 	}
 	return root, nil
-}
-
-func validWorkspaceRoot(root string) bool {
-	return len(root) <= maxWorkspaceRoot && fs.ValidPath(root) && !strings.ContainsRune(root, 0) &&
-		!slices.Contains(strings.Split(root, "/"), ".git")
 }

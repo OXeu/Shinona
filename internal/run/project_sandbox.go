@@ -148,9 +148,7 @@ func (s *Service) SaveProjectSandbox(ctx context.Context, owner, id string, next
 	skipCleanupFor string, expected *ProjectSandboxExpectation,
 ) error {
 	next.Template = strings.TrimSpace(next.Template)
-	if len(next.Provider) > 64 || next.Template != "" && !ValidTemplateName(next.Template) ||
-		next.TimeoutSeconds < 0 || next.TimeoutSeconds > sandbox.MaxTimeoutSeconds ||
-		next.OnTimeout != "" && next.OnTimeout != sandbox.TimeoutPause && next.OnTimeout != sandbox.TimeoutKill {
+	if !next.valid() {
 		return ErrProjectSandboxConfig
 	}
 	return s.changeProjectSandbox(ctx, owner, id, func(ctx context.Context, current ProjectSandboxConfig, spec sandbox.Spec) error {
@@ -161,41 +159,19 @@ func (s *Service) SaveProjectSandbox(ctx context.Context, owner, id string, next
 			}
 			expectedID = expected.SandboxID
 		}
-		target, err := s.resolve(ctx, owner, next.Provider)
+		target, provider, err := s.managedProjectTarget(ctx, owner, next.Provider)
 		if err != nil {
 			return err
 		}
-		provider, ok := target.Provider.(sandbox.ManagedProjectProvider)
-		if !ok {
-			return ErrSandboxProvider
-		}
-		if next.TimeoutSeconds != 0 || next.OnTimeout != "" {
-			if _, ok := provider.(sandbox.IdleTimeoutProvider); !ok {
-				return ErrProjectSandboxConfig
-			}
+		if _, ok := provider.(sandbox.IdleTimeoutProvider); !ok && (next.TimeoutSeconds != 0 || next.OnTimeout != "") {
+			return ErrProjectSandboxConfig
 		}
 		next.Provider = target.Name
 		if current == next {
 			return nil
 		}
-		if skipCleanupFor != "" && (current.Provider != skipCleanupFor || current.Provider == next.Provider) {
-			return ErrProjectSandboxConfig
-		}
-		before, after := current.effective(target), next.effective(target)
-		switch {
-		case current.Provider == "":
-		case current.Provider != next.Provider:
-			if skipCleanupFor == "" {
-				if err := s.cleanPreviousSandbox(ctx, current.Provider, spec, expectedID); err != nil {
-					return err
-				}
-			} else {
-				s.closeProjectTerminals(ctx, owner, id)
-			}
-		case before.Template != after.Template || before.OnTimeout != after.OnTimeout:
-			if err := s.destroyProjectSandbox(ctx, provider, spec, expectedID); err != nil {
-				return err
-			}
+		if err := s.cleanChangedSandbox(ctx, spec, target, provider, current, next, skipCleanupFor, expectedID); err != nil {
+			return err
 		}
 		save, cancel := context.WithTimeout(context.WithoutCancel(ctx), completionWriteTimeout)
 		defer cancel()
@@ -203,18 +179,55 @@ func (s *Service) SaveProjectSandbox(ctx context.Context, owner, id string, next
 	})
 }
 
+func (c ProjectSandboxConfig) valid() bool {
+	return len(c.Provider) <= 64 && (c.Template == "" || ValidTemplateName(c.Template)) &&
+		c.TimeoutSeconds >= 0 && c.TimeoutSeconds <= sandbox.MaxTimeoutSeconds &&
+		(c.OnTimeout == "" || c.OnTimeout == sandbox.TimeoutPause || c.OnTimeout == sandbox.TimeoutKill)
+}
+
+func (s *Service) managedProjectTarget(ctx context.Context, owner, name string) (Target, sandbox.ManagedProjectProvider, error) {
+	target, err := s.resolve(ctx, owner, name)
+	if err != nil {
+		return Target{}, nil, err
+	}
+	provider, ok := target.Provider.(sandbox.ManagedProjectProvider)
+	if !ok {
+		return Target{}, nil, ErrSandboxProvider
+	}
+	return target, provider, nil
+}
+
+func (s *Service) cleanChangedSandbox(ctx context.Context, spec sandbox.Spec, target Target, provider sandbox.ManagedProjectProvider,
+	current, next ProjectSandboxConfig, skipCleanupFor string, expectedID *string,
+) error {
+	if skipCleanupFor != "" && (current.Provider != skipCleanupFor || current.Provider == next.Provider) {
+		return ErrProjectSandboxConfig
+	}
+	if current.Provider == "" {
+		return nil
+	}
+	if current.Provider != next.Provider {
+		if skipCleanupFor == "" {
+			return s.cleanPreviousSandbox(ctx, current.Provider, spec, expectedID)
+		}
+		s.closeProjectTerminals(ctx, spec.OwnerID, spec.ProjectID)
+		return nil
+	}
+	before, after := current.effective(target), next.effective(target)
+	if before.Template != after.Template || before.OnTimeout != after.OnTimeout {
+		return s.destroyProjectSandbox(ctx, provider, spec, expectedID)
+	}
+	return nil
+}
+
 func (s *Service) cleanPreviousSandbox(ctx context.Context, name string, spec sandbox.Spec, expectedID *string) error {
 	if name == "" {
 		s.closeProjectTerminals(ctx, spec.OwnerID, spec.ProjectID)
 		return nil
 	}
-	previous, err := s.resolve(ctx, spec.OwnerID, name)
+	_, provider, err := s.managedProjectTarget(ctx, spec.OwnerID, name)
 	if err == nil {
-		if provider, ok := previous.Provider.(sandbox.ManagedProjectProvider); ok {
-			err = s.destroyProjectSandbox(ctx, provider, spec, expectedID)
-		} else {
-			err = ErrSandboxProvider
-		}
+		err = s.destroyProjectSandbox(ctx, provider, spec, expectedID)
 	}
 	if err == nil || errors.Is(err, sandbox.ErrProjectChanged) || ctx.Err() != nil && errors.Is(err, ctx.Err()) {
 		return err
@@ -228,13 +241,9 @@ func (s *Service) ResetProjectSandbox(ctx context.Context, owner, id string, rec
 		if selection != nil && (selection.Provider != config.Provider || selection.SandboxID == "") {
 			return sandbox.ErrProjectChanged
 		}
-		target, err := s.resolve(ctx, owner, config.Provider)
+		target, provider, err := s.managedProjectTarget(ctx, owner, config.Provider)
 		if err != nil {
 			return err
-		}
-		provider, ok := target.Provider.(sandbox.ManagedProjectProvider)
-		if !ok {
-			return ErrSandboxProvider
 		}
 		var expectedID *string
 		if selection != nil {
@@ -249,13 +258,9 @@ func (s *Service) ResetProjectSandbox(ctx context.Context, owner, id string, rec
 
 func (s *Service) CreateProjectSandbox(ctx context.Context, owner, id string) error {
 	return s.changeProjectSandbox(ctx, owner, id, func(ctx context.Context, config ProjectSandboxConfig, spec sandbox.Spec) error {
-		target, err := s.resolve(ctx, owner, config.Provider)
+		target, provider, err := s.managedProjectTarget(ctx, owner, config.Provider)
 		if err != nil {
 			return err
-		}
-		provider, ok := target.Provider.(sandbox.ManagedProjectProvider)
-		if !ok {
-			return ErrSandboxProvider
 		}
 		return s.provisionProjectSandbox(ctx, target.Name, provider, config, spec)
 	})
@@ -270,13 +275,9 @@ func (s *Service) provisionProjectSandbox(ctx context.Context, name string, prov
 			return err
 		}
 		config = saved
-		target, err := s.resolve(ctx, spec.OwnerID, config.Provider)
+		_, provider, err = s.managedProjectTarget(ctx, spec.OwnerID, config.Provider)
 		if err != nil {
 			return err
-		}
-		var ok bool
-		if provider, ok = target.Provider.(sandbox.ManagedProjectProvider); !ok {
-			return ErrSandboxProvider
 		}
 	}
 	configured, err := config.configureIdleTimeout(provider)

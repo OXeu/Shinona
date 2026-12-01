@@ -17,6 +17,8 @@ var (
 	ErrWorkspaceBusy        = errors.New("the workspace is busy")
 )
 
+const completionWriteTimeout = 10 * time.Second
+
 type WorkspaceTimeouts struct {
 	Operation time.Duration
 	Lifecycle time.Duration
@@ -25,6 +27,11 @@ type WorkspaceTimeouts struct {
 
 func DefaultWorkspaceTimeouts() WorkspaceTimeouts {
 	return WorkspaceTimeouts{Operation: 15 * time.Second, Lifecycle: 2 * time.Minute, Cleanup: sandbox.DefaultCleanupTimeout}
+}
+
+// WorkerShutdownTimeout bounds the worker's workspace cleanup and completion writes.
+func (limits WorkspaceTimeouts) WorkerShutdownTimeout() time.Duration {
+	return limits.Cleanup + completionWriteTimeout
 }
 
 type liveWorkspace struct {
@@ -138,7 +145,9 @@ func (s *Service) WithWorkspace(ctx context.Context, owner, id string, use func(
 
 // A project deletion can move a session to the default project while a
 // request waits for its gate. Verify membership after acquiring the gate.
-func lockSessionProject(ctx context.Context, repo sessionProjectReader, owner, id string, acquire func(sandbox.ProjectKey) (func(), error)) (sandbox.Spec, func(), error) {
+func lockSessionProject(ctx context.Context, repo sessionProjectReader, owner, id string,
+	acquire func(sandbox.ProjectKey) (func(), error),
+) (sandbox.Spec, func(), error) {
 	for {
 		project, err := repo.SessionProject(ctx, owner, id)
 		if err != nil {
@@ -160,7 +169,9 @@ func lockSessionProject(ctx context.Context, repo sessionProjectReader, owner, i
 	}
 }
 
-func (s *Service) withWorkspace(ctx context.Context, owner, id string, readOnly bool, use func(context.Context, sandbox.Workspace) error) (err error) {
+func (s *Service) withWorkspace(ctx context.Context, owner, id string, readOnly bool,
+	use func(context.Context, sandbox.Workspace) error,
+) (err error) {
 	acquired := sync.OnceFunc(timing.Start(ctx, "workspace_acquire"))
 	defer acquired()
 	resolve := sync.OnceFunc(timing.Start(ctx, "workspace_resolve"))
@@ -175,22 +186,21 @@ func (s *Service) withWorkspace(ctx context.Context, owner, id string, readOnly 
 		return err
 	}
 	defer release()
-	spec, target, err := projectTarget(ctx, s.stores.Projects, s.resolve, spec, "", false)
+	spec, target, err := s.resolveExistingWorkspace(ctx, spec)
 	resolve()
 	if err != nil {
 		return err
 	}
-	spec.RunID = s.newID()
 	if inspector, ok := target.Provider.(sandbox.ProjectInspector); readOnly && ok {
 		return workspaceAvailability(inspector.InspectProject(ctx, spec, func(ctx context.Context, ws sandbox.Workspace) error {
 			acquired()
 			return use(ctx, ws)
 		}))
 	}
-	ws, err := openWorkspace(ctx, spec, target)
+	ws, err := openProjectWorkspace(ctx, spec, target, ErrWorkspaceUnavailable)
 	acquired()
 	if err != nil {
-		return err
+		return workspaceAvailability(err)
 	}
 	defer func() {
 		release := timing.Start(ctx, "workspace_release")
@@ -221,10 +231,18 @@ func workspaceAvailability(err error) error {
 	return err
 }
 
-func openWorkspace(ctx context.Context, spec sandbox.Spec, target Target) (sandbox.Workspace, error) {
-	if project, ok := target.Provider.(sandbox.ProjectProvider); ok {
-		ws, err := project.OpenProject(ctx, spec)
-		return ws, workspaceAvailability(err)
+func (s *Service) resolveExistingWorkspace(ctx context.Context, spec sandbox.Spec) (sandbox.Spec, Target, error) {
+	spec, target, err := projectTarget(ctx, s.stores.Projects, s.resolve, spec, "", false)
+	if err != nil {
+		return spec, target, err
 	}
-	return nil, ErrWorkspaceUnavailable
+	spec.RunID = s.newID()
+	return spec, target, nil
+}
+
+func openProjectWorkspace(ctx context.Context, spec sandbox.Spec, target Target, unavailable error) (sandbox.Workspace, error) {
+	if project, ok := target.Provider.(sandbox.ProjectProvider); ok {
+		return project.OpenProject(ctx, spec)
+	}
+	return nil, unavailable
 }

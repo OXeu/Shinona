@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"time"
 
@@ -25,8 +24,6 @@ const (
 	requestTimeout    = 10 * time.Second
 	maxInputBodyBytes = 32 << 10
 )
-
-var terminalIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
 
 type Source interface {
 	Terminals(ctx context.Context, owner, session string) ([]run.TerminalTab, error)
@@ -56,7 +53,7 @@ func Routes(mux httpserver.Routes, source Source,
 
 func (h handler) list(w http.ResponseWriter, r *http.Request) {
 	session := r.URL.Query().Get("session")
-	if !validID(session) {
+	if !sandbox.ValidTerminalID(session) {
 		invalidRequest(w, "Invalid conversation.")
 		return
 	}
@@ -73,7 +70,7 @@ func (h handler) list(w http.ResponseWriter, r *http.Request) {
 func (h handler) poll(w http.ResponseWriter, r *http.Request) {
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	session, terminal := query.Get("session"), query.Get("terminal")
-	if err != nil || !validID(session) || !validID(terminal) {
+	if err != nil || !sandbox.ValidTerminalID(session) || !sandbox.ValidTerminalID(terminal) {
 		invalidRequest(w, "Invalid terminal request.")
 		return
 	}
@@ -103,11 +100,7 @@ type terminalRequest struct {
 }
 
 func (r terminalRequest) valid() bool {
-	return validID(r.Session) && validID(r.Terminal)
-}
-
-func validID(id string) bool {
-	return id != "." && id != ".." && terminalIDPattern.MatchString(id)
+	return sandbox.ValidTerminalID(r.Session) && sandbox.ValidTerminalID(r.Terminal)
 }
 
 type createRequest struct {
@@ -117,7 +110,7 @@ type createRequest struct {
 
 func (h handler) create(w http.ResponseWriter, r *http.Request) {
 	var request createRequest
-	if err := httpserver.DecodeJSON(w, r, 1024, &request); err != nil || !validID(request.Session) {
+	if err := httpserver.DecodeJSON(w, r, 1024, &request); err != nil || !sandbox.ValidTerminalID(request.Session) {
 		invalidRequest(w, "Invalid terminal request.")
 		return
 	}

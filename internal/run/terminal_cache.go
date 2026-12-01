@@ -2,7 +2,6 @@ package run
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"sync"
 	"time"
@@ -11,16 +10,10 @@ import (
 )
 
 const (
-	maxCachedTerminals        = 256
-	terminalIdleTTL           = 30 * time.Second
-	terminalSettledTTL        = 60 * time.Second
-	terminalStartingPollDelay = 20 * time.Millisecond
+	maxCachedTerminals = 256
+	terminalIdleTTL    = 30 * time.Second
+	terminalSettledTTL = 60 * time.Second
 )
-
-var terminalPollDelays = [...]time.Duration{
-	100 * time.Millisecond, 200 * time.Millisecond, 400 * time.Millisecond,
-	800 * time.Millisecond, 1500 * time.Millisecond, 2500 * time.Millisecond,
-}
 
 type terminalKey struct {
 	owner, sessionID, terminalID string
@@ -53,75 +46,82 @@ type cachedTerminal struct {
 	lastPoll      time.Time
 	wake          chan struct{}
 	cancel        context.CancelFunc
-	done          chan struct{}
 	settledAt     time.Time
 	inputRevision uint64
 }
 
-func (s *Service) PollTerminal(ctx context.Context, owner, sessionID, terminalID string, offset uint64) (TerminalPollResult, error) {
-	cache := &s.terminalCache
-	key := terminalKey{owner, sessionID, terminalID}
-	cache.mu.Lock()
-	if cache.closed {
-		cache.mu.Unlock()
-		return TerminalPollResult{}, ErrTerminalUnavailable
+func (c *terminalCache) read(key terminalKey, offset uint64, poll terminalPollFunc) (TerminalPollResult, bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return TerminalPollResult{}, true, ErrTerminalUnavailable
+	}
+	entry := c.entries[key]
+	if entry == nil {
+		return TerminalPollResult{}, false, nil
 	}
 	now := time.Now()
-	if entry := cache.entries[key]; entry != nil {
-		if !entry.expired(now) {
-			result, err := s.readCachedTerminal(entry, offset, now)
-			cache.mu.Unlock()
-			return result, err
-		}
-		cache.evict(key, entry)
+	if entry.expired(now) {
+		c.evict(key, entry)
+		return TerminalPollResult{}, false, nil
 	}
-	cache.mu.Unlock()
-
-	revision := cache.beginLookup(owner)
-	defer cache.endLookup(owner)
-	ctx, cancel := context.WithTimeout(ctx, s.workspace.Operation)
-	defer cancel()
-	projectID, err := s.stores.Sessions.SessionProject(ctx, owner, sessionID)
-	if err != nil {
-		return TerminalPollResult{}, err
-	}
-
-	cache.mu.Lock()
-	defer cache.mu.Unlock()
-	if cache.closed {
-		return TerminalPollResult{}, ErrTerminalUnavailable
-	}
-	if cache.revisions[owner].generation == revision {
-		entry := cache.findOrCreate(key, projectID, offset)
-		entry.lastPoll = time.Now()
-		s.startTerminalWorker(entry)
-	}
-	return TerminalPollResult{State: TerminalStarting, Offset: offset}, nil
-}
-
-func (s *Service) readCachedTerminal(entry *cachedTerminal, offset uint64, now time.Time) (TerminalPollResult, error) {
 	entry.lastPoll = now
 	// Deliver a fatal poll error once the reader has drained the cached bytes.
 	if entry.err != nil && (!entry.synced || offset >= entry.endOffset()) {
-		s.terminalCache.evict(entry.terminalKey, entry)
-		return TerminalPollResult{}, entry.err
+		c.evict(key, entry)
+		return TerminalPollResult{}, true, entry.err
 	}
-	s.startTerminalWorker(entry)
-	if !entry.synced {
-		return TerminalPollResult{State: TerminalStarting, Offset: offset}, nil
+	c.startWorker(entry, poll)
+	return entry.read(offset), true, nil
+}
+
+func (e *cachedTerminal) read(offset uint64) TerminalPollResult {
+	if !e.synced {
+		return TerminalPollResult{State: TerminalStarting, Offset: offset}
 	}
 
-	end := entry.endOffset()
-	result := TerminalPollResult{State: entry.state, Offset: max(offset, end), More: entry.more}
+	end := e.endOffset()
+	result := TerminalPollResult{State: e.state, Offset: max(offset, end), More: e.more}
 	if offset >= end {
-		return result, nil
+		return result
 	}
-	start := max(offset, entry.baseOffset)
+	start := max(offset, e.baseOffset)
 	result.Offset = start + min(end-start, sandbox.TerminalPollChunkSize)
-	result.Data = slices.Clone(entry.buf[start-entry.baseOffset : result.Offset-entry.baseOffset])
-	result.More = entry.more || result.Offset < end || entry.err != nil
-	result.Truncated = offset < entry.baseOffset || entry.truncated && offset == entry.baseOffset
-	return result, nil
+	result.Data = slices.Clone(e.buf[start-e.baseOffset : result.Offset-e.baseOffset])
+	result.More = e.more || result.Offset < end || e.err != nil
+	result.Truncated = offset < e.baseOffset || e.truncated && offset == e.baseOffset
+	return result
+}
+
+func (c *terminalCache) registerPoll(key terminalKey, projectID string, offset, revision uint64, poll terminalPollFunc) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return ErrTerminalUnavailable
+	}
+	if c.acceptsLookup(key, revision) {
+		entry := c.findOrCreate(key, projectID, offset)
+		entry.lastPoll = time.Now()
+		c.startWorker(entry, poll)
+	}
+	return nil
+}
+
+func (c *terminalCache) recordStart(key terminalKey, projectID string, state TerminalState, revision uint64, poll terminalPollFunc) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.acceptsLookup(key, revision) {
+		return
+	}
+	entry := c.findOrCreate(key, projectID, 0)
+	if !entry.synced {
+		entry.state = state
+	}
+	c.startWorker(entry, poll)
+}
+
+func (c *terminalCache) acceptsLookup(key terminalKey, revision uint64) bool {
+	return !c.closed && c.revisions[key.owner].generation == revision
 }
 
 func (c *terminalCache) beginLookup(owner string) uint64 {
@@ -258,133 +258,17 @@ func (e *cachedTerminal) signal() {
 	}
 }
 
-func (s *Service) startTerminalWorker(entry *cachedTerminal) {
-	if entry.cancel != nil || entry.err != nil || !entry.settledAt.IsZero() {
-		return
+func (c *terminalCache) close(ctx context.Context) error {
+	c.mu.Lock()
+	c.closed = true
+	for key, entry := range c.entries {
+		c.evict(key, entry)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	entry.cancel, entry.done = cancel, make(chan struct{})
-	cache := &s.terminalCache
-	if cache.workers == nil {
-		cache.workers = make(map[chan struct{}]struct{})
-	}
-	cache.workers[entry.done] = struct{}{}
-	go s.runTerminalWorker(ctx, entry, entry.done)
-}
-
-func (s *Service) runTerminalWorker(ctx context.Context, entry *cachedTerminal, done chan struct{}) {
-	cache := &s.terminalCache
-	var idleTimer *time.Timer
-	cache.mu.Lock()
-	idleTimer = time.AfterFunc(time.Until(entry.lastPoll.Add(terminalIdleTTL)), func() {
-		cache.mu.Lock()
-		defer cache.mu.Unlock()
-		if ctx.Err() != nil || !entry.settledAt.IsZero() {
-			return
-		}
-		if remaining := time.Until(entry.lastPoll.Add(terminalIdleTTL)); remaining > 0 {
-			idleTimer.Reset(remaining)
-		} else {
-			cache.evict(entry.terminalKey, entry)
-		}
-	})
-	cache.mu.Unlock()
-	defer func() {
-		cache.mu.Lock()
-		defer cache.mu.Unlock()
-		entry.cancel()
-		idleTimer.Stop()
-		entry.cancel = nil
-		delete(cache.workers, done)
-		close(done)
-	}()
-
-	var idle int
-	for ctx.Err() == nil {
-		cache.mu.Lock()
-		if cache.entries[entry.terminalKey] != entry || !entry.settledAt.IsZero() {
-			cache.mu.Unlock()
-			return
-		}
-		if entry.expired(time.Now()) {
-			cache.evict(entry.terminalKey, entry)
-			cache.mu.Unlock()
-			return
-		}
-		offset, inputRevision := entry.endOffset(), entry.inputRevision
-		cache.mu.Unlock()
-
-		result, err := s.pollSandboxTerminal(ctx, entry, offset)
-		cache.mu.Lock()
-		if cache.entries[entry.terminalKey] != entry || !entry.settledAt.IsZero() {
-			cache.mu.Unlock()
-			return
-		}
-		result, stop := entry.recordPoll(result, err, inputRevision)
-		cache.mu.Unlock()
-		if stop {
-			return
-		}
-
-		if result.More {
-			idle = 0
-			continue
-		}
-		delay := terminalPollDelays[idle]
-		if result.State == TerminalStarting {
-			idle, delay = 0, terminalStartingPollDelay
-		} else if len(result.Data) > 0 {
-			idle, delay = 0, terminalPollDelays[0]
-		} else {
-			idle = min(idle+1, len(terminalPollDelays)-1)
-		}
-		if waitForTerminalPoll(ctx, entry.wake, delay) {
-			idle = 0
-		}
-	}
-}
-
-func (e *cachedTerminal) recordPoll(result TerminalPollResult, err error, inputRevision uint64) (TerminalPollResult, bool) {
-	// An input snapshot can advance the cache while the poll is in flight.
-	if inputRevision != e.inputRevision && (err != nil || result.Offset <= e.endOffset()) {
-		return TerminalPollResult{More: e.more}, false
-	}
-	if err != nil {
-		if errors.Is(err, ErrTerminalNotFound) || errors.Is(err, ErrSession) || errors.Is(err, ErrTerminalUnavailable) {
-			e.err = err
-			return TerminalPollResult{}, true
-		}
-		return TerminalPollResult{}, false
-	}
-	e.merge(result)
-	return result, !e.settledAt.IsZero()
-}
-
-func waitForTerminalPoll(ctx context.Context, wake <-chan struct{}, delay time.Duration) bool {
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-	case <-wake:
-		return true
-	case <-timer.C:
-	}
-	return false
-}
-
-// CloseTerminals stops local polling workers and waits for their workspace cleanup.
-func (s *Service) CloseTerminals(ctx context.Context) error {
-	cache := &s.terminalCache
-	cache.mu.Lock()
-	cache.closed = true
-	for key, entry := range cache.entries {
-		cache.evict(key, entry)
-	}
-	workers := make([]chan struct{}, 0, len(cache.workers))
-	for done := range cache.workers {
+	workers := make([]chan struct{}, 0, len(c.workers))
+	for done := range c.workers {
 		workers = append(workers, done)
 	}
-	cache.mu.Unlock()
+	c.mu.Unlock()
 
 	for _, done := range workers {
 		select {
@@ -394,4 +278,46 @@ func (s *Service) CloseTerminals(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+func (c *terminalCache) recordInput(key terminalKey, projectID string, offset *uint64,
+	result TerminalPollResult, revision uint64, poll terminalPollFunc,
+) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.acceptsLookup(key, revision) {
+		return
+	}
+	entry := c.entries[key]
+	if entry != nil && entry.projectID != projectID {
+		c.evict(key, entry)
+		entry = nil
+	}
+	if offset != nil {
+		entry = c.findOrCreate(key, projectID, *offset)
+		if !entry.synced || result.Offset >= entry.endOffset() {
+			entry.inputRevision++
+			entry.err = nil
+			entry.merge(result)
+			if !entry.settledAt.IsZero() && entry.cancel != nil {
+				entry.cancel()
+			}
+		}
+	}
+	if entry != nil {
+		entry.lastPoll = time.Now()
+		if entry.cancel == nil {
+			c.startWorker(entry, poll)
+		} else {
+			entry.signal()
+		}
+	}
+}
+
+func (c *terminalCache) wakeWorker(key terminalKey) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if entry := c.entries[key]; entry != nil {
+		entry.signal()
+	}
 }

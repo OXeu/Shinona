@@ -99,15 +99,7 @@ func (s *Service) StartTerminal(ctx context.Context, owner, sessionID string, si
 	if err := s.checkTerminalSession(ctx, ws, spec); err != nil {
 		return TerminalTab{}, err
 	}
-	cache.mu.Lock()
-	if !cache.closed && cache.revisions[owner].generation == revision {
-		entry := cache.findOrCreate(terminalKey{owner, sessionID, info.ID}, spec.ProjectID, 0)
-		if !entry.synced {
-			entry.state = info.State
-		}
-		s.startTerminalWorker(entry)
-	}
-	cache.mu.Unlock()
+	cache.recordStart(terminalKey{owner, sessionID, info.ID}, spec.ProjectID, info.State, revision, s.pollSandboxTerminal)
 	return TerminalTab{ID: info.ID, Number: info.Number}, nil
 }
 
@@ -128,6 +120,32 @@ func (s *Service) checkTerminalSession(ctx context.Context, ws sandbox.Workspace
 		s.log().Debug("close archived terminal", "session", spec.SessionID, "error", closeErr)
 	}
 	return err
+}
+
+func (s *Service) PollTerminal(ctx context.Context, owner, sessionID, terminalID string, offset uint64) (TerminalPollResult, error) {
+	cache := &s.terminalCache
+	key := terminalKey{owner, sessionID, terminalID}
+	if result, found, err := cache.read(key, offset, s.pollSandboxTerminal); found {
+		return result, err
+	}
+
+	revision := cache.beginLookup(owner)
+	defer cache.endLookup(owner)
+	ctx, cancel := context.WithTimeout(ctx, s.workspace.Operation)
+	defer cancel()
+	projectID, err := s.stores.Sessions.SessionProject(ctx, owner, sessionID)
+	if err != nil {
+		return TerminalPollResult{}, err
+	}
+	if err := cache.registerPoll(key, projectID, offset, revision, s.pollSandboxTerminal); err != nil {
+		return TerminalPollResult{}, err
+	}
+	return TerminalPollResult{State: TerminalStarting, Offset: offset}, nil
+}
+
+// CloseTerminals stops local polling workers and waits for their workspace cleanup.
+func (s *Service) CloseTerminals(ctx context.Context) error {
+	return s.terminalCache.close(ctx)
 }
 
 func (s *Service) pollSandboxTerminal(ctx context.Context, entry *cachedTerminal, offset uint64) (TerminalPollResult, error) {
@@ -160,42 +178,10 @@ func (s *Service) TerminalInput(
 			return err
 		})
 	if err == nil {
-		s.cacheTerminalInput(terminalKey{owner, sessionID, terminalID}, projectID, offset, TerminalPollResult(result), revision)
+		s.terminalCache.recordInput(terminalKey{owner, sessionID, terminalID}, projectID, offset,
+			TerminalPollResult(result), revision, s.pollSandboxTerminal)
 	}
 	return TerminalPollResult(result), terminalError(err)
-}
-
-func (s *Service) cacheTerminalInput(key terminalKey, projectID string, offset *uint64, result TerminalPollResult, revision uint64) {
-	cache := &s.terminalCache
-	cache.mu.Lock()
-	defer cache.mu.Unlock()
-	if cache.closed || cache.revisions[key.owner].generation != revision {
-		return
-	}
-	entry := cache.entries[key]
-	if entry != nil && entry.projectID != projectID {
-		cache.evict(key, entry)
-		entry = nil
-	}
-	if offset != nil {
-		entry = cache.findOrCreate(key, projectID, *offset)
-		if !entry.synced || result.Offset >= entry.endOffset() {
-			entry.inputRevision++
-			entry.err = nil
-			entry.merge(result)
-			if !entry.settledAt.IsZero() && entry.cancel != nil {
-				entry.cancel()
-			}
-		}
-	}
-	if entry != nil {
-		entry.lastPoll = time.Now()
-		if entry.cancel == nil {
-			s.startTerminalWorker(entry)
-		} else {
-			entry.signal()
-		}
-	}
 }
 
 func (s *Service) ResizeTerminal(ctx context.Context, owner, sessionID, terminalID string, size sandbox.TerminalSize) error {
@@ -204,12 +190,7 @@ func (s *Service) ResizeTerminal(ctx context.Context, owner, sessionID, terminal
 			return sandbox.ResizeSandboxTerminal(ctx, ws, sessionID, terminalID, size)
 		})
 	if err == nil {
-		cache := &s.terminalCache
-		cache.mu.Lock()
-		if entry := cache.entries[terminalKey{owner, sessionID, terminalID}]; entry != nil {
-			entry.signal()
-		}
-		cache.mu.Unlock()
+		s.terminalCache.wakeWorker(terminalKey{owner, sessionID, terminalID})
 	}
 	return terminalError(err)
 }
@@ -251,20 +232,15 @@ func (s *Service) withExistingTerminalWorkspace(ctx context.Context, owner, sess
 func (s *Service) useTerminalWorkspace(ctx context.Context, spec sandbox.Spec, readOnly bool,
 	use func(context.Context, sandbox.Workspace) error,
 ) error {
-	spec, target, err := projectTarget(ctx, s.stores.Projects, s.resolve, spec, "", false)
+	spec, target, err := s.resolveExistingWorkspace(ctx, spec)
 	if err != nil {
 		return err
 	}
-	spec.RunID = s.newID()
 	// InspectProject may retry the callback after a transport failure.
 	if inspector, ok := target.Provider.(sandbox.ProjectInspector); readOnly && ok {
 		return inspector.InspectProject(ctx, spec, use)
 	}
-	provider, ok := target.Provider.(sandbox.ProjectProvider)
-	if !ok {
-		return ErrTerminalUnavailable
-	}
-	ws, err := provider.OpenProject(ctx, spec)
+	ws, err := openProjectWorkspace(ctx, spec, target, ErrTerminalUnavailable)
 	if err != nil {
 		return err
 	}

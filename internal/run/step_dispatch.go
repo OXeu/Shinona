@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+const (
+	queueInterval            = 5 * time.Second
+	DefaultWorkerConcurrency = 64
+)
+
 var errStepQueueFull = errors.New("local step queue is full")
 
 // LocalStepDispatcher runs step events in the server process.
@@ -15,27 +20,33 @@ type LocalStepDispatcher struct {
 	cancel  context.CancelFunc
 	queue   chan StepEvent
 	runner  *StepRunner
+	slots   int
 	workers sync.WaitGroup
 	mu      sync.Mutex
 	queued  map[string]bool
 }
 
+// NewLocalStepDispatcher constructs a dispatcher. Call Start after wiring its dependencies.
 func NewLocalStepDispatcher(ctx context.Context, runner StepRunner, parallelism int) *LocalStepDispatcher {
 	parallelism = max(1, parallelism)
 	ctx, cancel := context.WithCancel(ctx)
 	d := &LocalStepDispatcher{
-		ctx: ctx, cancel: cancel, runner: &runner,
+		ctx: ctx, cancel: cancel, runner: &runner, slots: parallelism,
 		queue: make(chan StepEvent, 2*parallelism), queued: make(map[string]bool),
 	}
 	runner.Dispatcher = d
 	if runner.Controls == nil {
 		runner.Controls = &Controls{}
 	}
-	for range parallelism {
+	return d
+}
+
+// Start launches the consumers and recovery poller. Call it once before serving requests.
+func (d *LocalStepDispatcher) Start() {
+	for range d.slots {
 		d.workers.Go(d.consume)
 	}
 	d.workers.Go(d.poll)
-	return d
 }
 
 func (d *LocalStepDispatcher) DispatchStep(ctx context.Context, event StepEvent) error {

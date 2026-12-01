@@ -11,6 +11,11 @@ import (
 	"github.com/OXeu/shinona/internal/sandbox"
 )
 
+var (
+	errWorkspaceSetup        = errors.New("could not prepare the sandbox")
+	errClaimedProjectChanged = errors.New("the conversation moved after this turn was claimed")
+)
+
 type turnWorkspace struct {
 	repo     ExecutionRepository
 	projects ProjectSandboxRepository
