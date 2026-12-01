@@ -204,7 +204,8 @@ func transcriptTurnSize(turn run.Run) int {
 		}
 	}
 	for _, part := range turn.Parts {
-		size += int(unsafe.Sizeof(run.TurnPart{})) + len(part.Kind) + len(part.Text) + len(part.Tool) + len(part.Input) + len(part.Output) + len(part.Status)
+		size += int(unsafe.Sizeof(run.TurnPart{})) + len(part.Kind) + len(part.Text) + len(part.Tool) +
+			len(part.Input) + len(part.Output) + len(part.Status)
 	}
 	for _, steer := range turn.Steering {
 		size += int(unsafe.Sizeof(run.SteeringMessage{})) + len(steer.Text)

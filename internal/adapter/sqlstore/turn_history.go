@@ -62,5 +62,3 @@ func historyQuery(db *gorm.DB, turn run.Run, limit int) *gorm.DB {
 		CASE WHEN `+hasCheckpoint+` THEN NULL ELSE agent_messages END AS agent_messages`).
 		Where("sequence >= COALESCE((?), 0)", checkpoint)
 }
-
-// AdoptLegacy explicitly assigns unowned runs from the pre-login schema.

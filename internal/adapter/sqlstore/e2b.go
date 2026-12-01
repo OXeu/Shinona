@@ -30,7 +30,9 @@ func (r *E2BStore) E2BSandbox(ctx context.Context, ownerID, projectID, endpoint 
 	return record.SandboxID, record.Credentials, err
 }
 
-func (r *E2BStore) SaveE2BSandbox(ctx context.Context, ownerID, projectID, endpoint, previousID, sandboxID string, credentials []byte) (bool, error) {
+func (r *E2BStore) SaveE2BSandbox(ctx context.Context, ownerID, projectID, endpoint, previousID, sandboxID string,
+	credentials []byte,
+) (bool, error) {
 	db := r.db.WithContext(ctx)
 	if previousID != "" {
 		result := db.Model(&e2bWorkspaceRow{}).

@@ -20,7 +20,9 @@ func sessionListRevision(db *gorm.DB, owner string) (int64, error) {
 	return revision, err
 }
 
-func (r *ConversationStore) SessionListSnapshot(ctx context.Context, owner string, projectID *string, limit int) (run.SessionListSnapshot, error) {
+func (r *ConversationStore) SessionListSnapshot(ctx context.Context, owner string, projectID *string,
+	limit int,
+) (run.SessionListSnapshot, error) {
 	var snapshot run.SessionListSnapshot
 	err := r.read.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var err error
