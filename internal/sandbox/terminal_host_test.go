@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"math"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -67,6 +68,18 @@ func TestCreateSandboxTerminal(t *testing.T) {
 	want := TerminalInfo{ID: id, Session: session, Number: 3, State: TerminalRunning}
 	if err != nil || info != want {
 		t.Fatalf("create = %+v, %v, want %+v", info, err, want)
+	}
+}
+
+func TestTerminalFallbackLaunchPreservesShellUmask(t *testing.T) {
+	fallback := regexp.MustCompile(`(?m)^\s*\(trap '' HUP; exec ([^\n]*)\) </dev/null`)
+	launch := fallback.FindStringSubmatch(terminalCreateScript)
+	if len(launch) == 0 {
+		t.Fatal("terminal create script has no hangup-ignoring fallback launcher")
+	}
+	const want = `"$@" "$workdir" "$cols" "$rows" "$shell_umask"`
+	if launch[1] != want {
+		t.Fatalf("terminal fallback exec arguments = %s, want %s", launch[1], want)
 	}
 }
 

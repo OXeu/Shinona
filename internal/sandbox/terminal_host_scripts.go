@@ -152,7 +152,7 @@ else
 		elif command -v nohup >/dev/null 2>&1; then
 			nohup "$@" "$workdir" "$cols" "$rows" "$shell_umask" </dev/null >/dev/null 2>&1 &
 		else
-			(trap '' HUP; exec "$@" "$workdir" "$cols" "$rows") </dev/null >/dev/null 2>&1 &
+			(trap '' HUP; exec "$@" "$workdir" "$cols" "$rows" "$shell_umask") </dev/null >/dev/null 2>&1 &
 		fi
 	)
 fi
