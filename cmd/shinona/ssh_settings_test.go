@@ -47,7 +47,17 @@ func (repo *pausedSSHMetadataWrite) SaveSSHServer(ctx context.Context, owner str
 	return repo.SSHRepository.SaveSSHServer(ctx, owner, server, create)
 }
 
-func TestSSHMetadataEditDoesNotOverwriteConcurrentKeyRotation(t *testing.T) {
+func TestSSHMetadataEditDuringConcurrentKeyRotation(t *testing.T) {
+	t.Run("same address keeps rotated key", func(t *testing.T) {
+		testSSHMetadataEditDuringRotation(t, "")
+	})
+	t.Run("changed address rejects stale edit", func(t *testing.T) {
+		testSSHMetadataEditDuringRotation(t, "new.example.test:2222")
+	})
+}
+
+func testSSHMetadataEditDuringRotation(t *testing.T, newAddress string) {
+	t.Helper()
 	app, repo, _ := settingsTestApp(t, nil)
 	ctx, cancel := context.WithTimeout(auth.WithUser(t.Context(), auth.User{ID: "alice"}), 3*time.Second)
 	defer cancel()
@@ -77,22 +87,39 @@ func TestSSHMetadataEditDoesNotOverwriteConcurrentKeyRotation(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("the metadata write did not reach persistence")
 	}
-	// Simulate key rotation from another runtime while the metadata write is paused.
-	if err := repo.Settings.SaveSSHServer(ctx, "alice", settings.SSHServer{SSHServerInfo: saved, PrivateKey: newKey}, false); err != nil {
+	// Simulate a save from another runtime while the metadata write is paused.
+	rotated := settings.SSHServer{SSHServerInfo: saved, PrivateKey: newKey}
+	if newAddress != "" {
+		rotated.Address = newAddress
+	}
+	if err := repo.Settings.SaveSSHServer(ctx, "alice", rotated, false); err != nil {
 		t.Fatal(err)
 	}
 	release()
+	var saveErr error
 	select {
-	case err := <-metadataDone:
-		if err != nil {
-			t.Fatal(err)
-		}
+	case saveErr = <-metadataDone:
 	case <-ctx.Done():
 		t.Fatal("the metadata update did not finish")
 	}
+	wantName := mutated.Name
+	if newAddress != "" {
+		wantName = rotated.Name
+		validation, ok := errors.AsType[*settings.ValidationError](saveErr)
+		if !ok || validation.Code != "SSH_INVALID_PRIVATE_KEY" ||
+			validation.Error() != "invalid settings: enter a private key for the changed SSH address" {
+			t.Errorf("stale metadata edit returned %v, want the changed address private key validation error", saveErr)
+		}
+	} else if saveErr != nil {
+		t.Error(saveErr)
+	}
 	server, err := repo.Settings.SSHServer(ctx, "alice", saved.ID)
-	if err != nil || server.Name != mutated.Name || server.PrivateKey != strings.TrimSpace(newKey) {
-		t.Fatalf("SSH metadata save lost an update or rewrote the key: %v", err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if server.Name != wantName || server.Address != rotated.Address || server.PrivateKey != strings.TrimSpace(newKey) {
+		t.Errorf("stored server name = %q, address = %q, rotated key preserved = %t",
+			server.Name, server.Address, server.PrivateKey == strings.TrimSpace(newKey))
 	}
 }
 

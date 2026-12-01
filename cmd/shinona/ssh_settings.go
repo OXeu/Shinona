@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -85,21 +84,10 @@ func (r *sshRuntime) resolvePersonalSSH(owner string, server settings.SSHServer)
 	return provider, nil
 }
 
-func canonicalSSHAddress(raw string) (string, error) {
-	host, port, err := net.SplitHostPort(raw)
-	host = strings.TrimRight(host, ".")
-	number, portErr := strconv.Atoi(port)
-	if err != nil || portErr != nil || number < 1 || number > 65535 || host == "" ||
-		strings.ContainsAny(host, " /?#@%\r\n\t") {
-		return "", errors.New("SSH address must be a host and port")
-	}
-	return net.JoinHostPort(strings.ToLower(host), strconv.Itoa(number)), nil
-}
-
 func trustedSSHAddresses(raw string) (map[string]bool, error) {
 	trusted := make(map[string]bool)
 	for _, entry := range strings.Fields(strings.ReplaceAll(raw, ",", " ")) {
-		address, err := canonicalSSHAddress(entry)
+		address, err := settings.CanonicalSSHAddress(entry)
 		if err != nil {
 			return nil, errors.New("SHINONA_TRUSTED_SSH_ADDRESSES must list host:port addresses")
 		}
@@ -249,7 +237,7 @@ func (r *sshRuntime) sshConnectionSettings(ctx context.Context, owner string, se
 	if len(server.Address) > 255 {
 		return settings.SSHServer{}, sshAddressError()
 	}
-	address, err := canonicalSSHAddress(server.Address)
+	address, err := settings.CanonicalSSHAddress(server.Address)
 	if err != nil {
 		return settings.SSHServer{}, sshAddressError()
 	}
@@ -262,9 +250,9 @@ func (r *sshRuntime) sshConnectionSettings(ctx context.Context, owner string, se
 		return settings.SSHServer{}, err
 	}
 	if server.PrivateKey == "" {
-		previousAddress, err := canonicalSSHAddress(strings.TrimSpace(previous.Address))
+		previousAddress, err := settings.CanonicalSSHAddress(previous.Address)
 		if err != nil || address != previousAddress {
-			return settings.SSHServer{}, settings.Invalid("SSH_INVALID_PRIVATE_KEY", "enter a private key for the changed SSH address")
+			return settings.SSHServer{}, sshKeyRequiredError()
 		}
 		server.PrivateKey = previous.PrivateKey
 	}
@@ -296,10 +284,14 @@ func (r *sshRuntime) SaveSSHServer(ctx context.Context, server settings.SSHServe
 	}
 	if keepKey {
 		// The saved key is used for validation only. Preserve any key
-		// rotation committed by another runtime after the settings read.
+		// rotation at the same address committed after the settings read.
 		server.PrivateKey = ""
 	}
-	if err := r.repo.SaveSSHServer(ctx, owner, server, create); err != nil {
+	err = r.repo.SaveSSHServer(ctx, owner, server, create)
+	if errors.Is(err, settings.ErrSSHKeyRequired) {
+		return settings.SSHServerInfo{}, sshKeyRequiredError()
+	}
+	if err != nil {
 		return settings.SSHServerInfo{}, err
 	}
 	r.providers.Delete(personalSSHKey{owner, server.ID})
@@ -322,6 +314,10 @@ func (r *sshRuntime) TestSSHServer(ctx context.Context, server settings.SSHServe
 
 func sshAddressError() error {
 	return settings.Invalid("SSH_INVALID_ADDRESS", "SSH address must be a host and port")
+}
+
+func sshKeyRequiredError() error {
+	return settings.Invalid("SSH_INVALID_PRIVATE_KEY", settings.ErrSSHKeyRequired.Error())
 }
 
 func sshPrivateAddressError() error {

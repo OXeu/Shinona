@@ -3,6 +3,8 @@ package settings
 import (
 	"context"
 	"errors"
+	"net"
+	"strconv"
 	"strings"
 )
 
@@ -14,10 +16,22 @@ func SSHProviderServerID(provider string) (string, bool) {
 	return strings.CutPrefix(provider, sshProviderPrefix)
 }
 
+func CanonicalSSHAddress(raw string) (string, error) {
+	host, port, err := net.SplitHostPort(strings.TrimSpace(raw))
+	host = strings.TrimRight(host, ".")
+	number, portErr := strconv.Atoi(port)
+	if err != nil || portErr != nil || number < 1 || number > 65535 || host == "" ||
+		strings.ContainsAny(host, " /?#@%\r\n\t") {
+		return "", errors.New("SSH address must be a host and port")
+	}
+	return net.JoinHostPort(strings.ToLower(host), strconv.Itoa(number)), nil
+}
+
 var (
 	ErrSSHServer      = errors.New("SSH server not found")
 	ErrSSHServerInUse = errors.New("the SSH server is assigned to a project")
 	ErrSSHServerName  = errors.New("an SSH server with this name already exists")
+	ErrSSHKeyRequired = errors.New("enter a private key for the changed SSH address")
 )
 
 type SSHServerInfo struct {
@@ -39,7 +53,8 @@ type SSHRepository interface {
 	HasSSHServer(ctx context.Context, owner string) (bool, error)
 	DefaultSSHServer(ctx context.Context, owner string) (SSHServer, error)
 	SSHServer(ctx context.Context, owner, id string) (SSHServer, error)
-	// A blank private key keeps the stored key on updates.
+	// Saves use a canonical address. A blank private key keeps the stored key
+	// on updates to the same address. An address change requires a private key.
 	SaveSSHServer(ctx context.Context, owner string, server SSHServer, create bool) error
 	RemoveSSHServer(ctx context.Context, owner, id string) error
 }

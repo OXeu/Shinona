@@ -67,9 +67,15 @@ func (r *SettingsStore) SaveSSHServer(ctx context.Context, owner string, server 
 		return result.Error
 	}
 	return r.transaction(ctx, func(tx *gorm.DB) error {
-		current, err := findSSHServer(tx, owner, server.ID)
+		current, err := findSSHServer(lockRows(tx), owner, server.ID)
 		if err != nil {
 			return err
+		}
+		if server.PrivateKey == "" {
+			address, err := settings.CanonicalSSHAddress(current.Address)
+			if err != nil || address != server.Address {
+				return settings.ErrSSHKeyRequired
+			}
 		}
 		var duplicates int64
 		if err := tx.Model(&sshServerRow{}).Where("owner_id = ? AND name = ? AND id <> ?", owner, server.Name, server.ID).

@@ -242,6 +242,8 @@ Use a Linux SSH host with `sh`, `base64`, and a user that can run the Docker CLI
 
 User-configured SSH hosts use public network addresses by default. An operator can allow exact private addresses through `SHINONA_TRUSTED_SSH_ADDRESSES`. An operator can also supply an optional shared SSH provider with the startup values in [.env.example](../.env.example).
 
+An edit can keep the saved private key while the normalized host and port match the server's current address. If another edit changes the address before a keyless save completes, the save is rejected and asks for a private key.
+
 When you change a saved server's host or port, provide a private key again before saving or testing the draft. Shinona rejects a changed address with an omitted key before it connects. Edits to the same canonical host and port can keep the saved key.
 
 The SSH provider keeps one container per account and project across runs and SSH connections. It creates new containers as UID and GID 0 (root) with an owned home and workspace, all Linux capabilities dropped, and no-new-privileges enabled. The default limits are 2 CPUs, 4 GiB of memory with no additional swap, and 512 processes. Operators can override these settings for shared and personal SSH providers using the `SHINONA_SSH_CONTAINER_*` startup variables.
@@ -366,6 +368,8 @@ Turn submission and retry read current session, sandbox, and account settings fo
 enqueueing. Workers load MCP settings when preparing to execute an admitted turn.
 
 Each worker claim uses a renewable database lease to execute one Pi `RunStep`. A step advances one model iteration and its tool calls, resumes pending tool calls, or finishes the turn. The database stores progress at checkpoints in `step_index`, `agent_messages`, `checkpoint_parts`, and `compacted_context`. It also stores steering in `run_steering_messages` and stop requests in `stop_requested_at`. A step with work remaining yields its lease for another step. After shutdown or lease expiry, a worker can resume from the last saved checkpoint. A lease sweep recovers expired claims and dispatches eligible runs whose events were lost. If a run's lease expires with a stop request pending, the sweep marks it stopped.
+
+The demo agent saves steering text in a step checkpoint in the same transaction that marks those messages delivered. An interrupted demo turn can recover the text from that checkpoint.
 
 On E2B and SSH Docker, `bash` jobs are stored in the sandbox and keyed by run ID and `tool_call_id`. When a worker yields, a later step can reattach to the same command or read its saved result while the sandbox and job state remain available.
 
