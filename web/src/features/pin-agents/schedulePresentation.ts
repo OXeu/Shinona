@@ -1,19 +1,29 @@
 import { t } from '../../shared/i18n'
 import type { MessageKey } from '../../shared/i18n'
 import { formatTime } from '../../shared/time'
-import type { PinAgentSchedule } from './pinAgentScheduleApi'
+import type { PinAgentSchedule, PinAgentScheduleRun } from './pinAgentScheduleApi'
 
-const statuses: Readonly<Partial<Record<string, MessageKey>>> = {
-  queued: 'schedules.statusQueued',
-  skipped: 'schedules.statusSkipped',
-  succeeded: 'schedules.statusSucceeded',
-  failed: 'schedules.statusFailed',
-  silenced: 'schedules.statusSilenced',
+type StatusPresentation = { label: MessageKey; tone: string }
+
+const statuses: Readonly<Partial<Record<string, StatusPresentation>>> = {
+  queued: { label: 'schedules.statusQueued', tone: 'info' },
+  skipped: { label: 'schedules.statusSkipped', tone: 'warning' },
+  succeeded: { label: 'schedules.statusSucceeded', tone: 'success' },
+  failed: { label: 'schedules.statusFailed', tone: 'danger' },
+  silenced: { label: 'schedules.statusSilenced', tone: 'muted' },
+} satisfies Record<PinAgentScheduleRun['status'], StatusPresentation>
+
+function statusPresentation(status: string) {
+  return Object.hasOwn(statuses, status) ? statuses[status] : undefined
+}
+
+export function scheduleStatusTone(status: string) {
+  return statusPresentation(status)?.tone ?? 'muted'
 }
 
 export function scheduleStatus(status: string) {
-  const key = statuses[status]
-  return key && Object.hasOwn(statuses, status) ? t(key) : status || t('schedules.neverRun')
+  const label = statusPresentation(status)?.label
+  return label ? t(label) : status || t('schedules.neverRun')
 }
 
 export function scheduleSummary(schedule: PinAgentSchedule) {

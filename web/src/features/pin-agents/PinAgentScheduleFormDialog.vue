@@ -10,13 +10,14 @@ import UiChoiceDropdown from '../../shared/ui/UiChoiceDropdown.vue'
 import UiDialog from '../../shared/ui/UiDialog.vue'
 import UiInput from '../../shared/ui/UiInput.vue'
 import UiTextarea from '../../shared/ui/UiTextarea.vue'
-import { UiBox, UiButton, UiForm, UiInline, UiSubheading } from '../../shared/ui/elements'
+import { UiBox, UiButton, UiForm, UiInline } from '../../shared/ui/elements'
 import { useAsyncAction } from '../../shared/useAsyncAction'
 import { isTimeZone } from '../../shared/timezone'
 import { setCapability } from '../sessions/agentCapabilities'
+import PinAgentDialogHeader from './PinAgentDialogHeader.vue'
 import { pinAgentScheduleApi } from './pinAgentScheduleApi'
 import type { PinAgentSchedule } from './pinAgentScheduleApi'
-import { cronPresets, futureRunAt, scheduleDraft, scheduleInput } from './scheduleForm'
+import { cronPresets, futureRunAt, isScheduleInteger, scheduleDraft, scheduleInput } from './scheduleForm'
 
 const props = defineProps<{ agentId: string; schedule?: PinAgentSchedule }>()
 const open = defineModel<boolean>({ required: true })
@@ -31,7 +32,13 @@ const title = computed(() => t(props.schedule ? 'schedules.edit' : 'schedules.cr
 const body = computed(() => scheduleInput(draft, props.schedule))
 const automaticNotifications = computed(() => draft.notifyMode === 'always' || draft.notifyMode === 'on_error')
 const invalidRunAt = computed(() => !!draft.runAt && draft.runAt !== originalRunAt && !futureRunAt(draft.runAt))
-const invalidTimezone = computed(() => !!draft.timezone.trim() && !isTimeZone(draft.timezone.trim()))
+const invalidTimezone = computed(() => !isTimeZone(draft.timezone.trim()))
+const invalidCron = computed(() => !draft.cronExpr.trim())
+const invalidDelay = computed(() => !isScheduleInteger(draft.delaySeconds, 1))
+const limitFields = [
+  { key: 'maxRuns', label: 'schedules.maxRuns' },
+  { key: 'timeoutSeconds', label: 'schedules.timeoutSeconds' },
+] as const
 const availableChannels = computed(() => {
   const options = (channels.value ?? []).map(({ id, name, enabled }) => ({
     id, disabled: !enabled, label: enabled ? name : t('notifications.disabledChannel', { name }),
@@ -105,164 +112,196 @@ onMounted(loadChannels)
 <template>
   <UiDialog
     v-model="open"
-    class="pin-dialog"
+    class="pin-dialog pin-scroll-dialog"
     :label="title"
     :busy="busy"
   >
-    <UiSubheading>{{ title }}</UiSubheading>
-    <UiForm @submit.prevent="save">
-      <UiInput
-        :id="field + '-name'"
-        v-model="draft.name"
-        :label="t('pinAgents.name')"
-        maxlength="80"
-        :disabled="busy"
-        required
-      />
-      <UiTextarea
-        :id="field + '-prompt'"
-        v-model="draft.prompt"
-        :label="t('schedules.prompt')"
-        maxlength="4000"
-        :disabled="busy"
-        rows="3"
-        required
-      />
-      <UiBox class="pin-form-grid">
-        <UiChoiceDropdown
-          v-model="draft.kind"
-          :label="t('schedules.kind')"
-          :options="kindOptions"
-          :disabled="busy"
-        />
-        <UiBox class="pin-record-body">
+    <PinAgentDialogHeader :title="title" :busy="busy" @close="open = false" />
+    <UiForm class="ui-form--custom pin-dialog-form" @submit.prevent="save">
+      <UiBox class="dialog-scroll pin-dialog-body">
+        <UiBox class="pin-dialog-body">
           <UiInput
-            :id="field + '-zone'"
-            v-model="draft.timezone"
-            :label="t('notifications.timezone')"
-            :aria-describedby="invalidTimezone ? field + '-zone-help' : undefined"
-            :aria-invalid="invalidTimezone || undefined"
-            placeholder="UTC"
+            :id="field + '-name'"
+            v-model="draft.name"
+            :label="t('pinAgents.name')"
+            maxlength="80"
             :disabled="busy"
+            autofocus
             required
           />
-          <UiInline v-if="invalidTimezone" :id="field + '-zone-help'" class="pin-help">{{ t('notifications.invalidTimezone') }}</UiInline>
-        </UiBox>
-      </UiBox>
-      <UiBox v-if="draft.kind === 'cron'" class="pin-form-grid">
-        <UiChoiceDropdown
-          :model-value="preset"
-          :label="t('schedules.cronPreset')"
-          :options="presetOptions"
-          :disabled="busy"
-          @update:model-value="draft.cronExpr = $event"
-        />
-        <UiInput
-          :id="field + '-cron'"
-          v-model="draft.cronExpr"
-          :label="t('schedules.cronExpression')"
-          placeholder="0 9 * * *"
-          :disabled="busy"
-          required
-        />
-      </UiBox>
-      <UiBox v-else class="pin-form-grid">
-        <UiChoiceDropdown
-          v-model="draft.timing"
-          :label="t('schedules.oneShotTiming')"
-          :options="timingOptions"
-          :disabled="busy"
-        />
-        <UiBox v-if="draft.timing === 'date'" class="pin-record-body">
-          <UiInput
-            :id="field + '-run-at'"
-            v-model="draft.runAt"
-            :label="t('schedules.localRunAt')"
-            :aria-describedby="invalidRunAt ? field + '-run-at-help' : undefined"
-            :aria-invalid="invalidRunAt || undefined"
-            type="datetime-local"
+          <UiTextarea
+            :id="field + '-prompt'"
+            v-model="draft.prompt"
+            :label="t('schedules.prompt')"
+            maxlength="4000"
             :disabled="busy"
+            rows="3"
             required
           />
-          <UiInline v-if="invalidRunAt" :id="field + '-run-at-help'" class="pin-help">{{ t('schedules.futureRunAt') }}</UiInline>
         </UiBox>
-        <UiInput
-          v-else
-          :id="field + '-delay'"
-          v-model="draft.delaySeconds"
-          :label="t('schedules.delaySeconds')"
-          type="number"
-          min="1"
-          :disabled="busy"
-          required
-        />
+        <UiBox class="pin-dialog-section pin-dialog-grid">
+          <UiChoiceDropdown
+            v-model="draft.kind"
+            :label="t('schedules.kind')"
+            :options="kindOptions"
+            :disabled="busy"
+          />
+          <UiBox class="field-group">
+            <UiInput
+              :id="field + '-zone'"
+              v-model="draft.timezone"
+              :label="t('notifications.timezone')"
+              :aria-describedby="field + '-zone-help'"
+              :aria-invalid="invalidTimezone || undefined"
+              placeholder="UTC"
+              :disabled="busy"
+              required
+            />
+            <UiInline :id="field + '-zone-help'" :class="invalidTimezone ? 'field-error' : 'field-help'">
+              {{ t('notifications.invalidTimezone') }}
+            </UiInline>
+          </UiBox>
+          <template v-if="draft.kind === 'cron'">
+            <UiChoiceDropdown
+              :model-value="preset"
+              :label="t('schedules.cronPreset')"
+              :options="presetOptions"
+              :disabled="busy"
+              @update:model-value="draft.cronExpr = $event"
+            />
+            <UiBox class="field-group">
+              <UiInput
+                :id="field + '-cron'"
+                v-model="draft.cronExpr"
+                :label="t('schedules.cronExpression')"
+                :aria-describedby="field + '-cron-help'"
+                :aria-invalid="invalidCron || undefined"
+                placeholder="0 9 * * *"
+                :disabled="busy"
+                required
+              />
+              <UiInline v-if="invalidCron" :id="field + '-cron-help'" class="field-error">
+                {{ t('pinAgents.error.invalid') }}
+              </UiInline>
+              <UiInline v-else :id="field + '-cron-help'" class="field-help">
+                {{ cronPresets[2].value }} · {{ t(cronPresets[2].key) }}
+              </UiInline>
+            </UiBox>
+          </template>
+          <template v-else>
+            <UiChoiceDropdown
+              v-model="draft.timing"
+              :label="t('schedules.oneShotTiming')"
+              :options="timingOptions"
+              :disabled="busy"
+            />
+            <UiBox v-if="draft.timing === 'date'" class="field-group">
+              <UiInput
+                :id="field + '-run-at'"
+                v-model="draft.runAt"
+                :label="t('schedules.localRunAt')"
+                :aria-describedby="!draft.runAt || invalidRunAt ? field + '-run-at-help' : undefined"
+                :aria-invalid="invalidRunAt || undefined"
+                type="datetime-local"
+                :disabled="busy"
+                required
+              />
+              <UiInline
+                v-if="!draft.runAt || invalidRunAt"
+                :id="field + '-run-at-help'"
+                :class="invalidRunAt ? 'field-error' : 'field-help'"
+              >
+                {{ t('schedules.futureRunAt') }}
+              </UiInline>
+            </UiBox>
+            <UiBox v-else class="field-group">
+              <UiInput
+                :id="field + '-delay'"
+                :model-value="draft.delaySeconds"
+                :label="t('schedules.delaySeconds')"
+                :aria-describedby="invalidDelay ? field + '-delay-help' : undefined"
+                :aria-invalid="invalidDelay || undefined"
+                type="number"
+                min="1"
+                :disabled="busy"
+                required
+                @update:model-value="draft.delaySeconds = String($event)"
+              />
+              <UiInline v-if="invalidDelay" :id="field + '-delay-help'" class="field-error">
+                {{ t('pinAgents.error.invalid') }}
+              </UiInline>
+            </UiBox>
+          </template>
+        </UiBox>
+        <UiBox class="pin-dialog-section pin-dialog-grid">
+          <UiChoiceDropdown
+            v-model="draft.sessionMode"
+            :label="t('schedules.sessionMode')"
+            :options="sessionOptions"
+            :disabled="busy"
+          />
+          <UiChoiceDropdown
+            v-model="draft.overlapPolicy"
+            :label="t('schedules.overlap')"
+            :options="overlapOptions"
+            :disabled="busy"
+          />
+          <UiBox v-for="{ key, label } in limitFields" :key="key" class="field-group">
+            <UiInput
+              :id="field + '-' + key"
+              :model-value="draft[key]"
+              :label="t(label)"
+              :aria-describedby="isScheduleInteger(draft[key], 0) ? undefined : field + '-' + key + '-help'"
+              :aria-invalid="!isScheduleInteger(draft[key], 0) || undefined"
+              type="number"
+              min="0"
+              :disabled="busy"
+              required
+              @update:model-value="draft[key] = String($event)"
+            />
+            <UiInline v-if="!isScheduleInteger(draft[key], 0)" :id="field + '-' + key + '-help'" class="field-error">
+              {{ t('pinAgents.error.invalid') }}
+            </UiInline>
+          </UiBox>
+          <UiChoiceDropdown
+            v-model="draft.notifyMode"
+            :label="t('schedules.notifyMode')"
+            :options="notifyOptions"
+            :disabled="busy"
+          />
+          <UiBox
+            v-if="automaticNotifications"
+            class="field-group pin-dialog-grid-wide"
+            role="group"
+            :aria-labelledby="field + '-channels'"
+          >
+            <UiInline :id="field + '-channels'" class="pin-section-label">{{ t('notifications.channels') }}</UiInline>
+            <UiInline class="field-help">{{ t('schedules.channelsDefault') }}</UiInline>
+            <UiBox v-if="availableChannels.length" class="pin-record-row">
+              <UiCheckbox
+                v-for="channel in availableChannels"
+                :key="channel.id"
+                class="outline-button compact-button pin-channel-pill"
+                :model-value="draft.notifyChannels.includes(channel.id)"
+                :label="channel.label"
+                :disabled="busy || channel.disabled && !draft.notifyChannels.includes(channel.id)"
+                @update:model-value="selectChannel(channel.id, $event)"
+              >
+                {{ channel.label }}
+              </UiCheckbox>
+            </UiBox>
+            <UiInline v-else-if="channels" class="field-help">{{ t('notifications.noChannels') }}</UiInline>
+            <UiButton v-else-if="!channelLoad.busy.value" class="outline-button pin-dialog-action" @click="loadChannels">
+              {{ t('notifications.retryChannels') }}
+            </UiButton>
+          </UiBox>
+        </UiBox>
       </UiBox>
-      <UiBox class="pin-form-grid">
-        <UiChoiceDropdown
-          v-model="draft.sessionMode"
-          :label="t('schedules.sessionMode')"
-          :options="sessionOptions"
-          :disabled="busy"
-        />
-        <UiChoiceDropdown
-          v-model="draft.overlapPolicy"
-          :label="t('schedules.overlap')"
-          :options="overlapOptions"
-          :disabled="busy"
-        />
-      </UiBox>
-      <UiBox class="pin-form-grid">
-        <UiInput
-          :id="field + '-max'"
-          v-model="draft.maxRuns"
-          :label="t('schedules.maxRuns')"
-          type="number"
-          min="0"
-          :disabled="busy"
-          required
-        />
-        <UiInput
-          :id="field + '-timeout'"
-          v-model="draft.timeoutSeconds"
-          :label="t('schedules.timeoutSeconds')"
-          type="number"
-          min="0"
-          :disabled="busy"
-          required
-        />
-      </UiBox>
-      <UiChoiceDropdown
-        v-model="draft.notifyMode"
-        :label="t('schedules.notifyMode')"
-        :options="notifyOptions"
-        :disabled="busy"
-      />
-      <UiBox
-        v-if="automaticNotifications"
-        class="pin-record-body"
-        role="group"
-        :aria-labelledby="field + '-channels'"
-      >
-        <UiInline :id="field + '-channels'" class="field-label">{{ t('notifications.channels') }}</UiInline>
-        <UiInline class="pin-help">{{ t('schedules.channelsDefault') }}</UiInline>
-        <UiCheckbox
-          v-for="channel in availableChannels"
-          :key="channel.id"
-          :model-value="draft.notifyChannels.includes(channel.id)"
-          :label="channel.label"
-          :disabled="busy || channel.disabled && !draft.notifyChannels.includes(channel.id)"
-          @update:model-value="selectChannel(channel.id, $event)"
-        >
-          {{ channel.label }}
-        </UiCheckbox>
-        <UiInline v-if="channels && !availableChannels.length" class="pin-help">{{ t('notifications.noChannels') }}</UiInline>
-        <UiButton v-if="!channels && !channelLoad.busy.value" class="secondary-button pin-dialog-action" @click="loadChannels">
-          {{ t('notifications.retryChannels') }}
-        </UiButton>
-      </UiBox>
-      <UiBox class="form-actions">
-        <UiButton class="secondary-button" :disabled="busy" @click="open = false">{{ t('common.cancel') }}</UiButton>
-        <UiButton type="submit" :disabled="busy || !body">{{ t('pinAgents.save') }}</UiButton>
+      <UiBox class="dialog-footer">
+        <UiBox class="form-actions">
+          <UiButton class="outline-button" :disabled="busy" @click="open = false">{{ t('common.cancel') }}</UiButton>
+          <UiButton type="submit" :disabled="busy || !body">{{ t('pinAgents.save') }}</UiButton>
+        </UiBox>
       </UiBox>
     </UiForm>
   </UiDialog>

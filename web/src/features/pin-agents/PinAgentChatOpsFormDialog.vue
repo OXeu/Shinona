@@ -7,10 +7,11 @@ import UiDialog from '../../shared/ui/UiDialog.vue'
 import UiInput from '../../shared/ui/UiInput.vue'
 import UiSwitch from '../../shared/ui/UiSwitch.vue'
 import UiTextarea from '../../shared/ui/UiTextarea.vue'
-import { UiBox, UiButton, UiForm, UiInline, UiSubheading } from '../../shared/ui/elements'
+import { UiBox, UiButton, UiForm, UiInline, UiSection, UiSubheading } from '../../shared/ui/elements'
 import { useAsyncAction } from '../../shared/useAsyncAction'
 import { channelKindLabels } from '../notifications/presentation'
 import { parseChatOpsIds } from './chatOpsForm'
+import PinAgentDialogHeader from './PinAgentDialogHeader.vue'
 import { pinAgentChatOpsApi } from './pinAgentChatOpsApi'
 import type { ChatOpsChannel } from './pinAgentChatOpsApi'
 import { chatOpsPermissionLabels, chatOpsTransportLabels } from './presentation'
@@ -105,96 +106,114 @@ function save() {
 <template>
   <UiDialog
     v-model="open"
-    class="pin-dialog"
+    class="pin-dialog pin-scroll-dialog"
     :label="title"
     :busy="busy"
   >
-    <UiSubheading>{{ title }}</UiSubheading>
-    <UiForm @submit.prevent="save">
-      <UiInput
-        :id="field + '-name'"
-        v-model="draft.name"
-        :label="t('pinAgents.chatops.name')"
-        maxlength="191"
-        :disabled="busy"
-        required
-      />
-      <UiBox class="pin-form-grid">
-        <UiChoiceDropdown
-          v-model="draft.provider"
-          :label="t('pinAgents.chatops.provider')"
-          :options="providerChoices"
+    <PinAgentDialogHeader :title="title" :busy="busy" @close="open = false" />
+    <UiForm class="ui-form--custom pin-dialog-form" @submit.prevent="save">
+      <UiBox class="dialog-scroll pin-dialog-body">
+        <UiInput
+          :id="field + '-name'"
+          v-model="draft.name"
+          :label="t('pinAgents.chatops.name')"
+          maxlength="191"
           :disabled="busy"
-          boundary=".pin-dialog"
+          autofocus
+          required
         />
-        <UiChoiceDropdown
-          v-model="draft.transportMode"
-          :label="t('pinAgents.chatops.transport')"
-          :options="transportChoices"
-          :disabled="busy || !isTelegram"
-          boundary=".pin-dialog"
-        />
-      </UiBox>
-      <UiInline v-if="isTelegram && !longPollEnabled" class="pin-help">{{ t('pinAgents.chatops.pollDisabled') }}</UiInline>
-      <UiInput
-        v-if="isFeishu"
-        :id="field + '-app-id'"
-        v-model="draft.appId"
-        :label="t('pinAgents.chatops.appId')"
-        :disabled="busy"
-        autocomplete="off"
-        required
-      />
-      <UiInput
-        :id="field + '-token'"
-        v-model="draft.botToken"
-        :label="t(isFeishu ? 'pinAgents.chatops.appSecret' : 'pinAgents.chatops.botToken')"
-        :placeholder="needsToken ? undefined : t('notifications.secretStored')"
-        :disabled="busy"
-        :required="needsToken"
-        type="password"
-        autocomplete="new-password"
-      />
-      <UiInput
-        :id="field + '-signing-secret'"
-        v-model="draft.signingSecret"
-        :label="t('pinAgents.chatops.signingSecret')"
-        :placeholder="canClearSigningSecret && !draft.clearSigningSecret ? t('notifications.secretStored') : undefined"
-        :disabled="busy || draft.clearSigningSecret"
-        type="password"
-        autocomplete="new-password"
-      />
-      <UiSwitch
-        v-if="canClearSigningSecret"
-        v-model="draft.clearSigningSecret"
-        :label="t('pinAgents.chatops.clearSigningSecret')"
-        :disabled="busy"
-      />
-      <UiInline :id="field + '-id-help'" class="pin-help">{{ t('pinAgents.chatops.idsHelp') }}</UiInline>
-      <UiBox class="pin-form-grid">
-        <UiTextarea
-          v-for="{ key, label } in idFields"
-          :id="field + '-' + key"
-          :key="key"
-          v-model="draft[key]"
-          :label="t(label)"
-          :aria-describedby="field + '-id-help'"
+        <UiBox class="pin-dialog-grid">
+          <UiChoiceDropdown
+            v-model="draft.provider"
+            :label="t('pinAgents.chatops.provider')"
+            :options="providerChoices"
+            :disabled="busy"
+            boundary=".pin-dialog"
+          />
+          <UiBox class="field-group">
+            <UiChoiceDropdown
+              v-model="draft.transportMode"
+              :label="t('pinAgents.chatops.transport')"
+              :options="transportChoices"
+              :disabled="busy || !isTelegram"
+              boundary=".pin-dialog"
+            />
+            <UiInline v-if="isTelegram && !longPollEnabled" class="field-help">
+              {{ t('pinAgents.chatops.pollDisabled') }}
+            </UiInline>
+          </UiBox>
+        </UiBox>
+        <UiInput
+          v-if="isFeishu"
+          :id="field + '-app-id'"
+          v-model="draft.appId"
+          :label="t('pinAgents.chatops.appId')"
           :disabled="busy"
-          rows="2"
-          spellcheck="false"
+          autocomplete="off"
+          required
         />
+        <UiInput
+          :id="field + '-token'"
+          v-model="draft.botToken"
+          :label="t(isFeishu ? 'pinAgents.chatops.appSecret' : 'pinAgents.chatops.botToken')"
+          :placeholder="needsToken ? undefined : t('notifications.secretStored')"
+          :disabled="busy"
+          :required="needsToken"
+          type="password"
+          autocomplete="new-password"
+        />
+        <UiInput
+          :id="field + '-signing-secret'"
+          v-model="draft.signingSecret"
+          :label="t('pinAgents.chatops.signingSecret')"
+          :placeholder="canClearSigningSecret && !draft.clearSigningSecret ? t('notifications.secretStored') : undefined"
+          :disabled="busy || draft.clearSigningSecret"
+          type="password"
+          autocomplete="new-password"
+        />
+        <UiSwitch
+          v-if="canClearSigningSecret"
+          v-model="draft.clearSigningSecret"
+          :label="t('pinAgents.chatops.clearSigningSecret')"
+          :disabled="busy"
+        />
+        <UiSection class="pin-dialog-section" :aria-labelledby="field + '-permission'">
+          <UiSubheading :id="field + '-permission'" class="pin-section-label">{{ t('composer.permission') }}</UiSubheading>
+          <UiBox class="field-group">
+            <UiInline :id="field + '-id-help'" class="field-help">{{ t('pinAgents.chatops.idsHelp') }}</UiInline>
+            <UiBox class="pin-dialog-grid">
+              <UiBox
+                v-for="{ key, label } in idFields"
+                :key="key"
+                :class="{ 'pin-dialog-grid-wide': key === 'adminUsers' }"
+              >
+                <UiTextarea
+                  :id="field + '-' + key"
+                  v-model="draft[key]"
+                  :label="t(label)"
+                  :aria-describedby="field + '-id-help'"
+                  :disabled="busy"
+                  rows="2"
+                  spellcheck="false"
+                />
+              </UiBox>
+            </UiBox>
+          </UiBox>
+          <UiChoiceDropdown
+            v-model="draft.permissionOverride"
+            :label="t('pinAgents.chatops.permission')"
+            :options="permissionChoices"
+            :disabled="busy"
+            boundary=".pin-dialog"
+          />
+        </UiSection>
+        <UiSwitch v-model="draft.enabled" :label="t('pinAgents.chatops.enabled')" :disabled="busy" />
       </UiBox>
-      <UiChoiceDropdown
-        v-model="draft.permissionOverride"
-        :label="t('pinAgents.chatops.permission')"
-        :options="permissionChoices"
-        :disabled="busy"
-        boundary=".pin-dialog"
-      />
-      <UiSwitch v-model="draft.enabled" :label="t('pinAgents.chatops.enabled')" :disabled="busy" />
-      <UiBox class="form-actions">
-        <UiButton class="secondary-button" :disabled="busy" @click="open = false">{{ t('common.cancel') }}</UiButton>
-        <UiButton type="submit" :disabled="busy || !valid">{{ t('pinAgents.save') }}</UiButton>
+      <UiBox class="dialog-footer">
+        <UiBox class="form-actions">
+          <UiButton class="outline-button" :disabled="busy" @click="open = false">{{ t('common.cancel') }}</UiButton>
+          <UiButton type="submit" :disabled="busy || !valid">{{ t('pinAgents.save') }}</UiButton>
+        </UiBox>
       </UiBox>
     </UiForm>
   </UiDialog>

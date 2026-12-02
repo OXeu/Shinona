@@ -218,3 +218,130 @@
 }
 
 .pin-record > .more-menu { flex: none; }
+
+.ui-dialog.pin-scroll-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  max-block-size: calc(100dvh - 2rem);
+  overflow: hidden;
+}
+
+.ui-dialog.schedule-dialog { width: min(45rem, calc(100% - 2rem)); }
+
+.pin-scroll-dialog :is(.dialog-header, .dialog-footer) { flex: none; }
+.pin-scroll-dialog .dialog-header > h2 { overflow-wrap: anywhere; }
+
+.pin-scroll-dialog .dialog-scroll {
+  min-block-size: 0;
+  padding: 3px;
+  overscroll-behavior: contain;
+}
+
+.pin-scroll-dialog > .pin-dialog-action {
+  flex: none;
+  align-self: flex-start;
+  margin-block-end: 10px;
+}
+
+.pin-dialog-form {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+}
+
+.pin-dialog-form .form-actions { margin-block-start: 0; }
+.pin-dialog-form .choice-trigger { min-block-size: var(--input-height); }
+
+.pin-dialog-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  align-items: start;
+  gap: 12px;
+}
+
+.pin-dialog-grid-wide { grid-column: 1 / -1; }
+
+.pin-section-label {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.pin-dialog-empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 24px 12px;
+  border: 1px dashed var(--border-hover);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+.pin-dialog-empty > .ui-icon {
+  color: var(--muted-icon);
+  font-size: 1.25rem;
+}
+
+.pin-record:is(.schedule-record, .chatops-record) {
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  background: var(--surface);
+  transition: border-color var(--duration-fast);
+
+  &:is(:hover, :focus-within) { border-color: var(--border-hover); }
+
+  > .pin-record-body { flex: 1 1 13rem; }
+}
+
+.pin-record-row,
+.pin-record-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pin-record-row > .ui-badge {
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.pin-record-actions {
+  justify-content: flex-end;
+  margin-inline-start: auto;
+}
+
+.pin-record.schedule-run-record {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-content: stretch;
+  padding: 10px 12px;
+  background: var(--surface);
+}
+
+.schedule-run-record time { margin-inline-start: auto; }
+
+.schedule-run-summary {
+  color: var(--foreground-soft);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.pin-channel-pill {
+  height: auto;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+
+  &:has(input:checked) {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  }
+
+  &:has(input:focus-visible) { outline: 2px solid var(--accent); }
+}

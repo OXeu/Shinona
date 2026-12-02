@@ -36,9 +36,9 @@ export function scheduleDraft(schedule?: PinAgentSchedule) {
   }
 }
 
-function nonnegativeInteger(value: string) {
+export function isScheduleInteger(value: string, minimum: number) {
   const number = Number(value)
-  return String(value).trim() !== '' && Number.isSafeInteger(number) && number >= 0
+  return String(value).trim() !== '' && Number.isSafeInteger(number) && number >= minimum
 }
 
 export function scheduleInput(draft: ReturnType<typeof scheduleDraft>, previous?: PinAgentSchedule): ScheduleInput | undefined {
@@ -47,7 +47,7 @@ export function scheduleInput(draft: ReturnType<typeof scheduleDraft>, previous?
   const prompt = draft.prompt.trim()
   if (!name || !prompt || !isTimeZone(timezone.trim())) return
   if (Array.from(name).length > 80 || Array.from(prompt).length > 4000) return
-  if (![draft.timeoutSeconds, draft.maxRuns].every(nonnegativeInteger)) return
+  if (![draft.timeoutSeconds, draft.maxRuns].every(value => isScheduleInteger(value, 0))) return
 
   const timing = scheduleTiming(draft, previous)
   if (!timing) return
@@ -67,8 +67,7 @@ function scheduleTiming(draft: ReturnType<typeof scheduleDraft>, previous?: PinA
   }
 
   if (draft.timing === 'delay') {
-    const delaySeconds = Number(draft.delaySeconds)
-    return Number.isSafeInteger(delaySeconds) && delaySeconds > 0 ? { delaySeconds } : undefined
+    return isScheduleInteger(draft.delaySeconds, 1) ? { delaySeconds: Number(draft.delaySeconds) } : undefined
   }
 
   if (previous?.kind === 'once' && draft.runAt === localDateTime(previous.runAt) && previous.runAt) return {}

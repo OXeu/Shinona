@@ -13,14 +13,15 @@ import UiMoreMenu from '../../shared/ui/UiMoreMenu.vue'
 import UiSpinner from '../../shared/ui/UiSpinner.vue'
 import UiSwitch from '../../shared/ui/UiSwitch.vue'
 import UiTip from '../../shared/ui/UiTip.vue'
-import { UiBox, UiButton, UiInline, UiList, UiListItem, UiSubheading } from '../../shared/ui/elements'
+import { UiBox, UiButton, UiInline, UiList, UiListItem } from '../../shared/ui/elements'
 import { useAsyncAction } from '../../shared/useAsyncAction'
 import type { PinAgent } from './pinAgentApi'
 import { pinAgentScheduleApi } from './pinAgentScheduleApi'
 import type { PinAgentSchedule } from './pinAgentScheduleApi'
+import PinAgentDialogHeader from './PinAgentDialogHeader.vue'
 import PinAgentScheduleFormDialog from './PinAgentScheduleFormDialog.vue'
 import PinAgentScheduleRunsDialog from './PinAgentScheduleRunsDialog.vue'
-import { scheduleStatus, scheduleSummary } from './schedulePresentation'
+import { scheduleStatus, scheduleStatusTone, scheduleSummary } from './schedulePresentation'
 
 const props = defineProps<{ agent: PinAgent }>()
 const open = defineModel<boolean>({ required: true })
@@ -104,50 +105,52 @@ onMounted(load)
 <template>
   <UiDialog
     v-model="open"
-    class="pin-dialog schedule-dialog"
+    class="pin-dialog pin-scroll-dialog schedule-dialog"
     :label="t('schedules.title')"
     :busy="busy"
   >
-    <UiSubheading>{{ t('schedules.title') }}</UiSubheading>
-    <UiBox class="pin-dialog-body">
+    <PinAgentDialogHeader :title="t('schedules.title')" :busy="busy" @close="open = false">
+      <UiIconButton
+        icon="refresh-line"
+        :label="t('schedules.refresh')"
+        :disabled="busy"
+        @click="load"
+      />
+    </PinAgentDialogHeader>
+    <UiButton class="outline-button pin-dialog-action" :disabled="busy || !schedules" @click="edit()">
+      <UiIcon name="add-line" /> {{ t('schedules.create') }}
+    </UiButton>
+    <UiBox class="dialog-scroll pin-dialog-body">
       <UiTip v-if="!enabled" tone="info" icon="information-line">{{ t('schedules.enableHint') }}</UiTip>
-      <UiBox class="schedule-actions">
-        <UiButton class="secondary-button pin-dialog-action" :disabled="busy || !schedules" @click="edit()">
-          <UiIcon name="add-line" /> {{ t('schedules.create') }}
-        </UiButton>
-        <UiIconButton
-          icon="refresh-line"
-          :label="t('schedules.refresh')"
-          :disabled="busy"
-          @click="load"
-        />
-      </UiBox>
-
       <UiList v-if="schedules?.length" class="pin-records">
         <UiListItem v-for="entry in schedules" :key="entry.id" class="pin-record schedule-record">
           <UiBox class="pin-record-body">
-            <UiBox class="schedule-heading">
+            <UiBox class="pin-record-row">
               <UiInline class="pin-record-name">{{ entry.name }}</UiInline>
-              <UiInline class="schedule-state" :data-enabled="entry.enabled">
+              <UiInline class="ui-badge" :data-tone="entry.enabled ? 'success' : 'muted'">
                 {{ t(entry.enabled ? 'schedules.active' : 'schedules.paused') }}
               </UiInline>
+              <UiInline class="ui-badge ui-badge--mono">{{ scheduleSummary(entry) }}</UiInline>
             </UiBox>
-            <UiInline class="pin-help">{{ scheduleSummary(entry) }}</UiInline>
-            <UiInline class="pin-help">
-              {{ entry.nextRunAt ? t('schedules.nextRun', { time: formatTime(entry.nextRunAt) }) : t('schedules.noNextRun') }}
-            </UiInline>
-            <UiInline class="pin-help">{{ t('schedules.lastStatus', { status: scheduleStatus(entry.lastStatus) }) }}</UiInline>
-            <UiInline v-if="entry.lastError" class="pin-help">{{ entry.lastError }}</UiInline>
+            <UiBox class="pin-record-row">
+              <UiInline class="pin-help">
+                {{ entry.nextRunAt ? t('schedules.nextRun', { time: formatTime(entry.nextRunAt) }) : t('schedules.noNextRun') }}
+              </UiInline>
+              <UiInline class="ui-badge" :data-tone="scheduleStatusTone(entry.lastStatus)">
+                {{ t('schedules.lastStatus', { status: scheduleStatus(entry.lastStatus) }) }}
+              </UiInline>
+            </UiBox>
+            <UiInline v-if="entry.lastError" class="field-error">{{ entry.lastError }}</UiInline>
           </UiBox>
-          <UiBox class="schedule-actions">
+          <UiBox class="pin-record-actions">
             <UiSwitch
-              compact
+              bare
               :model-value="entry.enabled"
               :label="t('schedules.enabledFor', { name: entry.name })"
               :disabled="busy"
               @update:model-value="toggle(entry, $event)"
             />
-            <UiButton class="secondary-button" :disabled="busy || !enabled" @click="run(entry)">
+            <UiButton class="outline-button compact-button" :disabled="busy || !enabled" @click="run(entry)">
               {{ t('schedules.runNow') }}
             </UiButton>
             <UiMoreMenu :label="t('pinAgents.actionsFor', { name: entry.name })" boundary=".schedule-dialog" :disabled="busy">
@@ -166,13 +169,15 @@ onMounted(load)
           </UiBox>
         </UiListItem>
       </UiList>
-      <UiInline v-else-if="schedules" class="pin-help">{{ t('schedules.empty') }}</UiInline>
+      <UiBox v-else-if="schedules" class="pin-dialog-empty">
+        <UiIcon name="time-line" />
+        <UiInline>{{ t('schedules.empty') }}</UiInline>
+      </UiBox>
       <UiSpinner v-else-if="busy" />
       <UiInline v-else class="pin-help">{{ t('schedules.loadFailed') }}</UiInline>
-
-      <UiBox class="form-actions">
-        <UiButton class="secondary-button" :disabled="busy" @click="open = false">{{ t('common.close') }}</UiButton>
-      </UiBox>
+    </UiBox>
+    <UiBox class="dialog-footer">
+      <UiButton class="outline-button" :disabled="busy" @click="open = false">{{ t('common.close') }}</UiButton>
     </UiBox>
   </UiDialog>
   <PinAgentScheduleFormDialog
@@ -197,25 +202,3 @@ onMounted(load)
     @confirm="remove"
   />
 </template>
-
-<style lang="less" scoped>
-.ui-dialog.schedule-dialog { width: min(45rem, calc(100% - 2rem)); }
-.schedule-record { flex-wrap: wrap; }
-.schedule-record > .pin-record-body { flex: 1 1 12rem; }
-.schedule-heading,
-.schedule-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-.schedule-actions .ui-switch { width: auto; }
-.schedule-state {
-  padding: 1px 7px;
-  border-radius: var(--radius-full);
-  color: var(--muted);
-  background: var(--selection-bg);
-  font-size: 0.75rem;
-}
-.schedule-state[data-enabled='true'] { color: var(--success); }
-</style>
