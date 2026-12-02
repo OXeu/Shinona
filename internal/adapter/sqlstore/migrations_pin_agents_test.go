@@ -10,13 +10,14 @@ import (
 
 	"github.com/OXeu/shinona/internal/adapter/sqlstore/schema"
 	"github.com/OXeu/shinona/internal/dbtest"
+	"github.com/OXeu/shinona/internal/pinagent"
 )
 
 func TestPinAgentVersion7Migration(t *testing.T) {
 	ctx := t.Context()
 	dsn := dbtest.EmptyDSN(t)
 	tables := slices.Concat(schema.PinAgentTables, schema.PinAgentTargetTables)
-	preparePinAgentMigration(t, dsn, 6, tables, func(old *Database) {
+	preparePinAgentMigration(t, dsn, 6, slices.Concat(tables, schema.AutomationTables), func(old *Database) {
 		seedAccounts(t, old, pinOwner)
 		newSession(t, old, pinOwner, "legacy")
 	})
@@ -44,6 +45,28 @@ func TestPinAgentVersion8Migration(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertTargetIDs(t, migrated.PinAgents, sourceID, "legacy-target")
+}
+
+func TestAutomationVersion9Migration(t *testing.T) {
+	dsn := dbtest.EmptyDSN(t)
+	var agent pinagent.Agent
+	preparePinAgentMigration(t, dsn, 8, schema.AutomationTables, func(old *Database) {
+		agent = createTestPin(t, old)
+		createTargetTestPin(t, old.PinAgents, pinOwner, "retained-target")
+		if err := old.PinAgents.SetA2ATargetAgent(t.Context(), pinOwner, agent.ID, "retained-target", true); err != nil {
+			t.Fatal(err)
+		}
+	})
+	migrated := openPinStore(t, dsn)
+	assertStepRuntimeVersion(t, migrated.db)
+	assertMigratedPinAgentTables(t, migrated.db, schema.AutomationTables)
+	assertTargetIDs(t, migrated.PinAgents, agent.ID, "retained-target")
+	_, err := migrated.PinAgents.CreateSchedule(t.Context(), pinagent.Schedule{
+		ID: "first-schedule", OwnerID: agent.OwnerID, PinAgentID: agent.ID, Name: "First schedule",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 }
 
 func assertMigratedPinAgentTables(t *testing.T, db *gorm.DB, tables []schema.Table) {

@@ -15,7 +15,7 @@ import (
 	"github.com/OXeu/shinona/internal/run"
 )
 
-// PinAgentStore persists Pin Agents and their A2A and webhook records.
+// PinAgentStore persists Pin Agents and their A2A, webhook, and automation records.
 type PinAgentStore struct{ pools }
 
 var (

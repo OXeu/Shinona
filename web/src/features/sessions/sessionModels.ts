@@ -38,6 +38,9 @@ export interface SystemMessage {
   contentType?: string
   callCount?: number
   maxCalls?: number
+  scheduleId?: string
+  scheduleName?: string
+  scheduleRunId?: string
   pathHops?: string[]
 }
 
@@ -119,6 +122,8 @@ export interface ComposerRunOptions {
   arrowJs: boolean
   a2a?: boolean
   webhook?: boolean
+  schedule?: boolean
+  notify?: boolean
   tools?: string[]
   customTools?: boolean
   systemPrompt?: string

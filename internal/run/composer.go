@@ -12,19 +12,21 @@ import (
 )
 
 const (
-	MaxImageBytes = 4 << 20
-	MaxImages     = 4
-	MaxModelBytes = 256
-	ReadOnly      = "READ_ONLY"
-	Workspace     = "WORKSPACE"
-	PluginArrowJS = "arrow_js"
-	PluginA2A     = "a2a"
-	PluginWebhook = "webhook"
+	MaxImageBytes  = 4 << 20
+	MaxImages      = 4
+	MaxModelBytes  = 256
+	ReadOnly       = "READ_ONLY"
+	Workspace      = "WORKSPACE"
+	PluginArrowJS  = "arrow_js"
+	PluginA2A      = "a2a"
+	PluginWebhook  = "webhook"
+	PluginSchedule = "schedule"
+	PluginNotify   = "notify"
 )
 
 var (
 	BuiltinTools   = []string{"read", "write", "bash"}
-	BuiltinPlugins = []string{PluginArrowJS, PluginA2A, PluginWebhook}
+	BuiltinPlugins = []string{PluginArrowJS, PluginA2A, PluginWebhook, PluginSchedule, PluginNotify}
 
 	ErrImages     = errors.New("attach up to four PNG, JPEG, or WebP images totaling at most 4 MiB")
 	ErrOptions    = errors.New("invalid composer options")
@@ -51,6 +53,8 @@ type Options struct {
 	CustomTools  bool     `json:"customTools,omitzero"`
 	A2A          bool     `json:"a2a,omitzero"`
 	Webhook      bool     `json:"webhook,omitzero"`
+	Schedule     bool     `json:"schedule,omitzero"`
+	Notify       bool     `json:"notify,omitzero"`
 }
 
 // NormalizeTools keeps supported tools in selection order, once per name.

@@ -7,7 +7,7 @@ import (
 )
 
 type SystemMessage struct {
-	Kind          string   `json:"kind"` // "webhook", "webhook-destroyed", "a2a", or "notice".
+	Kind          string   `json:"kind"` // "webhook", "webhook-destroyed", "a2a", "schedule", or "notice".
 	Title         string   `json:"title,omitempty"`
 	Reason        string   `json:"reason,omitempty"`
 	Source        string   `json:"source,omitempty"`
@@ -21,6 +21,9 @@ type SystemMessage struct {
 	ContentType   string   `json:"contentType,omitempty"`
 	CallCount     int64    `json:"callCount,omitempty"`
 	MaxCalls      int64    `json:"maxCalls,omitempty"`
+	ScheduleID    string   `json:"scheduleId,omitempty"`
+	ScheduleName  string   `json:"scheduleName,omitempty"`
+	ScheduleRunID string   `json:"scheduleRunId,omitempty"`
 	PathHops      []string `json:"pathHops,omitempty"`
 }
 
@@ -46,12 +49,16 @@ func FormatSystemMessageXML(msg *SystemMessage, body string) string {
 		ContentType   string   `xml:"content_type,attr,omitempty"`
 		CallCount     string   `xml:"call_count,attr,omitempty"`
 		MaxCalls      string   `xml:"max_calls,attr,omitempty"`
+		ScheduleID    string   `xml:"schedule_id,attr,omitempty"`
+		ScheduleName  string   `xml:"schedule_name,attr,omitempty"`
+		ScheduleRunID string   `xml:"schedule_run_id,attr,omitempty"`
 		Body          string   `xml:",chardata"`
 	}{
 		Kind: cmp.Or(message.Kind, "notice"), Title: message.Title, Reason: message.Reason, Source: message.Source,
 		WebhookID: message.WebhookID, WebhookName: message.WebhookName, Caller: message.Caller,
 		CallerAgentID: message.CallerAgentID, TaskID: message.TaskID, Method: message.Method,
 		Path: message.Path, ContentType: message.ContentType, Body: body,
+		ScheduleID: message.ScheduleID, ScheduleName: message.ScheduleName, ScheduleRunID: message.ScheduleRunID,
 	}
 	if message.CallCount > 0 || message.MaxCalls > 0 {
 		element.CallCount = strconv.FormatInt(message.CallCount, 10)

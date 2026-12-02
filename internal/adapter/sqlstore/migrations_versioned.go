@@ -25,6 +25,10 @@ func migratePinAgentTargetTables(db *gorm.DB, dialect schema.Dialect) error {
 	return migrateTables(db, dialect, schema.PinAgentTargetTables)
 }
 
+func migrateAutomationTables(db *gorm.DB, dialect schema.Dialect) error {
+	return migrateTables(db, dialect, schema.AutomationTables)
+}
+
 func migrateVersioned(db *gorm.DB, migrations []func(*gorm.DB) error, createTable string) error {
 	return db.Connection(func(conn *gorm.DB) (err error) {
 		unlock, err := acquireMigrationLock(conn)

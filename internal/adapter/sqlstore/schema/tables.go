@@ -1,5 +1,7 @@
 package schema
 
+import "slices"
+
 var RunStepColumns = []Column{
 	{Name: "step_index", Kind: KindInteger},
 	{Name: "lease_owner", Kind: KindText, Size: 191},
@@ -22,7 +24,7 @@ var RunStoredBytes = Column{Name: "stored_bytes", Kind: KindInteger, Stored: tru
 
 var RunLeaseIndex = []string{"status", "lease_expires_at"}
 
-var Tables = append(append([]Table{
+var Tables = slices.Concat([]Table{
 	{
 		Name: "account_avatars",
 		Columns: []Column{
@@ -294,4 +296,4 @@ var Tables = append(append([]Table{
 		},
 		PrimaryKey: []string{"id"},
 	},
-}, PinAgentTables...), PinAgentTargetTables...)
+}, PinAgentTables, PinAgentTargetTables, AutomationTables)

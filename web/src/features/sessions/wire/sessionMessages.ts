@@ -8,8 +8,10 @@ import type {
 
 export function decodeRunOptions(options: RunOptions | undefined): ComposerRunOptions | null {
   if (!options) return null
-  const { model, permission, thinking, mcpServers, arrowJs, a2a, webhook, tools, customTools, systemPrompt } = options
-  return { model, permission, thinking, mcpServers, arrowJs, a2a, webhook, tools, customTools, systemPrompt }
+  const {
+    model, permission, thinking, mcpServers, arrowJs, a2a, webhook, schedule, notify, tools, customTools, systemPrompt,
+  } = options
+  return { model, permission, thinking, mcpServers, arrowJs, a2a, webhook, schedule, notify, tools, customTools, systemPrompt }
 }
 
 export function decodeSessionSummary(message: SessionMessage): SessionSummary {
@@ -34,12 +36,13 @@ export function decodeTurn(message: TurnMessage): Turn {
 
 function decodeSystemMessage(message: SystemMessageWire): SystemMessage {
   const { kind, title, reason, source, webhookId, webhookName, caller, callerAgentId, taskId, method, path, contentType } = message
-  const { callCount, maxCalls } = message
+  const { callCount, maxCalls, scheduleId, scheduleName, scheduleRunId } = message
   return {
     kind, title: title || undefined, reason: reason || undefined, source: source || undefined,
     webhookId: webhookId || undefined, webhookName: webhookName || undefined,
     caller: caller || undefined, callerAgentId: callerAgentId || undefined, taskId: taskId || undefined,
     method: method || undefined, path: path || undefined, contentType: contentType || undefined,
+    scheduleId: scheduleId || undefined, scheduleName: scheduleName || undefined, scheduleRunId: scheduleRunId || undefined,
     ...(callCount > 0n || maxCalls > 0n ? { callCount: Number(callCount), maxCalls: Number(maxCalls) } : {}),
   }
 }

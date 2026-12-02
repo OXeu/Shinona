@@ -28,6 +28,8 @@ message RunOptions {
   repeated string tools = 9;
   bool custom_tools = 10;
   string system_prompt = 11;
+  bool schedule = 12;
+  bool notify = 13;
 }
 
 message SandboxSettings {
@@ -71,6 +73,9 @@ message SystemMessage {
   string content_type = 12;
   int64 call_count = 13;
   int64 max_calls = 14;
+  string schedule_id = 15;
+  string schedule_name = 16;
+  string schedule_run_id = 17;
 }
 
 message TokenUsage {

@@ -1,4 +1,4 @@
-// Package pinagent defines persistent agents and their A2A and webhook records.
+// Package pinagent defines persistent agents and their A2A, webhook, and automation records.
 package pinagent
 
 import (
@@ -50,6 +50,7 @@ func (a Agent) RunOptions() run.Options {
 	return run.Options{
 		CustomTools: true, Tools: slices.Clone(a.EnabledTools), MCPServers: slices.Clone(a.MCPServers),
 		ArrowJS: a.HasPlugin(run.PluginArrowJS), A2A: a.HasPlugin(run.PluginA2A), Webhook: a.HasPlugin(run.PluginWebhook),
+		Schedule: a.HasPlugin(run.PluginSchedule), Notify: a.HasPlugin(run.PluginNotify),
 		SystemPrompt: a.SystemPrompt, Model: a.Model, Thinking: a.Thinking, Permission: run.Workspace,
 	}
 }

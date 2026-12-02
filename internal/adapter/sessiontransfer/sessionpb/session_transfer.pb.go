@@ -242,6 +242,8 @@ type RunOptions struct {
 	Tools         []string               `protobuf:"bytes,9,rep,name=tools,proto3" json:"tools,omitempty"`
 	CustomTools   bool                   `protobuf:"varint,10,opt,name=custom_tools,json=customTools,proto3" json:"custom_tools,omitempty"`
 	SystemPrompt  string                 `protobuf:"bytes,11,opt,name=system_prompt,json=systemPrompt,proto3" json:"system_prompt,omitempty"`
+	Schedule      bool                   `protobuf:"varint,12,opt,name=schedule,proto3" json:"schedule,omitempty"`
+	Notify        bool                   `protobuf:"varint,13,opt,name=notify,proto3" json:"notify,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -344,6 +346,20 @@ func (x *RunOptions) GetSystemPrompt() string {
 		return x.SystemPrompt
 	}
 	return ""
+}
+
+func (x *RunOptions) GetSchedule() bool {
+	if x != nil {
+		return x.Schedule
+	}
+	return false
+}
+
+func (x *RunOptions) GetNotify() bool {
+	if x != nil {
+		return x.Notify
+	}
+	return false
 }
 
 type SandboxSettings struct {
@@ -594,6 +610,9 @@ type SystemMessage struct {
 	ContentType   string                 `protobuf:"bytes,12,opt,name=content_type,json=contentType,proto3" json:"content_type,omitempty"`
 	CallCount     int64                  `protobuf:"varint,13,opt,name=call_count,json=callCount,proto3" json:"call_count,omitempty"`
 	MaxCalls      int64                  `protobuf:"varint,14,opt,name=max_calls,json=maxCalls,proto3" json:"max_calls,omitempty"`
+	ScheduleId    string                 `protobuf:"bytes,15,opt,name=schedule_id,json=scheduleId,proto3" json:"schedule_id,omitempty"`
+	ScheduleName  string                 `protobuf:"bytes,16,opt,name=schedule_name,json=scheduleName,proto3" json:"schedule_name,omitempty"`
+	ScheduleRunId string                 `protobuf:"bytes,17,opt,name=schedule_run_id,json=scheduleRunId,proto3" json:"schedule_run_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -724,6 +743,27 @@ func (x *SystemMessage) GetMaxCalls() int64 {
 		return x.MaxCalls
 	}
 	return 0
+}
+
+func (x *SystemMessage) GetScheduleId() string {
+	if x != nil {
+		return x.ScheduleId
+	}
+	return ""
+}
+
+func (x *SystemMessage) GetScheduleName() string {
+	if x != nil {
+		return x.ScheduleName
+	}
+	return ""
+}
+
+func (x *SystemMessage) GetScheduleRunId() string {
+	if x != nil {
+		return x.ScheduleRunId
+	}
+	return ""
 }
 
 type TokenUsage struct {
@@ -1583,7 +1623,7 @@ const file_session_transfer_proto_rawDesc = "" +
 	"\x06pinned\x18\a \x01(\bR\x06pinned\x12\x16\n" +
 	"\x06active\x18\b \x01(\bR\x06active\x12\x16\n" +
 	"\x06unread\x18\t \x01(\bR\x06unreadB\r\n" +
-	"\v_project_id\"\xaa\x02\n" +
+	"\v_project_id\"\xde\x02\n" +
 	"\n" +
 	"RunOptions\x12\x14\n" +
 	"\x05model\x18\x01 \x01(\tR\x05model\x12\x1e\n" +
@@ -1599,7 +1639,9 @@ const file_session_transfer_proto_rawDesc = "" +
 	"\x05tools\x18\t \x03(\tR\x05tools\x12!\n" +
 	"\fcustom_tools\x18\n" +
 	" \x01(\bR\vcustomTools\x12#\n" +
-	"\rsystem_prompt\x18\v \x01(\tR\fsystemPromptJ\x04\b\x05\x10\x06\"]\n" +
+	"\rsystem_prompt\x18\v \x01(\tR\fsystemPrompt\x12\x1a\n" +
+	"\bschedule\x18\f \x01(\bR\bschedule\x12\x16\n" +
+	"\x06notify\x18\r \x01(\bR\x06notifyJ\x04\b\x05\x10\x06\"]\n" +
 	"\x0fSandboxSettings\x12\x1c\n" +
 	"\tavailable\x18\x01 \x03(\tR\tavailable\x12\x1f\n" +
 	"\bselected\x18\x02 \x01(\tH\x00R\bselected\x88\x01\x01B\v\n" +
@@ -1630,7 +1672,7 @@ const file_session_transfer_proto_rawDesc = "" +
 	"\x06system\x18\x12 \x01(\v2\".shinona.sessions.v1.SystemMessageH\x02R\x06system\x88\x01\x01B\t\n" +
 	"\a_policyB\r\n" +
 	"\v_started_atB\t\n" +
-	"\a_system\"\x8f\x03\n" +
+	"\a_system\"\xfd\x03\n" +
 	"\rSystemMessage\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x16\n" +
@@ -1648,7 +1690,11 @@ const file_session_transfer_proto_rawDesc = "" +
 	"\fcontent_type\x18\f \x01(\tR\vcontentType\x12\x1d\n" +
 	"\n" +
 	"call_count\x18\r \x01(\x03R\tcallCount\x12\x1b\n" +
-	"\tmax_calls\x18\x0e \x01(\x03R\bmaxCalls\"R\n" +
+	"\tmax_calls\x18\x0e \x01(\x03R\bmaxCalls\x12\x1f\n" +
+	"\vschedule_id\x18\x0f \x01(\tR\n" +
+	"scheduleId\x12#\n" +
+	"\rschedule_name\x18\x10 \x01(\tR\fscheduleName\x12&\n" +
+	"\x0fschedule_run_id\x18\x11 \x01(\tR\rscheduleRunId\"R\n" +
 	"\n" +
 	"TokenUsage\x12\x14\n" +
 	"\x05input\x18\x01 \x01(\x05R\x05input\x12\x16\n" +

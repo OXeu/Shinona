@@ -14,7 +14,8 @@ func TestFormatSystemMessageXML(t *testing.T) {
 	message := SystemMessage{
 		Kind: injection, Title: injection, Reason: injection, Source: injection, WebhookID: injection,
 		WebhookName: injection, Caller: injection, CallerAgentID: injection, TaskID: injection,
-		Method: injection, Path: injection, ContentType: injection, CallCount: 1, PathHops: []string{"private-hop"},
+		Method: injection, Path: injection, ContentType: injection, CallCount: 1,
+		ScheduleID: injection, ScheduleName: injection, ScheduleRunID: injection, PathHops: []string{"private-hop"},
 	}
 	encoded := FormatSystemMessageXML(&message, injection)
 	if strings.Count(encoded, "</system-message>") != 1 || strings.Contains(encoded, "private-hop") {
@@ -39,6 +40,7 @@ func TestFormatSystemMessageXML(t *testing.T) {
 	want := map[string]string{"type": injection, "call_count": "1", "max_calls": "0"}
 	for _, attr := range []string{
 		"title", "reason", "source", "webhook_id", "webhook_name", "caller", "caller_agent_id", "task_id", "method", "path", "content_type",
+		"schedule_id", "schedule_name", "schedule_run_id",
 	} {
 		want[attr] = injection
 	}
@@ -53,7 +55,7 @@ func TestFormatSystemMessageXML(t *testing.T) {
 }
 
 func TestFormatSystemMessageKinds(t *testing.T) {
-	for _, kind := range []string{"webhook", "webhook-destroyed", "a2a", "notice", ""} {
+	for _, kind := range []string{"webhook", "webhook-destroyed", "a2a", "schedule", "notice", ""} {
 		want := kind
 		if want == "" {
 			want = "notice"

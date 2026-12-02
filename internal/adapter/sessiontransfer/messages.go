@@ -27,7 +27,7 @@ func RunOptions(options *run.Options) *sessionpb.RunOptions {
 	return &sessionpb.RunOptions{Model: options.Model, Permission: options.Permission,
 		Thinking: options.Thinking, McpServers: options.SelectedMCPServers(), ArrowJs: options.ArrowJS,
 		A2A: options.A2A, Webhook: options.Webhook, Tools: options.Tools, CustomTools: options.CustomTools,
-		SystemPrompt: options.SystemPrompt}
+		SystemPrompt: options.SystemPrompt, Schedule: options.Schedule, Notify: options.Notify}
 }
 
 func Turn(item run.Run) *sessionpb.Turn {
@@ -66,6 +66,7 @@ func systemMessage(message *run.SystemMessage) *sessionpb.SystemMessage {
 		WebhookId: message.WebhookID, WebhookName: message.WebhookName, Caller: message.Caller,
 		CallerAgentId: message.CallerAgentID, TaskId: message.TaskID, Method: message.Method,
 		Path: message.Path, ContentType: message.ContentType, CallCount: message.CallCount, MaxCalls: message.MaxCalls,
+		ScheduleId: message.ScheduleID, ScheduleName: message.ScheduleName, ScheduleRunId: message.ScheduleRunID,
 	}
 }
 
@@ -78,6 +79,7 @@ func DecodeSystemMessage(message *sessionpb.SystemMessage) *run.SystemMessage {
 		WebhookID: message.WebhookId, WebhookName: message.WebhookName, Caller: message.Caller,
 		CallerAgentID: message.CallerAgentId, TaskID: message.TaskId, Method: message.Method,
 		Path: message.Path, ContentType: message.ContentType, CallCount: message.CallCount, MaxCalls: message.MaxCalls,
+		ScheduleID: message.ScheduleId, ScheduleName: message.ScheduleName, ScheduleRunID: message.ScheduleRunId,
 	}
 }
 
