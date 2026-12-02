@@ -1,5 +1,6 @@
-import { apiJSON } from '../../shared/http'
+import { apiForm, apiJSON, request } from '../../shared/http'
 import { apiPeekJSON } from '../../shared/sandboxPeek'
+import { readPreviewText } from './filePreview'
 
 export type RepositoryView = 'changes' | 'files' | 'history'
 
@@ -47,6 +48,40 @@ export interface WorkspacePreview {
 
 function workspacePath(sessionId: string) {
   return '/sessions/' + encodeURIComponent(sessionId) + '/workspace'
+}
+
+export function saveWorkspaceFile(sessionId: string, path: string, content: string, signal?: AbortSignal) {
+  return apiJSON<{ path: string }>(workspacePath(sessionId) + '/file', 'PUT', signal, { path, content })
+}
+
+export function uploadWorkspaceFile(sessionId: string, dir: string, file: File, extract: boolean, signal?: AbortSignal) {
+  const body = new FormData()
+  body.set('dir', dir)
+  body.set('extract', String(extract))
+  body.set('file', file)
+  return apiForm<{ paths: string[] }>(workspacePath(sessionId) + '/upload', body, signal)
+}
+
+export function createWorkspaceDirectory(sessionId: string, path: string, signal?: AbortSignal) {
+  return apiJSON<{ path: string }>(workspacePath(sessionId) + '/mkdir', 'POST', signal, { path })
+}
+
+export function deleteWorkspacePath(sessionId: string, path: string, signal?: AbortSignal) {
+  return apiJSON<void>(workspacePath(sessionId) + '/file?' + new URLSearchParams({ path }), 'DELETE', signal)
+}
+
+export function workspaceRawUrl(sessionId: string, path: string, download = false) {
+  const query = new URLSearchParams({ path })
+  if (download) query.set('download', '1')
+  return '/api/v1' + workspacePath(sessionId) + '/raw?' + query
+}
+
+export function workspaceArchiveUrl(sessionId: string, path: string) {
+  return '/api/v1' + workspacePath(sessionId) + '/archive?' + new URLSearchParams({ path })
+}
+
+export async function fetchWorkspaceRawText(sessionId: string, path: string, signal?: AbortSignal) {
+  return readPreviewText(await request(workspaceRawUrl(sessionId, path), undefined, signal, 'GET', 'no-store'))
 }
 
 export const workspaceApi = {

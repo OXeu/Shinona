@@ -2,6 +2,7 @@
 import { defineAsyncComponent } from 'vue'
 
 const AgentRichContent = defineAsyncComponent(() => import('./AgentRichContent.vue'))
+const ArtifactCard = defineAsyncComponent(() => import('./ArtifactCard.vue'))
 </script>
 
 <script setup lang="ts">
@@ -20,6 +21,7 @@ import type { IconName } from '../../shared/ui/icons'
 import AgentActivityLabel from './AgentActivityLabel.vue'
 import AgentToolCall from './AgentToolCall.vue'
 import { activityCategories, activityIcons, hasSettled, messageChunks } from './agentMessageParts'
+import { parseArtifactPart } from './artifactPart'
 import type { Turn, TurnPart } from './sessionModels'
 import type { TurnRevealState } from './transcriptPacer'
 
@@ -59,6 +61,7 @@ const elapsed = computed(() => {
   return t('chat.processDuration', { minutes: formatNumber(Math.floor(seconds / 60)), seconds: formatNumber(seconds % 60) })
 })
 const displayedChunks = computed(() => chunks.value.map((chunk) => {
+  if (chunk.kind === 'artifact') return { ...chunk, artifact: parseArtifactPart(chunk.part) }
   if (chunk.kind !== 'process') return chunk
   const active = !hasSettled(props.turn) && chunk === chunks.value.at(-1)
   const summary: { text: string; icon: IconName } = completed.value && chunk === lastProcess.value
@@ -125,6 +128,15 @@ function copy() {
           :payload="chunk.part.output ?? ''"
           :summary="chunk.part.text ?? ''"
         />
+        <template v-else-if="chunk.kind === 'artifact'">
+          <ArtifactCard
+            v-if="chunk.artifact"
+            :key="chunk.artifact.id"
+            :artifact="chunk.artifact"
+            :class="{ 'agent-chunk-enter': isEntering(chunk.part.index) }"
+          />
+          <UiInline v-else>{{ t('artifact.invalid') }}</UiInline>
+        </template>
         <UiBox v-else-if="chunk.kind === 'process'" :class="{ 'agent-chunk-enter': isEntering(chunk.index) }">
           <UiButton
             class="agent-process-toggle"

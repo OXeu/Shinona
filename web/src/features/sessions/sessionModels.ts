@@ -78,7 +78,7 @@ interface ContextUsage {
 }
 
 export interface TurnPart {
-  kind: 'text' | 'thinking' | 'tool' | 'failure' | 'ui'
+  kind: 'text' | 'thinking' | 'tool' | 'failure' | 'ui' | 'artifact'
   text?: string
   tool?: string
   input?: string

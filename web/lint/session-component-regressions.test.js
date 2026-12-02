@@ -15,6 +15,7 @@ const featuresDir = join(webDir, 'src/features')
 const mountedComponents = {
   SessionActionDialog: 'sessions',
   WorkspaceFiles: 'workspace',
+  WorkspaceFileRow: 'workspace',
   WorkspaceChanges: 'workspace',
 }
 
@@ -178,6 +179,8 @@ test('workspace Files and Changes use the same icon for each file extension', t 
     'config.toml': 'braces-line',
     'config.xml': 'braces-line',
     'README.md': 'markdown-line',
+    'report.csv': 'file-excel-2-line',
+    'report.pdf': 'file-pdf-2-line',
     'image.avif': 'image-line',
     'favicon.ico': 'image-line',
     'program.c': 'file-code-line',
@@ -185,7 +188,7 @@ test('workspace Files and Changes use the same icon for each file extension', t 
     unknown: 'file-text-line',
   }
   const entries = Object.keys(expectedIcons).map(name => ({ path: name, name, directory: false, status: 'M' }))
-  const files = mount(t, WorkspaceFiles, { files: { entries }, folder: '.', root: '.', busy: false })
+  const files = mount(t, WorkspaceFiles, { sessionId: 'session', files: { entries }, folder: '.', root: '.', busy: false })
   const changes = mount(t, WorkspaceChanges, { changes: { entries }, busy: false, commitBlocked: false })
   t.after(() => Reflect.deleteProperty(globalThis, 'HTMLElement'))
   function icons(view, rowClass, iconClass) {

@@ -21,6 +21,7 @@ import type { WorkspaceInspection } from './workspaceInspection'
 const props = defineProps<RepositoryProps>()
 const emit = defineEmits<{ unauthorized: [] }>()
 const changesPanel = useTemplateRef('changesPanel')
+const inspectionPanel = useTemplateRef('inspectionPanel')
 const { changes, history, files, folder, root, loading, mutating, loadMessage, state, refreshDisabled, restart, browse, setRoot, commit } =
   useWorkspaceRepository(props, {
     unauthorized: () => emit('unauthorized'),
@@ -47,26 +48,40 @@ function inspectFile(path: string) {
   inspect({ title: path, path, diff: false })
 }
 
-async function closeInspection(restoreFocus = false) {
-  const trigger = inspectionTrigger
-  inspection.value = undefined
-  inspectionTrigger = undefined
-  if (restoreFocus) {
-    await nextTick()
-    trigger?.focus({ preventScroll: true })
-  }
+function confirmInspectionLeave(action: () => void) {
+  if (inspectionPanel.value) inspectionPanel.value.confirmLeave(action)
+  else action()
 }
 
-defineExpose({ inspection, closeInspection, refresh: restart, refreshDisabled })
+function closeInspection(restoreFocus = false, onClosed?: () => void) {
+  confirmInspectionLeave(() => {
+    const trigger = inspectionTrigger
+    inspection.value = undefined
+    inspectionTrigger = undefined
+    onClosed?.()
+    if (restoreFocus) void nextTick(() => trigger?.focus({ preventScroll: true }))
+  })
+}
+
+function filesChanged() {
+  if (props.view !== 'files') files.value = null
+  changes.value = null
+  history.value = null
+  void restart()
+}
+
+defineExpose({ inspection, closeInspection, confirmInspectionLeave, refresh: restart, refreshDisabled })
 </script>
 
 <template>
   <UiBox class="workspace-content">
     <WorkspaceInspectionPanel
       v-if="inspection"
+      ref="inspectionPanel"
       :session-id="sessionId"
       :inspection="inspection"
       @back="closeInspection(true)"
+      @changed="filesChanged"
       @unauthorized="emit('unauthorized')"
     />
     <UiBox v-else-if="state" class="workspace-card workspace-empty-card" :aria-busy="loading">
@@ -98,6 +113,8 @@ defineExpose({ inspection, closeInspection, refresh: restart, refreshDisabled })
     />
     <WorkspaceFiles
       v-show="view === 'files' && !inspection && !state"
+      :key="sessionId"
+      :session-id="sessionId"
       :files="files"
       :folder="folder"
       :root="root"
@@ -107,6 +124,8 @@ defineExpose({ inspection, closeInspection, refresh: restart, refreshDisabled })
       @preview="inspectFile"
       @set-root="setRoot"
       @refresh="restart"
+      @changed="filesChanged"
+      @unauthorized="emit('unauthorized')"
     />
     <WorkspaceHistory
       v-show="view === 'history' && !inspection && !state"

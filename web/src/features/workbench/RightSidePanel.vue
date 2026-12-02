@@ -38,8 +38,10 @@ watch(terminalOpen, (open) => {
 }, { immediate: true })
 
 function selectTab(next: WorkspaceView) {
-  if (next !== 'terminal') void repository.value?.closeInspection()
-  selectView(next)
+  const select = () => selectView(next)
+  if (!repository.value) select()
+  else if (next === 'terminal') repository.value.confirmInspectionLeave(select)
+  else repository.value.closeInspection(false, select)
 }
 
 function terminalEmpty() {

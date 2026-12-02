@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { useTemplateRef } from 'vue'
 
+import UiIcon from './UiIcon.vue'
 import { UiButton } from './elements'
+import type { IconName } from './icons'
 
-defineProps<{ label: string; disabled?: boolean }>()
+defineProps<{ label: string; disabled?: boolean; icon?: IconName }>()
 const emit = defineEmits<{ select: [file: File] }>()
 const input = useTemplateRef('input')
 
@@ -23,5 +25,8 @@ function selected(event: Event) {
     :disabled="disabled"
     @change="selected"
   >
-  <UiButton class="secondary-button" :disabled="disabled" @click="input?.click()">{{ label }}</UiButton>
+  <UiButton class="secondary-button" :disabled="disabled" @click="input?.click()">
+    <UiIcon v-if="icon" :name="icon" />
+    {{ label }}
+  </UiButton>
 </template>

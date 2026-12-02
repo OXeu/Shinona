@@ -68,6 +68,11 @@ export async function requestBinary(
   })
 }
 
+export async function apiForm<T>(path: string, body: FormData, signal?: AbortSignal): Promise<T> {
+  const response = await checkedFetch('/api/v1' + path, { method: 'POST', body, signal })
+  return await response.json() as T
+}
+
 export function requestConditional(path: string, etag: string | undefined, signal: AbortSignal, headers: HeadersInit): Promise<Response> {
   const requestHeaders = new Headers(headers)
   if (etag) requestHeaders.set('If-None-Match', etag)

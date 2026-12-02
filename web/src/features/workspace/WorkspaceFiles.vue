@@ -5,19 +5,32 @@ import { t } from '../../shared/i18n'
 import UiIcon from '../../shared/ui/UiIcon.vue'
 import UiIconButton from '../../shared/ui/UiIconButton.vue'
 import UiSearchField from '../../shared/ui/UiSearchField.vue'
-import { UiBox, UiButton, UiHeader, UiInline, UiList, UiListItem, UiNav, UiSection, UiSubheading } from '../../shared/ui/elements'
-import { fileIcon } from './fileIcons'
+import { UiBox, UiButton, UiHeader, UiInline, UiList, UiNav, UiSection, UiSubheading } from '../../shared/ui/elements'
+import WorkspaceFileDialogs from './WorkspaceFileDialogs.vue'
+import WorkspaceFileRow from './WorkspaceFileRow.vue'
+import WorkspaceFileToolbar from './WorkspaceFileToolbar.vue'
+import { useWorkspaceFileActions } from './useWorkspaceFileActions'
+import { workspaceArchiveUrl, workspaceRawUrl } from './workspaceApi'
 import type { WorkspaceEntry, WorkspaceList } from './workspaceApi'
 
 const props = defineProps<{
+  sessionId: string
   files: WorkspaceList<WorkspaceEntry> | null
   folder: string
   root: string
   busy: boolean
   refreshing?: boolean
 }>()
-const emit = defineEmits<{ browse: [path: string]; preview: [path: string]; setRoot: []; refresh: [] }>()
+const emit = defineEmits<{
+  browse: [path: string]; preview: [path: string]; setRoot: []; refresh: []; changed: []; unauthorized: []
+}>()
+const { operation, busy: writing, disabled, pendingFile, pendingPath, chooseFile, chooseDroppedFile, askDelete, createFolder,
+  confirmUpload, deleteFile, dismiss } = useWorkspaceFileActions(props, {
+  changed: () => emit('changed'),
+  unauthorized: () => emit('unauthorized'),
+})
 const searching = ref(false)
+const dragging = ref(false)
 const query = ref('')
 const selectedPath = ref('')
 const searchInput = useTemplateRef('searchInput')
@@ -78,10 +91,36 @@ function openEntry(entry: WorkspaceEntry) {
   selectedPath.value = entry.path
   emit('preview', entry.path)
 }
+
+function dragOver(event: DragEvent) {
+  const transfer = event.dataTransfer
+  if (!transfer?.types.includes('Files')) return
+  event.preventDefault()
+  dragging.value = !disabled.value && !operation.value
+  transfer.dropEffect = dragging.value ? 'copy' : 'none'
+}
+
+function dragLeave(event: DragEvent) {
+  if (event.currentTarget instanceof HTMLElement && event.relatedTarget instanceof Node &&
+      event.currentTarget.contains(event.relatedTarget)) return
+  dragging.value = false
+}
+
+function dropFiles(event: DragEvent) {
+  dragging.value = false
+  chooseDroppedFile(event.dataTransfer?.files)
+}
 </script>
 
 <template>
-  <UiSection class="workspace-view" :aria-label="t('repository.files')">
+  <UiSection
+    class="workspace-view"
+    :aria-label="t('repository.files')"
+    :aria-busy="writing"
+    @dragover="dragOver"
+    @dragleave="dragLeave"
+    @drop.prevent="dropFiles"
+  >
     <UiBox class="workspace-card">
       <UiHeader class="workspace-card-header">
         <UiSearchField
@@ -117,7 +156,7 @@ function openEntry(entry: WorkspaceEntry) {
             class="workspace-card-icon-btn"
             icon="refresh-line"
             :label="t('repository.refresh')"
-            :disabled="refreshing || busy"
+            :disabled="refreshing || disabled"
             @click="emit('refresh')"
           />
         </UiBox>
@@ -127,7 +166,7 @@ function openEntry(entry: WorkspaceEntry) {
           class="workspace-card-icon-btn"
           icon="arrow-up-line"
           :label="t('repository.parentFolder')"
-          :disabled="folder === '.'"
+          :disabled="folder === '.' || disabled"
           @click="emit('browse', parentFolder)"
         />
         <UiNav class="files-breadcrumbs" :aria-label="t('repository.files')" :element-ref="setBreadcrumbNav">
@@ -136,13 +175,20 @@ function openEntry(entry: WorkspaceEntry) {
             <UiInline v-if="segment.path === folder" class="files-current-folder" aria-current="location">
               {{ segment.name }}
             </UiInline>
-            <UiButton v-else class="files-folder-link" @click="emit('browse', segment.path)">{{ segment.name }}</UiButton>
+            <UiButton
+              v-else
+              class="files-folder-link"
+              :disabled="disabled"
+              @click="emit('browse', segment.path)"
+            >
+              {{ segment.name }}
+            </UiButton>
           </UiInline>
         </UiNav>
         <UiButton
           v-if="folder !== (root || '.')"
           class="files-root-action secondary-button"
-          :disabled="busy"
+          :disabled="disabled"
           :title="t('repository.setRootHint')"
           @click="emit('setRoot')"
         >
@@ -153,29 +199,43 @@ function openEntry(entry: WorkspaceEntry) {
           {{ t('repository.currentRoot') }}
         </UiInline>
       </UiBox>
-      <UiBox class="workspace-scroll files-scroll">
+      <WorkspaceFileToolbar
+        :disabled="disabled"
+        :archive-url="workspaceArchiveUrl(sessionId, folder)"
+        @mkdir="operation = 'folder'"
+        @select="chooseFile"
+      />
+      <UiBox class="workspace-scroll files-scroll" :class="{ 'files-scroll--dragging': dragging }">
+        <UiBox v-if="dragging" class="files-drop-hint">{{ t('repository.dropFile') }}</UiBox>
         <UiInline v-if="files?.truncated" class="workspace-note">{{ t('repository.truncated') }}</UiInline>
         <UiBox v-if="files && !visibleEntries.length" class="workspace-empty-state">
           <UiIcon name="folder-open-line" />
           <UiInline>{{ t(query.trim() ? 'repository.noMatchingFiles' : 'repository.noFiles') }}</UiInline>
         </UiBox>
         <UiList v-else-if="visibleEntries.length" class="workspace-rows">
-          <UiListItem v-for="entry in visibleEntries" :key="entry.path">
-            <UiButton
-              class="workspace-row files-row"
-              :class="{ 'files-row--directory': entry.directory }"
-              :title="entry.name"
-              :aria-pressed="entry.directory ? undefined : selectedPath === entry.path"
-              @click="openEntry(entry)"
-            >
-              <UiIcon class="files-entry-icon" :name="entry.directory ? 'folder-3-line' : fileIcon(entry.name)" />
-              <UiInline class="workspace-ellipsis">{{ entry.name }}</UiInline>
-              <UiIcon v-if="entry.directory" class="files-chevron" name="arrow-right-s-line" />
-            </UiButton>
-          </UiListItem>
+          <WorkspaceFileRow
+            v-for="entry in visibleEntries"
+            :key="entry.path"
+            :entry="entry"
+            :selected="selectedPath === entry.path"
+            :disabled="disabled"
+            :download-url="entry.directory ? undefined : workspaceRawUrl(sessionId, entry.path, true)"
+            @open="openEntry(entry)"
+            @delete="askDelete(entry.path)"
+          />
         </UiList>
       </UiBox>
     </UiBox>
+    <WorkspaceFileDialogs
+      :operation="operation"
+      :busy="writing"
+      :file-name="pendingFile?.name"
+      :delete-path="pendingPath"
+      @dismiss="dismiss"
+      @mkdir="createFolder"
+      @upload="confirmUpload"
+      @delete="deleteFile"
+    />
   </UiSection>
 </template>
 
@@ -252,26 +312,27 @@ function openEntry(entry: WorkspaceEntry) {
 }
 
 .files-scroll {
+  position: relative;
   display: flex;
   flex-direction: column;
 }
 
-.files-row:not(.files-row--directory) { font-family: ui-monospace, monospace; }
-.files-row--directory { font-weight: 550; }
-.files-row--directory .files-entry-icon { color: var(--folder); }
+.files-scroll--dragging { background: var(--selection-bg); }
 
-.files-entry-icon,
-.files-chevron { color: var(--muted-icon); }
-
-.files-chevron { transition: color var(--duration-fast), translate var(--duration-fast); }
-
-.files-row:hover .files-chevron {
+.files-drop-hint {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 10px;
+  border: 1px dashed var(--accent);
+  border-radius: var(--radius-sm);
   color: var(--foreground);
-  translate: 2px;
+  background: var(--selection-bg);
+  text-align: center;
+  pointer-events: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .files-breadcrumbs { scroll-behavior: auto; }
-  .files-chevron { transition: none; }
 }
 </style>

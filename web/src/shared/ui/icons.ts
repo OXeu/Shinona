@@ -14,15 +14,19 @@ import IconCheckboxCircleFill from '~icons/ri/checkbox-circle-fill'
 import IconCheckboxCircleLine from '~icons/ri/checkbox-circle-line'
 import IconCloseLine from '~icons/ri/close-line'
 import IconDeleteBinLine from '~icons/ri/delete-bin-line'
+import IconDownload2Line from '~icons/ri/download-2-line'
 import IconEditLine from '~icons/ri/edit-line'
 import IconErrorWarningLine from '~icons/ri/error-warning-line'
 import IconFileCodeLine from '~icons/ri/file-code-line'
 import IconFileCopyLine from '~icons/ri/file-copy-line'
 import IconFileEditLine from '~icons/ri/file-edit-line'
+import IconFileExcel2Line from '~icons/ri/file-excel-2-line'
 import IconFileList3Line from '~icons/ri/file-list-3-line'
+import IconFilePdf2Line from '~icons/ri/file-pdf-2-line'
 import IconFileTextLine from '~icons/ri/file-text-line'
 import IconFlashlightLine from '~icons/ri/flashlight-line'
 import IconFolder3Line from '~icons/ri/folder-3-line'
+import IconFolderAddLine from '~icons/ri/folder-add-line'
 import IconFolderLine from '~icons/ri/folder-line'
 import IconFolderOpenLine from '~icons/ri/folder-open-line'
 import IconGitBranchLine from '~icons/ri/git-branch-line'
@@ -56,6 +60,7 @@ import IconTerminalLine from '~icons/ri/terminal-line'
 import IconTextWrap from '~icons/ri/text-wrap'
 import IconTimeLine from '~icons/ri/time-line'
 import IconToolsLine from '~icons/ri/tools-line'
+import IconUpload2Line from '~icons/ri/upload-2-line'
 import IconUserLine from '~icons/ri/user-line'
 import IconUserSettingsLine from '~icons/ri/user-settings-line'
 import IconWebhookLine from '~icons/ri/webhook-line'
@@ -77,15 +82,19 @@ export const icons = {
   'checkbox-circle-line': IconCheckboxCircleLine,
   'close-line': IconCloseLine,
   'delete-bin-line': IconDeleteBinLine,
+  'download-2-line': IconDownload2Line,
   'edit-line': IconEditLine,
   'error-warning-line': IconErrorWarningLine,
   'file-code-line': IconFileCodeLine,
   'file-copy-line': IconFileCopyLine,
   'file-edit-line': IconFileEditLine,
+  'file-excel-2-line': IconFileExcel2Line,
   'file-list-3-line': IconFileList3Line,
+  'file-pdf-2-line': IconFilePdf2Line,
   'file-text-line': IconFileTextLine,
   'flashlight-line': IconFlashlightLine,
   'folder-3-line': IconFolder3Line,
+  'folder-add-line': IconFolderAddLine,
   'folder-line': IconFolderLine,
   'folder-open-line': IconFolderOpenLine,
   'git-branch-line': IconGitBranchLine,
@@ -119,6 +128,7 @@ export const icons = {
   'text-wrap': IconTextWrap,
   'time-line': IconTimeLine,
   'tools-line': IconToolsLine,
+  'upload-2-line': IconUpload2Line,
   'user-line': IconUserLine,
   'user-settings-line': IconUserSettingsLine,
   'webhook-line': IconWebhookLine,

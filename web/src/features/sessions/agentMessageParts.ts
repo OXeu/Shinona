@@ -3,7 +3,11 @@ import type { Turn, TurnPart } from './sessionModels'
 
 export type ToolCategory = 'command' | 'read' | 'change' | 'tool' | 'thinking'
 type Part = TurnPart & { index: number }
-type Chunk = { kind: 'text' | 'ui'; part: Part } | { kind: 'process'; index: number; parts: Part[] }
+type Chunk =
+  | { kind: 'text'; part: Part }
+  | { kind: 'ui'; part: Part }
+  | { kind: 'artifact'; part: Part }
+  | { kind: 'process'; index: number; parts: Part[] }
 
 export const activityIcons: Record<ToolCategory, IconName> = {
   command: 'terminal-line',
@@ -39,8 +43,8 @@ export function messageChunks(turn: Pick<Turn, 'parts' | 'status' | 'output'>): 
   for (const [index, part] of parts.entries()) {
     if (part.kind === 'failure') continue
     const item = { ...part, index }
-    if (item.kind === 'ui') {
-      chunks.push({ kind: 'ui', part: item })
+    if (item.kind === 'ui' || item.kind === 'artifact') {
+      chunks.push({ kind: item.kind, part: item })
       continue
     }
     if (item.kind === 'text' && index >= foldBefore) {

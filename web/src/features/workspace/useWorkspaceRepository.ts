@@ -170,7 +170,11 @@ export function useWorkspaceRepository(props: RepositoryProps, actions: { unauth
     }
   }
 
-  watch([() => props.view, () => props.active, () => props.runningTurnId, () => props.visible, folder], restart, { immediate: true })
+  watch(
+    [() => props.sessionId, () => props.view, () => props.active, () => props.runningTurnId, () => props.visible, folder],
+    restart,
+    { immediate: true },
+  )
 
   usePageWake({ visibility: resume, focus: resume, online: resume })
   onUnmounted(() => {
