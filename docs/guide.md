@@ -86,7 +86,10 @@ Use the More menu beside a project to open **Manage sandbox**. The page shows th
 
 You can remove a named project once it has no running turns. Removal closes its terminals and destroys its retained sandbox before stopping queued turns and moving its sessions to the default project. Conversation history remains available. If sandbox cleanup fails, the project remains and its turns stay with it.
 
-The workspace panel has **Changes & Commit**, **Git History**, and **Files**. You can inspect the workspace during and between turns once the agent or terminal has provisioned it. Files supports folders and read-only UTF-8 previews. The Git panels use a repository at the selected workspace folder and support diffs, the latest 40 commits, and a local commit of selected paths. A commit requires exclusive workspace access. Unrelated staged changes stay staged.
+The workspace panel has **Changes & Commit**, **Git History**, and **Files**. You can inspect the workspace during and between turns
+once the agent or terminal has provisioned it. Files supports folders and UTF-8 previews. The Git panels use a repository at the
+selected workspace folder and support diffs, the latest 40 commits, and a local commit of selected paths. A commit requires exclusive
+workspace access. Unrelated staged changes stay staged.
 
 In the **Files** tab, open a folder and choose **Set as working directory** to use that folder for **Changes & Commit** and **Git History**. The selection applies to all sessions in the project, including sessions in the account's default project. You can change it during a turn while the workspace is available. Changes, history, diffs, and commits stay inside the selected folder. Renames across the folder boundary appear as additions or deletions. **Files** continues to browse the whole workspace, and choosing the workspace root restores the default behavior.
 
@@ -95,6 +98,17 @@ If the project or working directory changes while you review changes, select the
 Chat renders assistant Markdown in a virtualized transcript. Each activity group expands directly to its thinking and tool calls. On success, the last activity button displays the elapsed time. Tool calls start collapsed, including failures. Chat errors appear as system messages. The composer handles queue and running state.
 
 Use **Revert message** under a user prompt once the session is idle. Confirm to remove that turn and all later turns from the transcript and future model context, and replace the composer draft with the selected prompt and images. Shinona retains the reverted records in the database and leaves workspace files and Git history in place.
+
+### Bidirectional workspace files and hybrid session artifacts
+
+The authenticated API under `/api/v1/sessions/{id}/workspace` can create or edit UTF-8 files up to 512 KiB, upload files up to 16 MiB,
+extract supported archives, create directories, and delete paths. It also serves raw files up to 16 MiB and folder archives up to 32 MiB.
+Paths are relative to the workspace root. File mutations take exclusive workspace access.
+
+An agent can publish workspace files in the transcript with `publish_artifact`. Shinona stores files up to 4 MiB in the database.
+Larger artifacts keep metadata and read the original path in the sandbox at download time. A live artifact can expire when the file
+changes or the workspace is no longer available. List artifacts at `GET /api/v1/sessions/{id}/artifacts` and download them at
+`GET /api/v1/artifacts/{artifactId}/download`.
 
 ## Authentication
 
@@ -256,11 +270,69 @@ The terminal launcher uses `setsid` or `nohup` when available. With neither util
 
 Shinona applies resource limits to existing containers when they next run. Their original user and capabilities remain in effect until the project sandbox is recreated. Export any workspace files you want to retain before using **Recreate sandbox**.
 
+### Sandbox port preview and environment snapshots
+
+List listening ports at `GET /api/v1/sessions/{id}/preview/ports` and request a preview URL with
+`POST /api/v1/sessions/{id}/preview/access`. By default, Shinona returns the provider's native E2B URL when available or an authenticated
+sandboxed proxy URL.
+
+- Set `SHINONA_PREVIEW_ORIGIN` to an HTTP(S) origin on a separate host from the app and webhooks to serve isolated previews with
+  signed URLs that expire after 15 minutes. Route `/preview/` on that host to Shinona.
+- Share `SHINONA_PREVIEW_SIGNING_SECRET` across replicas that serve isolated previews. It accepts a hex or raw secret.
+  When unset, each instance generates its own secret.
+- Set `SHINONA_PREVIEW_DISABLE_WS=true` to disable preview proxy WebSocket upgrades for HTTP-only or serverless deployments.
+
+Capture a provisioned project sandbox with `POST /api/v1/projects/{id}/snapshots`. E2B uses its snapshot API where supported and
+SSH-backed Docker saves a container image. Each account can keep up to 20 snapshots. Applying a snapshot sets the target project's
+provider and template for future provisioning. If the effective provider or template changes, Shinona destroys its current workspace.
+
 ## Pin Agent integrations
 
 Shinona connects to remote A2A Agent Cards and JSON-RPC endpoints on public network addresses. In trusted deployments that embed the A2A adapter, setting `AllowPrivateEndpoints` explicitly permits private addresses, including non-loopback private networks, at URL validation and when dialing through the adapter's default HTTP client.
 
 Rotating a webhook replaces the URL token and, when configured, its bearer or signing secret in one atomic update. If persistence fails, the previous URL and secret remain valid. Trigger bodies larger than 256 KiB return HTTP 413. The body limit uses the underlying HTTP response writer so the server closes an over-limit HTTP/1.x connection even when middleware wraps that writer.
+
+### Pin Agent schedules and notification channels
+
+Enable the `schedule` plugin on a Pin Agent to run cron or one-time prompts. Schedules use the agent's main session or a new isolated
+session. Set an overlap policy to skip or queue runs when the main session is busy. The schedules API supports manual runs and run history.
+Use `always` or `on_error` to send automatic outcome notifications. Enable `notify` to let the agent send or silence notifications
+from its turn.
+
+Notification channels belong to the account and are managed at `/api/v1/notifications/channels`. Channels support webhook, Feishu,
+Telegram, Slack, Discord, and email. External delivery follows the account's minimum severity and quiet hours. Urgent notifications
+bypass quiet hours.
+
+- `email_resend` uses a Resend API key as the channel secret and defaults to `https://api.resend.com`.
+- `email_smtp` accepts `host[:port]`, `smtp://host[:port]`, or `smtps://host[:port]`. The default ports are 587 for SMTP and 465 for
+  implicit TLS. Use the channel secret for the SMTP password. SMTP authentication requires TLS.
+- Both email kinds accept a `from|to` target or a JSON string containing `from` and `to`. SMTP also accepts a `username` in the
+  JSON target and defaults it to the sender address.
+
+Browser Web Push uses account-scoped subscriptions at `/api/v1/notifications/web-push`. To enable delivery, set
+`SHINONA_VAPID_PUBLIC_KEY` and `SHINONA_VAPID_PRIVATE_KEY` to a matching base64url P-256 key pair. The public key is an
+uncompressed point and the private key is a 32-byte scalar. Set `SHINONA_VAPID_SUBJECT` to a `mailto:` or HTTPS contact URL
+to override the default `mailto:shinona@localhost`. Restart Shinona to apply the settings. Keep the same keys across restarts
+and replicas so existing browser subscriptions can still receive notifications. The status endpoint returns the public key for
+subscription registration, and the test endpoint sends a notification to the account's registered browsers.
+
+### Two-way ChatOps IM bridges
+
+ChatOps channels link Telegram, Feishu, or Slack to a Pin Agent's main session. An allowed text message starts a turn, and Shinona
+sends the outcome back to the originating conversation. Manage channels at `/api/v1/pin-agents/{id}/chatops`.
+
+Webhook channels use the callback URL returned when you create the channel or rotate its token. Register that URL with the provider.
+It uses `SHINONA_WEBHOOK_ORIGIN` when set and otherwise uses `SHINONA_WEB_ORIGIN`. Forward `/api/chatops/hooks/` to Shinona.
+Set the bot credential for replies, the App ID for Feishu, and the provider's webhook verification secret where applicable.
+After rotating the callback token, register the new URL with the provider.
+
+Telegram also supports `long_poll`. Remove the bot's Telegram webhook and set `SHINONA_CHATOPS_ENABLE_LONG_POLL=true` on a
+continuously running Shinona process. It defaults to `false` for SCF and other serverless deployments.
+
+Configure at least one of the user and chat allowlists with provider IDs. A message must pass each configured list.
+Admin users bypass the user list and can bypass the chat list in direct messages. Accepted turns use `READ_ONLY` by default.
+Set `permissionOverride` to `WORKSPACE` to grant workspace access to all accepted messages on a channel. Accepted admin direct
+messages always use `WORKSPACE`.
 
 ## Session transfer
 
