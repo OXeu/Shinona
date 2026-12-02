@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="go.mod"><img src="https://img.shields.io/badge/Go-1.26.2-00ADD8?logo=go&amp;logoColor=white" alt="Go 1.26.2" /></a>
+  <a href="go.mod"><img src="https://img.shields.io/badge/Go-1.27.4-00ADD8?logo=go&amp;logoColor=white" alt="Go 1.27.4" /></a>
   <a href="web/package.json"><img src="https://img.shields.io/badge/Vue-3-42b883?logo=vuedotjs&amp;logoColor=white" alt="Vue 3" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue" alt="Apache 2.0 许可证" /></a>
 </p>
@@ -31,7 +31,7 @@
 
 ## 快速开始
 
-安装 Go 1.26.2 或更高版本、默认启用 SQLite 的构建所需的 C 编译器，以及带 npm 的 Node.js 24 或更高版本。Node.js 22 系列需使用 22.13 或更高版本。
+安装 Go 1.27.4 或更高版本、默认启用 SQLite 的构建所需的 C 编译器，以及带 npm 的 Node.js 24 或更高版本。Node.js 22 系列需使用 22.13 或更高版本。
 
 1. 注册 OpenID Connect 客户端，回调地址设为 `http://127.0.0.1:5173/auth/oauth/callback`。在仓库根目录的 `.env` 中设置 `SHINONA_OAUTH_ISSUER`、`SHINONA_OAUTH_CLIENT_ID` 和 `SHINONA_OAUTH_CLIENT_SECRET`，然后启动 API。
 

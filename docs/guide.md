@@ -4,7 +4,7 @@ See the [English README](../README.md) or [简体中文 README](../README_zh.md)
 
 ## Run locally
 
-Use Go 1.26.2 or later, a C compiler for the default SQLite-enabled build, and Node.js 24 or later. Node.js 22 is supported from 22.13 onward.
+Use Go 1.27.4 or later, a C compiler for the default SQLite-enabled build, and Node.js 24 or later. Node.js 22 is supported from 22.13 onward.
 
 `SHINONA_DATABASE` defaults to the local SQLite file `shinona.db`. It also accepts MySQL URLs (`mysql://user:password@host:3306/shinona`) and PostgreSQL URLs (`postgres://user:password@host:5432/shinona` or `postgresql://`). For MySQL or PostgreSQL, you can build with `-tags nosqlite` and `CGO_ENABLED=0` to omit the SQLite driver.
 

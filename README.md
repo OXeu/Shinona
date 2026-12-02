@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="go.mod"><img src="https://img.shields.io/badge/Go-1.26.2-00ADD8?logo=go&amp;logoColor=white" alt="Go 1.26.2" /></a>
+  <a href="go.mod"><img src="https://img.shields.io/badge/Go-1.27.4-00ADD8?logo=go&amp;logoColor=white" alt="Go 1.27.4" /></a>
   <a href="web/package.json"><img src="https://img.shields.io/badge/Vue-3-42b883?logo=vuedotjs&amp;logoColor=white" alt="Vue 3" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue" alt="Apache License 2.0" /></a>
 </p>
@@ -31,7 +31,7 @@
 
 ## Quick Start
 
-Install Go 1.26.2 or later, a C compiler for the default SQLite-enabled build, and Node.js 24 or later with npm. Node.js 22.13 or later in the 22.x series also works.
+Install Go 1.27.4 or later, a C compiler for the default SQLite-enabled build, and Node.js 24 or later with npm. Node.js 22.13 or later in the 22.x series also works.
 
 1. Register an OpenID Connect client with callback URL `http://127.0.0.1:5173/auth/oauth/callback`. Set `SHINONA_OAUTH_ISSUER`, `SHINONA_OAUTH_CLIENT_ID`, and `SHINONA_OAUTH_CLIENT_SECRET` in the checkout root’s `.env`, then start the API.
 
