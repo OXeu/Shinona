@@ -26,7 +26,10 @@ npm --prefix web ci
 npm --prefix web run dev
 ```
 
-Open `http://127.0.0.1:5173`. Vite proxies `/auth`, `/api/v1/`, and `/api/terminal/v1` over HTTP to the Go API on `127.0.0.1:8780`. Shinona reads `.env` from its working directory with godotenv. Exported variables take precedence over the file. Vite also reads `SHINONA_ADDR` and can use `SHINONA_API_ORIGIN` as an explicit development proxy target. See [.env.example](../.env.example) for startup values.
+Open `http://127.0.0.1:5173`. Vite proxies `/auth`, `/api/v1/`, `/api/terminal/v1`, and `/api/preview/v1` to the Go API on
+`127.0.0.1:8780`, including WebSocket upgrades for port previews. Shinona reads `.env` from its working directory with godotenv.
+Exported variables take precedence over the file. Vite also reads `SHINONA_ADDR` and can use `SHINONA_API_ORIGIN` as an explicit
+development proxy target. See [.env.example](../.env.example) for startup values.
 
 ### Preview on a trusted LAN
 
@@ -273,11 +276,18 @@ Shinona applies resource limits to existing containers when they next run. Their
 ### Sandbox port preview and environment snapshots
 
 List listening ports at `GET /api/v1/sessions/{id}/preview/ports` and request a preview URL with
-`POST /api/v1/sessions/{id}/preview/access`. By default, Shinona returns the provider's native E2B URL when available or an authenticated
-sandboxed proxy URL.
+`POST /api/v1/sessions/{id}/preview/access`. Open the returned URL directly in a browser tab. By default, Shinona returns the provider's
+native E2B URL when available or a `direct_proxy` URL that requires the session owner's Shinona login.
 
-- Set `SHINONA_PREVIEW_ORIGIN` to an HTTP(S) origin on a separate host from the app and webhooks to serve isolated previews with
-  signed URLs that expire after 15 minutes. Route `/preview/` on that host to Shinona.
+Direct previews share Shinona's browser origin. Open apps you trust there, or configure the separate preview origin below.
+The proxy adds a trailing slash to the preview URL so relative links, assets, and requests resolve under the forwarded port.
+It forwards forms and WebSockets, rewrites redirects to the upstream app to stay under the preview URL, and scopes app cookies to
+that URL's path. Shinona's login cookies stay with Shinona. For apps that generate URLs from a base path, use the preview mount
+passed in `X-Forwarded-Prefix`.
+
+- Route `/api/preview/v1/` to Shinona on the app origin and pass WebSocket upgrades through any reverse proxy.
+- To serve isolated previews, set `SHINONA_PREVIEW_ORIGIN` to an HTTP(S) origin with a different hostname or port from the app
+  and webhooks. Shinona issues signed URLs that expire after 15 minutes. Route `/preview/` on that host to Shinona.
 - Share `SHINONA_PREVIEW_SIGNING_SECRET` across replicas that serve isolated previews. It accepts a hex or raw secret.
   When unset, each instance generates its own secret.
 - Set `SHINONA_PREVIEW_DISABLE_WS=true` to disable preview proxy WebSocket upgrades for HTTP-only or serverless deployments.
