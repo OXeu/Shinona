@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"io"
 	"log/slog"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
 	"strings"
@@ -65,18 +67,20 @@ func TestPreviewServiceRequiresDistinctRouteHost(t *testing.T) {
 	config := previewSettings{origin: url.URL{Scheme: "https", Host: "preview.example.test"}}
 	logger := slog.New(slog.DiscardHandler)
 	for _, hosts := range [][2]string{{"preview.example.test", "hooks.example.test"}, {"app.example.test", "preview.example.test"}} {
-		if _, err := newPreviewService(config, nil, logger, hosts[0], hosts[1]); err == nil {
+		if _, err := newPreviewService(config, nil, logger, &url.URL{Scheme: "https", Host: hosts[0]}, hosts[1]); err == nil {
 			t.Errorf("accepted overlapping preview host with app and webhook hosts %v", hosts)
 		}
 	}
 	config.origin.Host += ":8443"
-	service, err := newPreviewService(config, nil, logger, "preview.example.test", "hooks.example.test")
-	if err != nil || !service.AllowWebSocket {
+	appOrigin := &url.URL{Scheme: "https", Host: "preview.example.test"}
+	service, err := newPreviewService(config, nil, logger, appOrigin, "hooks.example.test")
+	if err != nil || !service.AllowWebSocket || service.AppScheme != "https" {
 		t.Fatalf("preview startup on a separate port failed: %v", err)
 	}
 }
 
 func TestPreviewRouter(t *testing.T) {
+	const appHost = "app.example.test"
 	const previewHost = "preview.example.test:8443"
 	const previewOrigin = "https://" + previewHost
 	cookie, authentication := previewRouterAuth(t)
@@ -90,27 +94,135 @@ func TestPreviewRouter(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, tc := range []struct{ name, origin string }{{"sandboxed", ""}, {"isolated", previewOrigin}} {
+	for _, tc := range []struct{ name, origin string }{{"direct", ""}, {"isolated", previewOrigin}} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("SHINONA_PREVIEW_ORIGIN", tc.origin)
 			t.Setenv("SHINONA_PREVIEW_SIGNING_SECRET", "617069")
 			t.Setenv("SHINONA_PREVIEW_DISABLE_WS", "true")
-			handler, access, appHost := previewRouter(t, target, authentication)
+			handler, access := previewRouter(t, target, authentication, appHost)
 			const path = "/api/preview/v1/sessions/session/ports/3000/"
 			deny := previewRequest(t, handler, http.MethodGet, path, appHost, nil, "", http.StatusUnauthorized)
 			if deny.Header().Get("X-Shinona-Error-Code") != "AUTH_REQUIRED" {
 				t.Fatalf("unauthenticated proxy response = %s", deny.Body)
 			}
 			allowed := previewRequest(t, handler, http.MethodGet, path+"hello", appHost, cookie, "", http.StatusOK)
-			const csp = "sandbox allow-scripts allow-forms allow-downloads allow-popups"
-			if deny.Header().Get("Content-Security-Policy") != csp || allowed.Header().Get("Content-Security-Policy") != csp ||
+			if deny.Header().Get("Content-Security-Policy") != "" || allowed.Header().Get("Content-Security-Policy") != "default-src *" ||
 				allowed.Body.String() != "GET /hello" {
-				t.Fatalf("proxy sandbox CSP = %q, response = %s", allowed.Header().Get("Content-Security-Policy"), allowed.Body)
+				t.Fatalf("proxy CSP = %q, response = %s", allowed.Header().Get("Content-Security-Policy"), allowed.Body)
 			}
+			checkPreviewTrailingSlash(t, handler, appHost, path, cookie)
 			previewRequest(t, handler, http.MethodGet, path, appHost, cookie, "websocket", http.StatusNotImplemented)
 			previewRequest(t, handler, http.MethodGet, "/api/preview/missing", appHost, nil, "", http.StatusNotFound)
 			testIsolatedPreviewRoute(t, handler, appHost, previewHost, tc.origin, access)
 		})
+	}
+}
+
+func TestDirectPreviewNavigation(t *testing.T) {
+	t.Setenv("SHINONA_PREVIEW_ORIGIN", "")
+	t.Setenv("SHINONA_PREVIEW_DISABLE_WS", "")
+	cookie, authentication := previewRouterAuth(t)
+	upstream := httptest.NewServer(http.HandlerFunc(navigatingPreviewApp))
+	defer upstream.Close()
+	target, err := url.Parse(upstream.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewUnstartedServer(nil)
+	handler, mount := previewRouter(t, target, authentication, server.Listener.Addr().String())
+	server.Config.Handler = handler
+	server.StartTLS()
+	defer server.Close()
+
+	client := server.Client()
+	client.Jar, err = cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	origin, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookie.Path, cookie.Secure, cookie.SameSite = "/", true, http.SameSiteLaxMode
+	client.Jar.SetCookies(origin, []*http.Cookie{cookie})
+	base := server.URL + mount
+	checkPreviewNavigation(t, client, http.MethodGet, base, base+"next", "", "form")
+	checkPreviewNavigation(t, client, http.MethodPost, base+"next", base+"dashboard?x=1#top", "name=alice", "dashboard")
+	checkPreviewNavigation(t, client, http.MethodGet, base+"back", base, "", "home")
+	checkPreviewNavigation(t, client, http.MethodGet, base+"data", base+"data", "", "data")
+	if cookies := client.Jar.Cookies(origin); len(cookies) != 1 || cookies[0].Name != cookie.Name || cookies[0].Value != cookie.Value {
+		t.Fatal("preview cookies escaped the port mount or replaced the Shinona session")
+	}
+}
+
+func navigatingPreviewApp(w http.ResponseWriter, r *http.Request) {
+	if _, err := r.Cookie("shinona_session"); err == nil {
+		http.Error(w, "Shinona session reached the upstream", http.StatusBadRequest)
+		return
+	}
+	app, _ := r.Cookie("app_session")
+	switch r.URL.Path {
+	case "/":
+		if app == nil {
+			http.Redirect(w, r, "/next", http.StatusFound)
+			return
+		}
+		_, _ = io.WriteString(w, "home")
+	case "/next":
+		if r.Method == http.MethodGet {
+			_, _ = io.WriteString(w, "form")
+			return
+		}
+		if err := r.ParseForm(); err != nil || r.PostForm.Get("name") != "alice" {
+			http.Error(w, "Invalid form", http.StatusBadRequest)
+			return
+		}
+		w.Header().Add("Set-Cookie", "app_session=logged-in; Domain=localhost; Path=/; Secure; HttpOnly; SameSite=Lax")
+		w.Header().Add("Set-Cookie", "shinona_session=spoofed; Path=/")
+		http.Redirect(w, r, "http://localhost:3000/dashboard?x=1#top", http.StatusSeeOther)
+	case "/back":
+		http.Redirect(w, r, "/", http.StatusFound)
+	case "/dashboard", "/data":
+		if app == nil || app.Value != "logged-in" {
+			http.Error(w, "App session did not reach the upstream", http.StatusUnauthorized)
+			return
+		}
+		_, _ = io.WriteString(w, strings.TrimPrefix(r.URL.Path, "/"))
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+func checkPreviewNavigation(t *testing.T, client *http.Client, method, address, finalURL, body, want string) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), method, address, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if method == http.MethodPost {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	response, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	data, err := io.ReadAll(response.Body)
+	if err != nil || response.StatusCode != http.StatusOK || response.Request.URL.String() != finalURL || string(data) != want {
+		t.Fatalf("%s %s ended at %s with status %d and body %q, %v", method, address, response.Request.URL, response.StatusCode, data, err)
+	}
+	if csp := response.Header.Get("Content-Security-Policy"); csp != "" {
+		t.Errorf("preview CSP = %q", csp)
+	}
+}
+
+func checkPreviewTrailingSlash(t *testing.T, handler http.Handler, host, mount string, cookie *http.Cookie) {
+	t.Helper()
+	const query = "?next=%2fapp&&value=a+b"
+	path := strings.TrimSuffix(mount, "/") + query
+	response := previewRequest(t, handler, http.MethodPost, path, host, cookie, "", http.StatusTemporaryRedirect)
+	if location := response.Header().Get("Location"); location != mount+query {
+		t.Errorf("canonical preview URL = %q, want %q", location, mount+query)
 	}
 }
 
@@ -125,6 +237,7 @@ func testIsolatedPreviewRoute(t *testing.T, handler http.Handler, appHost, previ
 	if !ok || !strings.HasPrefix(path, "/preview/") {
 		t.Fatalf("isolated access URL = %q", access)
 	}
+	checkPreviewTrailingSlash(t, handler, previewHost, path, nil)
 	response := previewRequest(t, handler, http.MethodPost, path+"hello", previewHost, nil, "", http.StatusOK)
 	if response.Body.String() != "POST /hello" || response.Header().Get("Content-Security-Policy") != "default-src *" {
 		t.Fatalf("isolated proxy CSP = %q, response = %s", response.Header().Get("Content-Security-Policy"), response.Body)
@@ -135,18 +248,18 @@ func testIsolatedPreviewRoute(t *testing.T, handler http.Handler, appHost, previ
 	previewRequest(t, handler, http.MethodGet, "/auth/session", previewHost, nil, "", http.StatusNotFound)
 }
 
-func previewRouter(t *testing.T, target *url.URL, authentication *httpauth.Handler) (http.Handler, string, string) {
+func previewRouter(t *testing.T, target *url.URL, authentication *httpauth.Handler, appHost string) (http.Handler, string) {
 	t.Helper()
 	ctx := t.Context()
 	logger := slog.New(slog.DiscardHandler)
-	origin := &url.URL{Scheme: "https", Host: "app.example.test"}
 	configuration, err := configuredPreview(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	service := run.NewService(run.ServiceStores{}, nil, newUUIDString, &run.Controls{}, nil, run.DefaultWorkspaceTimeouts())
 	cfg := rest.DefaultConfig()
-	cfg.Preview, err = newPreviewService(configuration, previewRouterInspector{target}, logger, origin.Host, origin.Host)
+	appOrigin := &url.URL{Scheme: "https", Host: appHost}
+	cfg.Preview, err = newPreviewService(configuration, previewRouterInspector{target}, logger, appOrigin, appHost)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,8 +271,8 @@ func previewRouter(t *testing.T, target *url.URL, authentication *httpauth.Handl
 	if err := httpserver.RegisterSPA(router, fstest.MapFS{"index.html": {Data: []byte("<title>Shinona</title>")}}); err != nil {
 		t.Fatal(err)
 	}
-	handler := applicationHTTPHandler(router, func() string { return origin.Host }, origin.Host, configuration.origin.Host)
-	return handler, access.URL, origin.Host
+	handler := applicationHTTPHandler(router, func() string { return appHost }, appHost, configuration.origin.Host)
+	return handler, access.URL
 }
 
 func previewRouterAuth(t *testing.T) (*http.Cookie, *httpauth.Handler) {

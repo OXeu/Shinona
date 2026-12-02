@@ -16,13 +16,13 @@ import (
 	"github.com/OXeu/shinona/internal/sandbox"
 )
 
-func (s *Service) allowUpgrade(w http.ResponseWriter, r *http.Request, route route) bool {
+func (s *Service) allowUpgrade(w http.ResponseWriter, r *http.Request) bool {
 	switch {
 	case !s.AllowWebSocket:
 		http.Error(w, "HTTP-only preview mode. WebSockets are unavailable.", http.StatusNotImplemented)
 	case !websocket.IsWebSocketUpgrade(r) || r.Method != http.MethodGet:
 		http.Error(w, "Invalid WebSocket upgrade.", http.StatusBadRequest)
-	case !webSocketOriginAllowed(r, route.sandboxed):
+	case !webSocketOriginAllowed(r):
 		http.Error(w, "WebSocket origin is forbidden.", http.StatusForbidden)
 	default:
 		if _, ok := w.(http.Hijacker); ok {
@@ -33,7 +33,7 @@ func (s *Service) allowUpgrade(w http.ResponseWriter, r *http.Request, route rou
 	return false
 }
 
-func webSocketOriginAllowed(r *http.Request, sandboxed bool) bool {
+func webSocketOriginAllowed(r *http.Request) bool {
 	origins := r.Header.Values("Origin")
 	if len(origins) == 0 {
 		return true
@@ -41,16 +41,13 @@ func webSocketOriginAllowed(r *http.Request, sandboxed bool) bool {
 	if len(origins) != 1 {
 		return false
 	}
-	if sandboxed && origins[0] == "null" {
-		return true
-	}
 	origin, err := url.Parse(origins[0])
 	return err == nil && validHTTPURL(origin) && strings.EqualFold(origin.Host, r.Host) &&
 		origin.Path == "" && origin.RawQuery == "" && origin.Fragment == ""
 }
 
-func (s *Service) proxyWebSocket(w http.ResponseWriter, r *http.Request, target sandbox.PreviewTarget, sandboxed bool) {
-	upstream, err := dialWebSocket(r, target)
+func (s *Service) proxyWebSocket(w http.ResponseWriter, r *http.Request, target sandbox.PreviewTarget, route route) {
+	upstream, err := dialWebSocket(r, target, route)
 	if err != nil {
 		s.logger().Debug("preview WebSocket upstream failed", "errorType", errorType(err))
 		http.Error(w, "The preview upstream could not upgrade to WebSockets.", http.StatusBadGateway)
@@ -59,13 +56,13 @@ func (s *Service) proxyWebSocket(w http.ResponseWriter, r *http.Request, target 
 	defer func() { _ = upstream.Close() }()
 
 	headers := make(http.Header)
-	protectResponse(headers, sandboxed)
+	protectResponse(headers)
 	if protocol := upstream.Subprotocol(); protocol != "" {
 		headers.Set("Sec-WebSocket-Protocol", protocol)
 	}
 	upgrader := websocket.Upgrader{
 		HandshakeTimeout: 10 * time.Second,
-		CheckOrigin:      func(r *http.Request) bool { return webSocketOriginAllowed(r, sandboxed) },
+		CheckOrigin:      webSocketOriginAllowed,
 	}
 	client, err := upgrader.Upgrade(w, r, headers)
 	if err != nil {
@@ -75,10 +72,10 @@ func (s *Service) proxyWebSocket(w http.ResponseWriter, r *http.Request, target 
 	bridgeWebSockets(r.Context(), client, upstream)
 }
 
-func dialWebSocket(r *http.Request, target sandbox.PreviewTarget) (*websocket.Conn, error) {
+func dialWebSocket(r *http.Request, target sandbox.PreviewTarget, route route) (*websocket.Conn, error) {
 	out := r.Clone(r.Context())
 	(&httputil.ProxyRequest{In: r, Out: out}).SetURL(target.TargetURL)
-	setUpstreamHeaders(out.Header, target.Headers)
+	setUpstreamHeaders(out, r, target.Headers, route)
 	for _, name := range []string{"Connection", "Upgrade", "Sec-WebSocket-Key", "Sec-WebSocket-Version",
 		"Sec-WebSocket-Protocol", "Sec-WebSocket-Extensions", "Transfer-Encoding", "Content-Length"} {
 		out.Header.Del(name)

@@ -13,8 +13,6 @@ import (
 	"github.com/OXeu/shinona/internal/sandbox"
 )
 
-const sandboxPolicy = "sandbox allow-scripts allow-forms allow-downloads allow-popups"
-
 type ownerSession struct {
 	owner, id string
 	port      int
@@ -24,7 +22,7 @@ type route struct {
 	session     ownerSession
 	mount       string
 	escapedPath string
-	sandboxed   bool
+	scheme      string
 }
 
 func sessionPath(session ownerSession) string {
@@ -37,7 +35,7 @@ func (s *Service) ProxyHandler(requireUser func(http.Handler) http.Handler) http
 		handler = requireUser(handler)
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		protectResponse(w.Header(), true)
+		protectResponse(w.Header())
 		handler.ServeHTTP(w, r)
 	})
 }
@@ -52,7 +50,7 @@ func (s *Service) sessionProxy(w http.ResponseWriter, r *http.Request) {
 	id, rest, session := strings.Cut(rest, "/")
 	rest, ports := strings.CutPrefix(rest, "ports/")
 	rawPort, suffix, trailing := strings.Cut(rest, "/")
-	if !prefix || !session || !ports || !trailing || id == "" {
+	if !prefix || !session || !ports || id == "" {
 		http.NotFound(w, r)
 		return
 	}
@@ -62,23 +60,29 @@ func (s *Service) sessionProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sessionID, err := url.PathUnescape(id)
-	if err != nil || !validSegment(sessionID) || !validPath(suffix) {
+	// The escaped ID is also part of the cookie Path attribute.
+	if err != nil || !validSegment(sessionID) || strings.Contains(id, ";") || !validPath(suffix) {
 		http.NotFound(w, r)
 		return
 	}
+	mount := sessionPrefix + id + "/ports/" + rawPort + "/"
+	if !trailing {
+		redirectToMount(w, r, mount)
+		return
+	}
 	s.servePreview(w, r, route{
-		session: ownerSession{owner, sessionID, port}, mount: sessionPrefix + id + "/ports/" + rawPort + "/",
-		escapedPath: "/" + suffix, sandboxed: true,
+		session: ownerSession{owner, sessionID, port}, mount: mount,
+		escapedPath: "/" + suffix, scheme: s.AppScheme,
 	})
 }
 
 func (s *Service) IsolatedOriginHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		protectResponse(w.Header(), false)
+		protectResponse(w.Header())
 		origin, err := ParseOrigin(s.PreviewOrigin)
 		rest, prefix := strings.CutPrefix(r.URL.EscapedPath(), isolatedPrefix)
 		token, suffix, trailing := strings.Cut(rest, "/")
-		if err != nil || !strings.EqualFold(origin.Host, r.Host) || !prefix || !trailing || !validPath(suffix) {
+		if err != nil || !strings.EqualFold(origin.Host, r.Host) || !prefix || token == "" || !validPath(suffix) {
 			http.NotFound(w, r)
 			return
 		}
@@ -87,11 +91,24 @@ func (s *Service) IsolatedOriginHandler() http.Handler {
 			http.Error(w, errInvalidToken.Error(), http.StatusUnauthorized)
 			return
 		}
+		mount := isolatedPrefix + token + "/"
+		if !trailing {
+			redirectToMount(w, r, mount)
+			return
+		}
 		s.servePreview(w, r, route{
-			session: ownerSession{claims.Owner, claims.SessionID, claims.Port}, mount: isolatedPrefix + token + "/",
-			escapedPath: "/" + suffix,
+			session: ownerSession{claims.Owner, claims.SessionID, claims.Port}, mount: mount,
+			escapedPath: "/" + suffix, scheme: origin.Scheme,
 		})
 	})
+}
+
+func redirectToMount(w http.ResponseWriter, r *http.Request, mount string) {
+	if r.URL.RawQuery != "" || r.URL.ForceQuery {
+		mount += "?" + r.URL.RawQuery
+	}
+	w.Header().Set("Location", mount)
+	w.WriteHeader(http.StatusTemporaryRedirect)
 }
 
 func validPath(escaped string) bool {
@@ -119,7 +136,7 @@ func (s *Service) servePreview(w http.ResponseWriter, r *http.Request, route rou
 		return
 	}
 	upgrade := strings.EqualFold(r.Header.Get("Upgrade"), "websocket")
-	if upgrade && !s.allowUpgrade(w, r, route) {
+	if upgrade && !s.allowUpgrade(w, r) {
 		return
 	}
 
@@ -166,11 +183,8 @@ func (s *Service) writeTargetError(w http.ResponseWriter, err error) {
 	}
 }
 
-func protectResponse(header http.Header, sandboxed bool) {
+func protectResponse(header http.Header) {
 	header.Set("Cache-Control", "no-store")
-	header.Set("Referrer-Policy", "no-referrer")
+	header.Set("Referrer-Policy", "same-origin")
 	header.Set("X-Content-Type-Options", "nosniff")
-	if sandboxed {
-		header.Set("Content-Security-Policy", sandboxPolicy)
-	}
 }

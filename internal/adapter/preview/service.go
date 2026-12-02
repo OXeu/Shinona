@@ -29,6 +29,7 @@ type WorkspaceInspector interface {
 // preview disabled until an Inspector is provided.
 type Service struct {
 	Inspector      WorkspaceInspector
+	AppScheme      string
 	PreviewOrigin  string
 	SigningSecret  []byte
 	AllowWebSocket bool
@@ -76,7 +77,7 @@ func (s *Service) IssueAccess(ctx context.Context, owner, sessionID string, port
 	if nativeURL != "" {
 		return PreviewAccess{Mode: "e2b_native", URL: nativeURL, Port: port}, nil
 	}
-	return PreviewAccess{Mode: "sandboxed_proxy", URL: sessionPath(ownerSession{owner, sessionID, port}), Port: port}, nil
+	return PreviewAccess{Mode: "direct_proxy", URL: sessionPath(ownerSession{owner, sessionID, port}), Port: port}, nil
 }
 
 func (s *Service) inspectTarget(

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"runtime/debug"
@@ -116,7 +117,7 @@ func serveHTTP(ctx context.Context, logger *slog.Logger, environment environment
 	service.SetSandboxPolicyResolver(config.ResolveSandboxPolicies)
 	service.SetAdmissionTargetResolver(config.ResolveForAdmission)
 	service.SetLogger(logger)
-	routesConfig.Preview, err = newPreviewService(previewConfig, service, logger, config.Host(), config.webhookOrigin.Host)
+	routesConfig.Preview, err = newPreviewService(previewConfig, service, logger, config.origin, config.webhookOrigin.Host)
 	if err != nil {
 		return err
 	}
@@ -289,14 +290,14 @@ func newAPIRouter(ctx context.Context, service *run.Service, settings rest.Setti
 }
 
 func newPreviewService(config previewSettings, inspect preview.WorkspaceInspector, logger *slog.Logger,
-	appHost, webhookHost string,
+	appOrigin *url.URL, webhookHost string,
 ) (*preview.Service, error) {
 	host := config.origin.Host
-	if host != "" && (strings.EqualFold(host, appHost) || strings.EqualFold(host, webhookHost)) {
+	if host != "" && (strings.EqualFold(host, appOrigin.Host) || strings.EqualFold(host, webhookHost)) {
 		return nil, errors.New("SHINONA_PREVIEW_ORIGIN must use a separate host from the app and webhooks")
 	}
 	return &preview.Service{
-		Inspector: inspect, PreviewOrigin: config.origin.String(), SigningSecret: config.signingSecret,
+		Inspector: inspect, AppScheme: appOrigin.Scheme, PreviewOrigin: config.origin.String(), SigningSecret: config.signingSecret,
 		AllowWebSocket: !config.disableWS, Logger: logger,
 	}, nil
 }

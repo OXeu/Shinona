@@ -68,7 +68,7 @@ func workspaceInspector(ws sandbox.Workspace) previewInspector {
 
 func testRequireUser(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		cookie, err := r.Cookie("shinona")
+		cookie, err := r.Cookie("shinona_session")
 		if err != nil {
 			http.Error(w, "Sign in required.", http.StatusUnauthorized)
 			return
@@ -82,14 +82,19 @@ func testRequest(t *testing.T, method, path string, body io.Reader) *http.Reques
 	return httptest.NewRequestWithContext(t.Context(), method, path, body)
 }
 
-func TestSandboxedHTTPProxy(t *testing.T) {
+func TestDirectHTTPProxy(t *testing.T) {
+	const mount = "/api/preview/v1/sessions/session/ports/3000/"
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.EscapedPath() != "/ingress/assets/a%20b" || r.URL.RawQuery != "part=2" {
 			t.Errorf("upstream request URL = %s", r.URL)
 		}
-		if r.Header.Get("Cookie") != "" || r.Header.Get("Authorization") != "" || r.Header.Get("Referer") != "" ||
-			r.Header.Get("X-Forwarded-Host") != "" || r.Header.Get("E2b-Sandbox-Id") != "" {
+		if r.Header.Get("Cookie") != `app="a b"` || r.Header.Get("Authorization") != "" ||
+			r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("E2b-Sandbox-Id") != "" {
 			t.Error("upstream received client credentials or routing headers")
+		}
+		if r.Header.Get("X-Forwarded-Host") != "app.example" || r.Header.Get("X-Forwarded-Proto") != "https" ||
+			r.Header.Get("X-Forwarded-Prefix") != mount || r.Header.Get("Referer") != "https://app.example"+mount+"form" {
+			t.Error("upstream did not receive preview routing and referrer headers")
 		}
 		if r.Header.Get("X-Test") != "forwarded" || r.Header.Get("E2b-Traffic-Access-Token") != "provider" {
 			t.Error("upstream did not receive request and provider headers")
@@ -101,15 +106,19 @@ func TestSandboxedHTTPProxy(t *testing.T) {
 		}
 		w.Header().Set("Set-Cookie", "early=secret")
 		w.WriteHeader(http.StatusEarlyHints)
-		w.Header().Set("Set-Cookie", "upstream=secret")
+		w.Header().Set("Set-Cookie", "upstream=secret; DOMAIN=app.example; path=/; HttpOnly; SameSite=Lax; Priority=High")
+		w.Header().Add("Set-Cookie", "other=present; Path=/nested; Path=/; Secure")
+		w.Header().Add("Set-Cookie", "shinona_session=spoofed")
+		w.Header().Add("Set-Cookie", "Shinona_OAuth_Flow=spoofed")
+		w.Header().Add("Set-Cookie", "SHINONA_OAUTH=spoofed")
 		w.Header().Set("Clear-Site-Data", `"*"`)
-		w.Header().Set("Content-Security-Policy", "sandbox allow-same-origin")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'")
 		w.Header().Set("Cache-Control", "public")
+		w.Header().Set("Referrer-Policy", "unsafe-url")
 		w.Header().Set("X-Preview-Test", r.Method)
-		w.Header().Set("Trailer", "Set-Cookie")
 		w.WriteHeader(http.StatusAccepted)
 		_, _ = io.WriteString(w, "answer")
-		w.Header().Set("Set-Cookie", "trailer=secret")
+		w.Header().Set("Trailer:Set-Cookie", "trailer=secret")
 	}))
 	defer upstream.Close()
 
@@ -121,7 +130,7 @@ func TestSandboxedHTTPProxy(t *testing.T) {
 		TargetURL: endpoint, Headers: map[string]string{"E2b-Traffic-Access-Token": "provider"},
 	}})}
 	access, err := service.IssueAccess(t.Context(), testOwner, testSession, testPort)
-	if err != nil || access.Mode != "sandboxed_proxy" || access.URL != "/api/preview/v1/sessions/session/ports/3000/" ||
+	if err != nil || access.Mode != "direct_proxy" || access.URL != mount ||
 		access.Port != testPort || !access.ExpiresAt.IsZero() {
 		t.Fatalf("issue access = %+v, %v", access, err)
 	}
@@ -132,11 +141,15 @@ func TestSandboxedHTTPProxy(t *testing.T) {
 			if method == http.MethodPost {
 				body = strings.NewReader("payload")
 			}
-			req := testRequest(t, method, access.URL+"assets/a%20b?part=2", body)
-			req.AddCookie(&http.Cookie{Name: "shinona", Value: testOwner})
+			req := testRequest(t, method, "https://app.example"+access.URL+"assets/a%20b?part=2", body)
+			req.AddCookie(&http.Cookie{Name: "shinona_session", Value: testOwner})
+			req.Header.Add("Cookie", `shinona_oauth_flow=flow; Shinona_OAuth=oauth; app="a b"`)
 			req.Header.Set("Authorization", "Bearer client")
-			req.Header.Set("Referer", "https://app.example/private")
+			req.Header.Set("Referer", "https://app.example"+mount+"form")
 			req.Header.Set("X-Forwarded-Host", "fake.example")
+			req.Header.Set("X-Forwarded-Proto", "http")
+			req.Header.Set("X-Forwarded-Prefix", "/fake/")
+			req.Header.Set("X-Forwarded-For", "192.0.2.1")
 			req.Header.Set("E2b-Sandbox-Id", "spoofed")
 			req.Header.Set("E2b-Traffic-Access-Token", "spoofed")
 			req.Header.Set("X-Test", "forwarded")
@@ -147,9 +160,13 @@ func TestSandboxedHTTPProxy(t *testing.T) {
 				t.Fatalf("proxy response = %d, %q, %v", response.Code, response.Body, response.Header())
 			}
 			assertProtectedResponse(t, response.Header())
-			if values := response.Header().Values("Content-Security-Policy"); len(values) != 1 ||
-				values[0] != "sandbox allow-scripts allow-forms allow-downloads allow-popups" {
+			if values := response.Header().Values("Content-Security-Policy"); len(values) != 1 || values[0] != "default-src 'self'" {
 				t.Errorf("proxy CSP = %q", response.Header().Get("Content-Security-Policy"))
+			}
+			cookies := response.Header().Values("Set-Cookie")
+			if len(cookies) != 2 || cookies[0] != "upstream=secret; HttpOnly; SameSite=Lax; Priority=High; Path="+mount ||
+				cookies[1] != "other=present; Secure; Path="+mount || len(response.Result().Trailer) != 0 {
+				t.Errorf("proxy cookies = %q, trailers = %v", cookies, response.Result().Trailer)
 			}
 		})
 	}
@@ -164,7 +181,7 @@ func TestSandboxedHTTPProxy(t *testing.T) {
 	} {
 		req := testRequest(t, http.MethodGet, access.URL+tc.suffix, nil)
 		if tc.owner != "" {
-			req.AddCookie(&http.Cookie{Name: "shinona", Value: tc.owner})
+			req.AddCookie(&http.Cookie{Name: "shinona_session", Value: tc.owner})
 		}
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, req)
@@ -177,11 +194,43 @@ func TestSandboxedHTTPProxy(t *testing.T) {
 func assertProtectedResponse(t *testing.T, header http.Header) {
 	t.Helper()
 	for name, want := range map[string]string{
-		"Set-Cookie": "", "Clear-Site-Data": "", "Trailer:Set-Cookie": "", "Cache-Control": "no-store",
-		"X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
+		"Clear-Site-Data": "", "Trailer:Set-Cookie": "", "Cache-Control": "no-store",
+		"X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin",
 	} {
 		if got := header.Get(name); got != want {
 			t.Errorf("%s = %q, want %q", name, got, want)
+		}
+	}
+}
+
+func TestPreviewRedirectLocations(t *testing.T) {
+	const mount = "/api/preview/v1/sessions/session/ports/3000/"
+	request := testRequest(t, http.MethodGet, "https://provider.example/ingress/app/step", nil)
+	request.Header.Set("X-Forwarded-Host", "app.example")
+	request.Header.Set("X-Forwarded-Proto", "https")
+	endpoint := request.URL.Clone()
+	endpoint.Path = "/ingress/"
+	for _, tc := range []struct{ location, want string }{
+		{"/", mount},
+		{"https://provider.example", mount},
+		{"https://provider.example/ingress", mount},
+		{"https://provider.example/ingress/", mount},
+		{"https://provider.example/login", mount + "login"},
+		{"next?x=1#top", mount + "app/next?x=1#top"},
+		{"http://localhost:3000/dashboard", mount + "dashboard"},
+		{"http://127.0.0.1:3000/app/step?x=1#top", mount + "app/step?x=1#top"},
+		{"http://[::1]:3000/", mount},
+		{mount + "next", mount + "next"},
+		{"https://app.example" + mount + "next", mount + "next"},
+		{"https://app.example/auth/session", ""},
+		{"http://localhost:3001/dashboard", ""},
+		{"https://other.example/dashboard", ""},
+		{"/%2e%2e/private", ""},
+	} {
+		response := &http.Response{Request: request, Header: http.Header{"Location": {tc.location}}}
+		rewriteLocation(response, endpoint, route{mount: mount, session: ownerSession{port: testPort}}, tc.location)
+		if got := response.Header.Get("Location"); got != tc.want {
+			t.Errorf("rewrite Location %q = %q, want %q", tc.location, got, tc.want)
 		}
 	}
 }
@@ -236,7 +285,7 @@ func TestIsolatedOriginToken(t *testing.T) {
 	}
 	handler := service.IsolatedOriginHandler()
 	req := testRequest(t, http.MethodGet, access.URL, nil)
-	req.AddCookie(&http.Cookie{Name: "shinona", Value: "should-not-forward"})
+	req.AddCookie(&http.Cookie{Name: "shinona_session", Value: "should-not-forward"})
 	req.Header.Set("Authorization", "Bearer client")
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, req)
@@ -244,10 +293,14 @@ func TestIsolatedOriginToken(t *testing.T) {
 		t.Fatalf("isolated response = %d, %q, %v", response.Code, response.Body, response.Header())
 	}
 	assertProtectedResponse(t, response.Header())
+	mount := strings.TrimPrefix(access.URL, "https://preview.example")
+	if cookie := response.Header().Get("Set-Cookie"); cookie != "isolated=secret; Path="+mount {
+		t.Errorf("isolated cookie = %q", cookie)
+	}
 
 	response = httptest.NewRecorder()
 	handler.ServeHTTP(response, testRequest(t, http.MethodGet, access.URL+"go", nil))
-	wantLocation := strings.TrimPrefix(access.URL, "https://preview.example") + "assets/a%20b?x=1#detail"
+	wantLocation := mount + "assets/a%20b?x=1#detail"
 	if response.Code != http.StatusFound || response.Header().Get("Location") != wantLocation {
 		t.Errorf("isolated redirect = %d %q, want %q", response.Code, response.Header().Get("Location"), wantLocation)
 	}
@@ -277,7 +330,7 @@ func TestIsolatedOriginToken(t *testing.T) {
 
 func TestWebSocketPreview(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/hmr" || r.URL.Query().Get("token") != "vite" || r.Header.Get("Cookie") != "" ||
+		if r.URL.Path != "/hmr" || r.URL.Query().Get("token") != "vite" || r.Header.Get("Cookie") != "session=client" ||
 			r.Header.Get("Authorization") != "" || r.Header.Get("X-Preview-Test") != "forwarded" {
 			t.Errorf("unexpected upstream WebSocket request %s", r.URL)
 		}
@@ -302,6 +355,28 @@ func TestWebSocketPreview(t *testing.T) {
 
 	t.Run("echo through a leased dialer", func(t *testing.T) {
 		testLeasedWebSocket(t, upstream.URL)
+	})
+	t.Run("direct same-origin upgrade", func(t *testing.T) {
+		service := testService(t, upstream.URL)
+		service.AllowWebSocket = true
+		server := httptest.NewServer(service.ProxyHandler(testRequireUser))
+		defer server.Close()
+		mount := sessionPath(ownerSession{testOwner, testSession, testPort})
+		testPreviewSocket(t, server.URL+mount, server.URL)
+	})
+	t.Run("opaque origin rejected", func(t *testing.T) {
+		service := testService(t, upstream.URL)
+		service.AllowWebSocket = true
+		req := testRequest(t, http.MethodGet, sessionPath(ownerSession{testOwner, testSession, testPort}), nil)
+		req.AddCookie(&http.Cookie{Name: "shinona_session", Value: testOwner})
+		req.Header.Set("Connection", "Upgrade")
+		req.Header.Set("Upgrade", "websocket")
+		req.Header.Set("Origin", "null")
+		response := httptest.NewRecorder()
+		service.ProxyHandler(testRequireUser).ServeHTTP(response, req)
+		if response.Code != http.StatusForbidden {
+			t.Errorf("opaque WebSocket origin got status %d, want %d", response.Code, http.StatusForbidden)
+		}
 	})
 	t.Run("disabled", func(t *testing.T) {
 		testUnavailableWebSocket(t, upstream.URL, false)
@@ -338,10 +413,15 @@ func testLeasedWebSocket(t *testing.T, upstreamURL string) {
 	if err != nil || leasesClosed.Load() != 1 {
 		t.Fatalf("issue access = %+v, %v, closed = %d", access, err, leasesClosed.Load())
 	}
+	testPreviewSocket(t, access.URL, service.PreviewOrigin)
+}
+
+func testPreviewSocket(t *testing.T, accessURL, origin string) {
+	t.Helper()
 	dialer := websocket.Dialer{Subprotocols: []string{"vite-hmr"}, HandshakeTimeout: 3 * time.Second}
-	address := "ws" + strings.TrimPrefix(access.URL, "http") + "hmr?token=vite"
+	address := "ws" + strings.TrimPrefix(accessURL, "http") + "hmr?token=vite"
 	ws, response, err := dialer.DialContext(t.Context(), address, http.Header{
-		"Origin": {service.PreviewOrigin}, "Cookie": {"session=client"}, "Authorization": {"Bearer client"},
+		"Origin": {origin}, "Cookie": {"shinona_session=" + testOwner + "; session=client"}, "Authorization": {"Bearer client"},
 		"X-Preview-Test": {"forwarded"},
 	})
 	if response != nil {
@@ -352,6 +432,9 @@ func testLeasedWebSocket(t *testing.T, upstreamURL string) {
 	}
 	defer func() { _ = ws.Close() }()
 	assertProtectedResponse(t, response.Header)
+	if response.Header.Get("Content-Security-Policy") != "" {
+		t.Errorf("WebSocket CSP = %q", response.Header.Get("Content-Security-Policy"))
+	}
 	if ws.Subprotocol() != "vite-hmr" {
 		t.Errorf("WebSocket subprotocol = %q", ws.Subprotocol())
 	}
@@ -381,7 +464,7 @@ func testUnavailableWebSocket(t *testing.T, upstream string, enabled bool) {
 	service.AllowWebSocket = enabled
 	path := sessionPath(ownerSession{testOwner, testSession, testPort})
 	req := testRequest(t, http.MethodGet, path, nil)
-	req.AddCookie(&http.Cookie{Name: "shinona", Value: testOwner})
+	req.AddCookie(&http.Cookie{Name: "shinona_session", Value: testOwner})
 	req.Header.Set("Connection", "Upgrade")
 	req.Header.Set("Upgrade", "websocket")
 	response := httptest.NewRecorder()

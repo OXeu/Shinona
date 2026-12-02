@@ -45,7 +45,7 @@ func TestRESTPreviewAccess(t *testing.T) {
 		port, status                    int
 		unsupported                     bool
 	}{
-		{name: "sandboxed", mode: "sandboxed_proxy", owner: "alice", port: 3000, status: 200},
+		{name: "direct", mode: "direct_proxy", owner: "alice", port: 3000, status: 200},
 		{name: "isolated", origin: origin, mode: "isolated_origin", owner: "alice", port: 3000, status: 200},
 		{name: "invalid", owner: "alice", port: sandbox.EnvdPort, status: 400, code: "INVALID_PREVIEW_PORT"},
 		{name: "unsupported", owner: "alice", port: 3000, status: 400, code: "PREVIEW_UNSUPPORTED", unsupported: true},
@@ -72,7 +72,7 @@ func TestRESTPreviewAccess(t *testing.T) {
 			if tc.origin == "" {
 				want := "/api/preview/v1/sessions/" + sessionID + "/ports/3000/"
 				if access.URL != want || !access.ExpiresAt.IsZero() {
-					t.Fatalf("sandboxed access = %+v, want URL %s", access, want)
+					t.Fatalf("direct access = %+v, want URL %s", access, want)
 				}
 			} else if !strings.HasPrefix(access.URL, origin+"/preview/") || !strings.HasSuffix(access.URL, "/") ||
 				access.ExpiresAt.IsZero() {
