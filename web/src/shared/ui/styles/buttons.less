@@ -75,3 +75,92 @@ button:disabled {
 .secondary-action {
   font-size: 0.875rem;
 }
+
+.outline-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 5px 11px;
+  border: 1px solid var(--border-hover);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 550;
+  line-height: 1.25;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color var(--duration-fast), border-color var(--duration-fast), color var(--duration-fast);
+
+  &:hover:where(:not(:disabled)) {
+    border-color: var(--muted);
+    background: var(--sidebar-bg);
+    color: var(--foreground);
+  }
+
+  &.danger {
+    color: var(--danger);
+    border-color: color-mix(in srgb, var(--danger) 36%, var(--border));
+
+    &:hover:where(:not(:disabled, [aria-pressed='true'])) {
+      color: color-mix(in srgb, var(--danger) 90%, var(--foreground));
+      background: color-mix(in srgb, var(--danger) 10%, var(--surface));
+      border-color: var(--danger);
+    }
+  }
+
+  &[aria-pressed='true'] {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+    color: var(--foreground);
+  }
+}
+
+.compact-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  min-height: 28px;
+  padding: 3px 9px;
+  font-size: 0.75rem;
+}
+
+.segmented-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--sidebar-bg);
+}
+
+.segmented-option {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 3px 10px;
+  border: 0;
+  border-radius: calc(var(--radius-md) - 2px);
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 550;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    color: var(--foreground);
+  }
+
+  &[aria-pressed='true'] {
+    background: var(--elevated);
+    color: var(--foreground);
+    box-shadow: 0 1px 2px fade(black, 10%), inset 0 0 0 1px var(--accent);
+  }
+}

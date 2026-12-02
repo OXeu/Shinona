@@ -1,0 +1,40 @@
+.ui-badge {
+  --badge-color: var(--foreground-soft);
+
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 20px;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  background: var(--sidebar-bg);
+  color: var(--foreground-soft);
+  font-size: 0.72rem;
+  font-weight: 550;
+  line-height: 1.3;
+  white-space: nowrap;
+
+  &[data-tone='accent'] { --badge-color: var(--accent); }
+  &[data-tone='info'] { --badge-color: var(--link); }
+  &[data-tone='success'] { --badge-color: var(--success); }
+  &[data-tone='warning'] { --badge-color: var(--warning); }
+  &[data-tone='danger'] { --badge-color: var(--danger); }
+
+  &:is([data-tone='accent'], [data-tone='info'], [data-tone='success'], [data-tone='warning'], [data-tone='danger']) {
+    border-color: color-mix(in srgb, var(--badge-color) 32%, var(--border));
+    background: color-mix(in srgb, var(--badge-color) 12%, var(--surface));
+    color: color-mix(in srgb, var(--badge-color) 85%, var(--foreground));
+  }
+
+  &[data-tone='muted'] {
+    color: var(--muted);
+    background: var(--sidebar-bg);
+    border-color: var(--border);
+  }
+}
+
+.ui-badge--mono {
+  font-family: ui-monospace, monospace;
+  font-size: 0.7rem;
+}

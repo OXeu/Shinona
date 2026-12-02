@@ -94,6 +94,72 @@ textarea {
   resize: vertical;
 }
 
+.field-group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  min-width: 0;
+}
+
+.field-help,
+.field-error {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.field-help {
+  color: var(--muted);
+}
+
+.field-error {
+  color: var(--danger);
+  font-weight: 500;
+}
+
+.compact-input {
+  height: 30px;
+  padding: 4px 10px;
+  border-color: color-mix(in srgb, var(--muted) 80%, var(--border));
+  border-radius: var(--radius-sm);
+  font-size: 0.8rem;
+}
+
+.compact-input:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.settings-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.settings-card-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+
+  > h2 {
+    margin: 0;
+    font-size: 0.98rem;
+  }
+}
+
+.settings-card-description {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .input { transition: none; }
 }
