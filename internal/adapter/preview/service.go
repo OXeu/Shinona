@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -116,11 +117,22 @@ func validHTTPURL(endpoint *url.URL) bool {
 		(endpoint.Scheme == "http" || endpoint.Scheme == "https")
 }
 
-func (s *Service) origin() (*url.URL, error) {
-	origin, err := url.Parse(strings.TrimSuffix(s.PreviewOrigin, "/"))
-	if err != nil || !validHTTPURL(origin) || origin.Path != "" || origin.RawQuery != "" ||
-		origin.ForceQuery || origin.Fragment != "" {
+// ParseOrigin validates and normalizes an HTTP or HTTPS preview origin.
+func ParseOrigin(value string) (*url.URL, error) {
+	origin, err := url.Parse(strings.TrimSuffix(value, "/"))
+	if err != nil || !validHTTPURL(origin) || origin.Path != "" || strings.ContainsAny(value, "?#") ||
+		strings.HasSuffix(origin.Host, ":") {
 		return nil, errors.New("invalid preview origin")
+	}
+	if port := origin.Port(); port != "" {
+		number, err := strconv.ParseUint(port, 10, 16)
+		if err != nil {
+			return nil, errors.New("invalid preview origin")
+		}
+		origin.Host = strings.TrimSuffix(origin.Host, ":"+port)
+		if origin.Scheme == "http" && number != 80 || origin.Scheme == "https" && number != 443 {
+			origin.Host += ":" + strconv.FormatUint(number, 10)
+		}
 	}
 	return origin, nil
 }

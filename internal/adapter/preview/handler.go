@@ -75,7 +75,7 @@ func (s *Service) sessionProxy(w http.ResponseWriter, r *http.Request) {
 func (s *Service) IsolatedOriginHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		protectResponse(w.Header(), false)
-		origin, err := s.origin()
+		origin, err := ParseOrigin(s.PreviewOrigin)
 		rest, prefix := strings.CutPrefix(r.URL.EscapedPath(), isolatedPrefix)
 		token, suffix, trailing := strings.Cut(rest, "/")
 		if err != nil || !strings.EqualFold(origin.Host, r.Host) || !prefix || !trailing || !validPath(suffix) {

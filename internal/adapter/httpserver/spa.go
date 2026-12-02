@@ -154,7 +154,8 @@ func mediaTypeForFile(name string) string {
 
 func isNonSPAPath(cleaned string) bool {
 	if cleaned == "/api" || strings.HasPrefix(cleaned, "/api/") ||
-		cleaned == "/auth" || strings.HasPrefix(cleaned, "/auth/") {
+		cleaned == "/auth" || strings.HasPrefix(cleaned, "/auth/") ||
+		cleaned == "/preview" || strings.HasPrefix(cleaned, "/preview/") {
 		return true
 	}
 	for segment := range strings.SplitSeq(strings.TrimPrefix(cleaned, "/"), "/") {

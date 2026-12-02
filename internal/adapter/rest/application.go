@@ -5,6 +5,7 @@ import (
 	"context"
 	"log/slog"
 
+	"github.com/OXeu/shinona/internal/adapter/preview"
 	"github.com/OXeu/shinona/internal/responsecache"
 	"github.com/OXeu/shinona/internal/run"
 	"github.com/OXeu/shinona/internal/settings"
@@ -50,6 +51,7 @@ type handler struct {
 	service         *run.Service
 	settings        Settings
 	pinAgents       *PinAgentServices
+	preview         *preview.Service
 	logger          *slog.Logger
 	sandboxPeeks    *sandboxPeekStore
 	fullTranscript  *semaphore.Weighted

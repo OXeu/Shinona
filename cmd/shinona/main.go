@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime/debug"
+	"strings"
 	"syscall"
 	"time"
 	"uuid"
@@ -19,6 +20,7 @@ import (
 	"github.com/OXeu/shinona/internal/adapter/a2a"
 	"github.com/OXeu/shinona/internal/adapter/httpauth"
 	"github.com/OXeu/shinona/internal/adapter/httpserver"
+	"github.com/OXeu/shinona/internal/adapter/preview"
 	"github.com/OXeu/shinona/internal/adapter/rest"
 	"github.com/OXeu/shinona/internal/adapter/schedule"
 	"github.com/OXeu/shinona/internal/adapter/sessiontransfer"
@@ -70,6 +72,10 @@ func serveHTTP(ctx context.Context, logger *slog.Logger, environment environment
 	if err != nil {
 		return err
 	}
+	previewConfig, err := configuredPreview(environment)
+	if err != nil {
+		return err
+	}
 	workspace, err := workspaceTimeouts(environment)
 	if err != nil {
 		return err
@@ -109,6 +115,10 @@ func serveHTTP(ctx context.Context, logger *slog.Logger, environment environment
 	service.SetSandboxPolicyResolver(config.ResolveSandboxPolicies)
 	service.SetAdmissionTargetResolver(config.ResolveForAdmission)
 	service.SetLogger(logger)
+	routesConfig.Preview, err = newPreviewService(previewConfig, service, logger, config.Host(), config.webhookOrigin.Host)
+	if err != nil {
+		return err
+	}
 	routesConfig.PinAgents = config.pinAgentServices(lifetime, app.database.PinAgents, service, logger)
 
 	authConfig := func() httpauth.Config {
@@ -149,7 +159,7 @@ func serveHTTP(ctx context.Context, logger *slog.Logger, environment environment
 	// Keep other routes' write deadline when workspace limits are lowered.
 	writeWindow := max(run.DefaultWorkspaceTimeouts().Lifecycle, max(workspace.Operation, workspace.Lifecycle)+workspace.Cleanup)
 	server := &http.Server{
-		Handler:           httpserver.AuthenticatedServerTiming(httpserver.AllowedHost(router, config.Host, config.webhookOrigin.Host)),
+		Handler:           applicationHTTPHandler(router, config.Host, config.webhookOrigin.Host, previewConfig.origin.Host),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      writeWindow + 15*time.Second,
@@ -251,11 +261,46 @@ func newAPIRouter(ctx context.Context, service *run.Service, settings rest.Setti
 			pins.Webhooks.Routes(router)
 		}
 	}
+	if previews := routesConfig.Preview; previews != nil {
+		router.Any("/api/preview/v1/*path", gin.WrapH(previews.ProxyHandler(authHandler.RequireUser)))
+		if previews.PreviewOrigin != "" {
+			router.Any("/preview/*path", gin.WrapH(previews.IsolatedOriginHandler()))
+		}
+	}
 
 	api := router.Group(rest.Prefix, authHandler.RequireGinUser)
 	routesConfig.Lifetime = ctx
 	rest.Register(api, service, settings, logger, routesConfig)
 	return router
+}
+
+func newPreviewService(config previewSettings, inspect preview.WorkspaceInspector, logger *slog.Logger,
+	appHost, webhookHost string,
+) (*preview.Service, error) {
+	host := config.origin.Host
+	if host != "" && (strings.EqualFold(host, appHost) || strings.EqualFold(host, webhookHost)) {
+		return nil, errors.New("SHINONA_PREVIEW_ORIGIN must use a separate host from the app and webhooks")
+	}
+	return &preview.Service{
+		Inspector: inspect, PreviewOrigin: config.origin.String(), SigningSecret: config.signingSecret,
+		AllowWebSocket: !config.disableWS, Logger: logger,
+	}, nil
+}
+
+func applicationHTTPHandler(router *gin.Engine, appHost func() string, webhookHost, previewHost string) http.Handler {
+	var handler http.Handler = router
+	additionalHosts := []string{webhookHost}
+	if previewHost != "" {
+		additionalHosts = append(additionalHosts, previewHost)
+		handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.EqualFold(r.Host, previewHost) && !strings.HasPrefix(r.URL.Path, "/preview/") {
+				http.NotFound(w, r)
+				return
+			}
+			router.ServeHTTP(w, r)
+		})
+	}
+	return httpserver.AuthenticatedServerTiming(httpserver.AllowedHost(handler, appHost, additionalHosts...))
 }
 
 func ignoreServerClosed(err error) error {

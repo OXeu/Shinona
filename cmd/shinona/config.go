@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -20,6 +21,7 @@ import (
 	"github.com/OXeu/shinona/internal/adapter/e2b"
 	"github.com/OXeu/shinona/internal/adapter/httpauth"
 	"github.com/OXeu/shinona/internal/adapter/oidc"
+	"github.com/OXeu/shinona/internal/adapter/preview"
 	"github.com/OXeu/shinona/internal/adapter/rest"
 	"github.com/OXeu/shinona/internal/adapter/sqlstore"
 	"github.com/OXeu/shinona/internal/adapter/sshsandbox"
@@ -113,6 +115,38 @@ func apiConfig(e environment) (rest.Config, error) {
 	config.SessionListCacheBytes, err = cacheBudget(e, "SHINONA_SESSION_LIST_CACHE_MIB", config.SessionListCacheBytes)
 	if err != nil {
 		return rest.Config{}, err
+	}
+	return config, nil
+}
+
+type previewSettings struct {
+	origin        url.URL
+	signingSecret []byte
+	disableWS     bool
+}
+
+func configuredPreview(e environment) (previewSettings, error) {
+	var config previewSettings
+	if value := strings.TrimSpace(e.value("SHINONA_PREVIEW_ORIGIN", "")); value != "" {
+		origin, err := preview.ParseOrigin(value)
+		if err != nil {
+			return config, fmt.Errorf("SHINONA_PREVIEW_ORIGIN: %w", err)
+		}
+		config.origin = *origin
+	}
+	if value := e.value("SHINONA_PREVIEW_SIGNING_SECRET", ""); value != "" {
+		secret, err := hex.DecodeString(value)
+		if err != nil {
+			secret = []byte(value)
+		}
+		config.signingSecret = secret
+	}
+	if value := strings.TrimSpace(e.value("SHINONA_PREVIEW_DISABLE_WS", "")); value != "" {
+		disableWS, err := strconv.ParseBool(value)
+		if err != nil {
+			return config, errors.New("SHINONA_PREVIEW_DISABLE_WS must be a boolean")
+		}
+		config.disableWS = disableWS
 	}
 	return config, nil
 }

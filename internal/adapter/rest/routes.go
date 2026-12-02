@@ -12,6 +12,7 @@ import (
 	"golang.org/x/sync/semaphore"
 
 	"github.com/OXeu/shinona/internal/adapter/httpserver"
+	"github.com/OXeu/shinona/internal/adapter/preview"
 	"github.com/OXeu/shinona/internal/responsecache"
 	"github.com/OXeu/shinona/internal/run"
 	"github.com/OXeu/shinona/internal/settings"
@@ -22,6 +23,7 @@ const Prefix = "/api/v1"
 type Config struct {
 	Lifetime              context.Context
 	PinAgents             *PinAgentServices
+	Preview               *preview.Service
 	Transcript            TranscriptLimits
 	SessionListCacheBytes int
 }
@@ -51,6 +53,7 @@ func Register(api *gin.RouterGroup, service *run.Service, services Settings, log
 	limits := config.Transcript
 	h := &handler{
 		service: service, settings: services, logger: logger, pinAgents: config.PinAgents,
+		preview:         config.Preview,
 		sandboxPeeks:    newSandboxPeekStore(config.Lifetime),
 		fullTranscript:  semaphore.NewWeighted(int64(limits.Exports)),
 		pagedTranscript: semaphore.NewWeighted(int64(limits.Pages)),
@@ -102,6 +105,8 @@ func Register(api *gin.RouterGroup, service *run.Service, services Settings, log
 	api.POST("/sessions/:id/workspace/mkdir", endpoint(http.StatusCreated, true, h.makeWorkspaceDirectory))
 	api.DELETE("/sessions/:id/workspace/file", command(false, h.deleteWorkspaceFile))
 	api.GET("/sessions/:id/artifacts", endpoint(http.StatusOK, false, h.sessionArtifacts))
+	api.GET("/sessions/:id/preview/ports", endpoint(http.StatusOK, false, h.previewPorts))
+	api.POST("/sessions/:id/preview/access", endpoint(http.StatusOK, true, h.issuePreviewAccess))
 	api.GET("/artifacts/:artifactId", endpoint(http.StatusOK, false, h.artifact))
 	api.GET("/sandbox/peek/:peekId", h.PeekSandbox)
 
@@ -114,6 +119,10 @@ func Register(api *gin.RouterGroup, service *run.Service, services Settings, log
 	api.POST("/projects/:id/sandbox", peekCommand(h, false, h.CreateProjectSandbox))
 	api.DELETE("/projects/:id/sandbox", peekRoute(h, false, h.DestroyProjectSandbox))
 	api.POST("/projects/:id/sandbox/recreate", peekRoute(h, false, h.RecreateProjectSandbox))
+	api.GET("/snapshots", read(h.snapshots))
+	api.POST("/projects/:id/snapshots", endpoint(http.StatusCreated, true, h.createSnapshot))
+	api.POST("/projects/:id/snapshots/:snapshotId/apply", command(false, h.applySnapshot))
+	api.DELETE("/snapshots/:snapshotId", command(false, h.deleteSnapshot))
 
 	api.GET("/composer/options", read(h.ComposerOptions))
 	api.PUT("/composer/defaults", endpoint(http.StatusOK, true, h.SetComposerDefaults))

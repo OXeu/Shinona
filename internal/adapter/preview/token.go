@@ -26,7 +26,7 @@ type tokenClaims struct {
 }
 
 func (s *Service) issueTokenAccess(owner, sessionID string, port int) (PreviewAccess, error) {
-	origin, err := s.origin()
+	origin, err := ParseOrigin(s.PreviewOrigin)
 	if err != nil {
 		return PreviewAccess{}, err
 	}
