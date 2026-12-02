@@ -16,11 +16,11 @@ const emit = defineEmits<{ select: [file: File]; mkdir: [] }>()
       :disabled="disabled"
       @select="emit('select', $event)"
     />
-    <UiButton class="secondary-button" :disabled="disabled" @click="emit('mkdir')">
+    <UiButton class="outline-button compact-button" :disabled="disabled" @click="emit('mkdir')">
       <UiIcon name="folder-add-line" />
       {{ t('repository.newFolder') }}
     </UiButton>
-    <UiAnchor class="secondary-button" :href="archiveUrl" download>
+    <UiAnchor class="outline-button compact-button" :href="archiveUrl" download>
       <UiIcon name="download-2-line" />
       {{ t('repository.downloadFolder') }}
     </UiAnchor>
@@ -28,22 +28,20 @@ const emit = defineEmits<{ select: [file: File]; mkdir: [] }>()
 </template>
 
 <style lang="less" scoped>
+@import (reference) '../../shared/ui/styles/buttons.less';
+
 .files-toolbar {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
+  align-items: center;
   gap: 5px;
-  padding: 6px 8px;
+  padding: 4px 8px;
   border-bottom: 1px solid var(--border);
-  font-size: 0.75rem;
 }
 
 .files-toolbar :deep(.secondary-button) {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 7px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  text-decoration: none;
+  .outline-button();
+  .compact-button();
 }
 </style>

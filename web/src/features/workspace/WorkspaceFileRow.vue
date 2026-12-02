@@ -2,7 +2,7 @@
 import { t } from '../../shared/i18n'
 import UiIcon from '../../shared/ui/UiIcon.vue'
 import UiIconButton from '../../shared/ui/UiIconButton.vue'
-import { UiAnchor, UiButton, UiInline, UiListItem } from '../../shared/ui/elements'
+import { UiAnchor, UiBox, UiButton, UiInline, UiListItem } from '../../shared/ui/elements'
 import { fileIcon } from './fileIcons'
 import type { WorkspaceEntry } from './workspaceApi'
 
@@ -11,7 +11,7 @@ const emit = defineEmits<{ open: []; delete: [] }>()
 </script>
 
 <template>
-  <UiListItem class="files-entry">
+  <UiListItem class="files-entry" :data-selected="selected">
     <UiButton
       class="workspace-row files-row"
       :class="{ 'files-row--directory': entry.directory }"
@@ -24,24 +24,26 @@ const emit = defineEmits<{ open: []; delete: [] }>()
       <UiInline class="workspace-ellipsis">{{ entry.name }}</UiInline>
       <UiIcon v-if="entry.directory" class="files-chevron" name="arrow-right-s-line" />
     </UiButton>
-    <UiAnchor
-      v-if="downloadUrl"
-      class="icon-button workspace-card-icon-btn"
-      :href="downloadUrl"
-      :aria-label="t('repository.downloadNamed', { name: entry.name })"
-      :title="t('repository.downloadFile')"
-      download
-    >
-      <UiIcon name="download-2-line" />
-    </UiAnchor>
-    <UiIconButton
-      v-if="!entry.directory"
-      class="workspace-card-icon-btn"
-      icon="delete-bin-line"
-      :label="t('repository.deleteNamed', { name: entry.name })"
-      :disabled="disabled"
-      @click="emit('delete')"
-    />
+    <UiBox v-if="downloadUrl || !entry.directory" class="files-entry-actions">
+      <UiAnchor
+        v-if="downloadUrl"
+        class="icon-button workspace-card-icon-btn"
+        :href="downloadUrl"
+        :aria-label="t('repository.downloadNamed', { name: entry.name })"
+        :title="t('repository.downloadFile')"
+        download
+      >
+        <UiIcon name="download-2-line" />
+      </UiAnchor>
+      <UiIconButton
+        v-if="!entry.directory"
+        class="workspace-card-icon-btn files-entry-delete"
+        icon="delete-bin-line"
+        :label="t('repository.deleteNamed', { name: entry.name })"
+        :disabled="disabled"
+        @click="emit('delete')"
+      />
+    </UiBox>
   </UiListItem>
 </template>
 
@@ -49,7 +51,29 @@ const emit = defineEmits<{ open: []; delete: [] }>()
 .files-entry {
   display: flex;
   align-items: center;
+  height: 30px;
+  border-radius: var(--radius-sm);
+}
+
+.files-entry:is(:hover, :focus-within) { background: var(--sidebar-bg); }
+.files-entry[data-selected='true'] { background: var(--selection-bg); }
+
+.files-entry .files-row {
+  flex: 1 1 0;
+  height: 100%;
+  background: transparent;
+}
+
+.files-entry-actions {
+  display: flex;
+  flex: none;
   gap: 2px;
+  padding-inline-end: 2px;
+  transition: opacity var(--duration-fast);
+}
+
+.files-entry-delete.icon-button:is(:hover, :focus-visible):not(:disabled) {
+  color: var(--danger);
 }
 
 .files-row:not(.files-row--directory) { font-family: ui-monospace, monospace; }
@@ -66,7 +90,18 @@ const emit = defineEmits<{ open: []; delete: [] }>()
   translate: 2px;
 }
 
+@media (hover: hover) and (pointer: fine) {
+  .files-entry:not(:is(:hover, :focus-within, [data-selected='true'])) .files-entry-actions {
+    max-inline-size: 0;
+    overflow: clip;
+    padding-inline-end: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .files-chevron { transition: none; }
+  .files-chevron,
+  .files-entry-actions { transition: none; }
 }
 </style>

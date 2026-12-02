@@ -15,20 +15,18 @@ const preview = computed(() => parseCsvPreview(props.source.text, props.source.t
 <template>
   <UiBox v-if="preview?.rows.length" class="csv-preview">
     <UiInline v-if="preview.limited" class="workspace-note">{{ t('filePreview.csvLimited') }}</UiInline>
-    <UiBox class="csv-scroll" tabindex="0">
-      <UiTable :aria-label="name">
-        <UiTableHead>
-          <UiTableRow>
-            <UiTableHeader v-for="(cell, index) in preview.rows[0]" :key="index">{{ cell }}</UiTableHeader>
-          </UiTableRow>
-        </UiTableHead>
-        <UiTableBody>
-          <UiTableRow v-for="(row, index) in preview.rows.slice(1)" :key="index">
-            <UiTableCell v-for="(cell, column) in row" :key="column">{{ cell }}</UiTableCell>
-          </UiTableRow>
-        </UiTableBody>
-      </UiTable>
-    </UiBox>
+    <UiTable :aria-label="name">
+      <UiTableHead>
+        <UiTableRow>
+          <UiTableHeader v-for="(cell, index) in preview.rows[0]" :key="index">{{ cell }}</UiTableHeader>
+        </UiTableRow>
+      </UiTableHead>
+      <UiTableBody>
+        <UiTableRow v-for="(row, index) in preview.rows.slice(1)" :key="index">
+          <UiTableCell v-for="(cell, column) in row" :key="column">{{ cell }}</UiTableCell>
+        </UiTableRow>
+      </UiTableBody>
+    </UiTable>
   </UiBox>
   <UiBox v-else>
     <UiInline v-if="!preview" class="workspace-note">{{ t('filePreview.csvInvalid') }}</UiInline>
@@ -37,16 +35,12 @@ const preview = computed(() => parseCsvPreview(props.source.text, props.source.t
 </template>
 
 <style lang="less" scoped>
-.csv-scroll {
-  overflow: auto;
-  max-height: 55vh;
-}
-
 .csv-preview table {
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
   font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .csv-preview th,
@@ -63,6 +57,16 @@ const preview = computed(() => parseCsvPreview(props.source.text, props.source.t
 .csv-preview th {
   position: sticky;
   top: 0;
+  z-index: 1;
+  border-bottom-color: var(--border-hover);
+  color: var(--foreground);
   background: var(--sidebar-bg);
+  font-weight: 600;
 }
+
+.csv-preview tbody tr:nth-child(even) {
+  background: color-mix(in srgb, var(--sidebar-bg) 55%, transparent);
+}
+
+.csv-preview tbody tr:hover { background: var(--selection-bg); }
 </style>

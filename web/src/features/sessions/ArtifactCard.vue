@@ -73,8 +73,8 @@ onUnmounted(() => downloadingRequest?.abort())
         <UiInline class="artifact-card-name">{{ artifact.name }}</UiInline>
         <UiBox class="artifact-card-meta">
           <UiInline>{{ size }}</UiInline>
-          <UiInline class="artifact-card-badge">{{ artifact.mediaType }}</UiInline>
-          <UiInline class="artifact-card-badge" :data-expired="expired || undefined">
+          <UiInline class="ui-badge ui-badge--mono artifact-card-type" data-tone="muted">{{ artifact.mediaType }}</UiInline>
+          <UiInline class="ui-badge" :data-tone="expired ? 'danger' : artifact.persisted ? 'success' : 'info'">
             {{ expired ? t('artifact.expiredBadge') : t(artifact.persisted ? 'artifact.persisted' : 'artifact.live') }}
           </UiInline>
         </UiBox>
@@ -85,14 +85,14 @@ onUnmounted(() => downloadingRequest?.abort())
     <UiBox v-else class="artifact-card-actions">
       <UiButton
         v-if="kind"
-        class="secondary-button"
+        class="outline-button compact-button"
         :aria-label="t('artifact.previewNamed', { name: artifact.name })"
         @click="openPreview"
       >
         {{ t('artifact.preview') }}
       </UiButton>
       <UiButton
-        class="secondary-button"
+        class="compact-button artifact-card-download"
         :aria-label="t('repository.downloadNamed', { name: artifact.name })"
         :disabled="downloading"
         @click="download"
@@ -107,6 +107,9 @@ onUnmounted(() => downloadingRequest?.abort())
       v-model="previewOpen"
       :kind="kind"
       :artifact="artifact"
+      :downloading="downloading"
+      :expired="expired"
+      @download="download"
       @expired="expired = true"
     />
   </UiSection>
@@ -123,6 +126,8 @@ onUnmounted(() => downloadingRequest?.abort())
   background: var(--surface);
   color: var(--foreground);
 }
+
+.artifact-card:hover { border-color: var(--border-hover); }
 
 .artifact-card-main,
 .artifact-card-meta,
@@ -163,15 +168,11 @@ onUnmounted(() => downloadingRequest?.abort())
   font-size: 0.72rem;
 }
 
-.artifact-card-badge {
-  padding: 1px 5px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+.artifact-card-type {
+  min-width: 0;
   overflow-wrap: anywhere;
+  white-space: normal;
 }
-
-.artifact-card-badge[data-expired],
-.artifact-card-expired { color: var(--muted); }
 
 .artifact-card-summary,
 .artifact-card-expired {
@@ -180,12 +181,14 @@ onUnmounted(() => downloadingRequest?.abort())
   font-size: 0.82rem;
 }
 
-.artifact-card-actions .secondary-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 8px;
-  border: 1px solid var(--border);
-  font-size: 0.78rem;
+.artifact-card-expired {
+  padding: 6px 8px;
+  border: 1px solid color-mix(in srgb, var(--danger) 32%, var(--border));
+  border-radius: var(--radius-sm);
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 8%, var(--surface));
+  font-weight: 500;
 }
+
+.artifact-card-download { gap: 6px; }
 </style>

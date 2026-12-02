@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 
 import { t } from '../../shared/i18n'
 import UiDialog from '../../shared/ui/UiDialog.vue'
+import UiIcon from '../../shared/ui/UiIcon.vue'
 import UiMarkdown from '../../shared/ui/UiMarkdown'
 import { UiAnchor, UiBox, UiButton, UiImage, UiInline, UiObject, UiPre } from '../../shared/ui/elements'
 import WorkspaceCsvPreview from './WorkspaceCsvPreview.vue'
@@ -30,29 +31,34 @@ watch(() => props.url, () => {
 
 <template>
   <UiBox class="file-media">
-    <UiBox v-if="showTools" class="file-media-tools">
-      <template v-if="kind === 'image'">
-        <UiButton class="secondary-button" :aria-pressed="zoomed" @click="zoomed = !zoomed">
+    <UiBox v-if="showTools || $slots.actions" class="file-media-tools">
+      <template v-if="showTools && kind === 'image'">
+        <UiButton class="outline-button compact-button" :aria-pressed="zoomed" @click="zoomed = !zoomed">
           {{ t(zoomed ? 'filePreview.fitImage' : 'filePreview.zoomImage') }}
         </UiButton>
-        <UiButton class="secondary-button" @click="expanded = true">{{ t('filePreview.open') }}</UiButton>
+        <UiButton class="outline-button compact-button" @click="expanded = true">{{ t('filePreview.open') }}</UiButton>
       </template>
       <UiAnchor
-        v-else-if="kind === 'pdf'"
+        v-else-if="showTools && kind === 'pdf'"
+        class="outline-button compact-button"
         :href="url"
         target="_blank"
         rel="noopener noreferrer"
       >
+        <UiIcon name="external-link-line" />
         {{ t('filePreview.open') }}
       </UiAnchor>
-      <template v-else>
-        <UiButton class="secondary-button" :aria-pressed="!showingSource" @click="showingSource = false">
+      <UiBox v-else-if="showTools" class="segmented-control">
+        <UiButton class="segmented-option" :aria-pressed="!showingSource" @click="showingSource = false">
           {{ t(kind === 'csv' ? 'filePreview.table' : 'filePreview.rendered') }}
         </UiButton>
-        <UiButton class="secondary-button" :aria-pressed="showingSource" @click="showingSource = true">
+        <UiButton class="segmented-option" :aria-pressed="showingSource" @click="showingSource = true">
           {{ t('filePreview.source') }}
         </UiButton>
-      </template>
+      </UiBox>
+      <UiBox v-if="$slots.actions" class="file-media-actions">
+        <slot name="actions" />
+      </UiBox>
     </UiBox>
 
     <UiInline v-if="source?.truncated" class="workspace-note">{{ t('repository.truncated') }}</UiInline>
@@ -110,20 +116,22 @@ watch(() => props.url, () => {
 
 .file-media-tools {
   display: flex;
-  flex-wrap: wrap;
+  flex: none;
   align-items: center;
   gap: 6px;
-  padding: 6px 8px;
+  height: 36px;
+  padding-inline: 8px;
   border-bottom: 1px solid var(--border);
   font-size: 0.8rem;
 }
 
-.file-media-tools .secondary-button {
-  padding: 3px 8px;
-  border: 1px solid var(--border);
+.file-media-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-start: auto;
 }
 
-.file-media-tools [aria-pressed='true'] { background: var(--selection-bg); }
 .file-media-scroll { overflow: auto; }
 .file-media-markdown { padding: 8px 12px; }
 

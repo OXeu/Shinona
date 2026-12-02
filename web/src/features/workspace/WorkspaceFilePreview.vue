@@ -29,6 +29,7 @@ const dirty = computed(() => draft.value !== undefined && draft.value !== origin
 const discard = ref(false)
 const version = ref(0)
 const editor = useTemplateRef('editor')
+const editButton = useTemplateRef('editButton')
 const editorId = useId()
 let afterDiscard: (() => void) | undefined
 let reading: AbortController | undefined
@@ -84,6 +85,17 @@ function stopEditing() {
   draft.value = undefined
 }
 
+function focusEditButton() {
+  editButton.value?.$el.focus({ preventScroll: true })
+}
+
+function cancelEditing() {
+  confirmLeave(() => {
+    stopEditing()
+    void nextTick(focusEditButton)
+  })
+}
+
 async function startEditing() {
   draft.value = originalDraft.value
   await nextTick()
@@ -121,12 +133,25 @@ async function save() {
     notify.success(t('repository.fileSaved'))
     emit('changed')
     await load()
+    await nextTick(focusEditButton)
   } catch (failure) {
     if (signal.aborted) return
     if (failure instanceof HttpError && failure.status === 401) emit('unauthorized')
     else notify.error(messageFor(failure, 'repository.saveFailed'))
   } finally {
     if (!signal.aborted) saving.value = false
+  }
+}
+
+function handleEditorKeydown(event: KeyboardEvent) {
+  if (event.isComposing) return
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    event.stopPropagation()
+    cancelEditing()
+  } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+    event.preventDefault()
+    void save()
   }
 }
 
@@ -144,11 +169,11 @@ defineExpose({ refresh, confirmLeave, busy: computed(() => loading.value || savi
   <UiBox class="workspace-file-preview" :aria-busy="loading || saving">
     <UiBox v-if="draft !== undefined" class="workspace-file-editor">
       <UiBox class="file-media-tools">
-        <UiButton :disabled="saving || !dirty" @click="save">{{ t('settings.save') }}</UiButton>
-        <UiButton class="secondary-button" :disabled="saving" @click="confirmLeave(stopEditing)">
+        <UiButton class="compact-button" :disabled="saving || !dirty" @click="save">{{ t('settings.save') }}</UiButton>
+        <UiButton class="outline-button compact-button" :disabled="saving" @click="cancelEditing">
           {{ t('common.cancel') }}
         </UiButton>
-        <UiInline v-if="dirty" class="workspace-note">{{ t('repository.unsavedFile') }}</UiInline>
+        <UiInline v-if="dirty" class="ui-badge" data-tone="warning">{{ t('repository.unsavedFile') }}</UiInline>
       </UiBox>
       <UiTextarea
         :id="editorId"
@@ -159,28 +184,27 @@ defineExpose({ refresh, confirmLeave, busy: computed(() => loading.value || savi
         bare
         :readonly="saving"
         spellcheck="false"
+        @keydown="handleEditorKeydown"
       />
     </UiBox>
-    <template v-else>
-      <UiBox v-if="source && !source.truncated && !loading && !error" class="file-media-tools">
-        <UiButton class="secondary-button" @click="startEditing">{{ t('common.edit') }}</UiButton>
-      </UiBox>
-      <UiInline v-if="error" class="workspace-note">{{ error }}</UiInline>
-      <UiInline v-else-if="loading" class="workspace-note">{{ t('filePreview.loading') }}</UiInline>
-      <WorkspaceMediaPreview
-        v-else
-        :key="'media-' + version"
-        :kind="kind"
-        :name="path"
-        :source="source"
-        :url="kind === 'image' ? inlineUrl : documentUrl"
-        :wrap="wrap"
-      >
-        <template #source="{ text }">
-          <UiCodeFile :name="path" :contents="text" :wrap="wrap" />
-        </template>
-      </WorkspaceMediaPreview>
-    </template>
+    <UiInline v-else-if="error" class="workspace-note">{{ error }}</UiInline>
+    <UiInline v-else-if="loading" class="workspace-note">{{ t('filePreview.loading') }}</UiInline>
+    <WorkspaceMediaPreview
+      v-else
+      :key="'media-' + version"
+      :kind="kind"
+      :name="path"
+      :source="source"
+      :url="kind === 'image' ? inlineUrl : documentUrl"
+      :wrap="wrap"
+    >
+      <template v-if="source && !source.truncated" #actions>
+        <UiButton ref="editButton" class="outline-button compact-button" @click="startEditing">{{ t('common.edit') }}</UiButton>
+      </template>
+      <template #source="{ text }">
+        <UiCodeFile :name="path" :contents="text" :wrap="wrap" />
+      </template>
+    </WorkspaceMediaPreview>
     <UiConfirmDialog
       v-model="discard"
       :title="t('repository.discardFile')"
@@ -205,10 +229,10 @@ defineExpose({ refresh, confirmLeave, busy: computed(() => loading.value || savi
   min-height: 8rem;
   width: auto;
   margin: 8px;
-  padding: 8px;
+  padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   resize: vertical;
-  font: 0.8rem/1.5 ui-monospace, monospace;
+  font: 0.8rem/1.55 ui-monospace, monospace;
 }
 </style>

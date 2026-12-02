@@ -205,25 +205,32 @@ function dropFiles(event: DragEvent) {
         @mkdir="operation = 'folder'"
         @select="chooseFile"
       />
-      <UiBox class="workspace-scroll files-scroll" :class="{ 'files-scroll--dragging': dragging }">
-        <UiBox v-if="dragging" class="files-drop-hint">{{ t('repository.dropFile') }}</UiBox>
-        <UiInline v-if="files?.truncated" class="workspace-note">{{ t('repository.truncated') }}</UiInline>
-        <UiBox v-if="files && !visibleEntries.length" class="workspace-empty-state">
-          <UiIcon name="folder-open-line" />
-          <UiInline>{{ t(query.trim() ? 'repository.noMatchingFiles' : 'repository.noFiles') }}</UiInline>
+      <UiBox class="files-body" :class="{ 'files-body--dragging': dragging }">
+        <UiBox class="workspace-scroll files-scroll">
+          <UiInline v-if="files?.truncated" class="workspace-note">{{ t('repository.truncated') }}</UiInline>
+          <UiBox v-if="files && !visibleEntries.length" class="workspace-empty-state">
+            <UiIcon name="folder-open-line" />
+            <UiInline>{{ t(query.trim() ? 'repository.noMatchingFiles' : 'repository.noFiles') }}</UiInline>
+          </UiBox>
+          <UiList v-else-if="visibleEntries.length" class="workspace-rows">
+            <WorkspaceFileRow
+              v-for="entry in visibleEntries"
+              :key="entry.path"
+              :entry="entry"
+              :selected="selectedPath === entry.path"
+              :disabled="disabled"
+              :download-url="entry.directory ? undefined : workspaceRawUrl(sessionId, entry.path, true)"
+              @open="openEntry(entry)"
+              @delete="askDelete(entry.path)"
+            />
+          </UiList>
         </UiBox>
-        <UiList v-else-if="visibleEntries.length" class="workspace-rows">
-          <WorkspaceFileRow
-            v-for="entry in visibleEntries"
-            :key="entry.path"
-            :entry="entry"
-            :selected="selectedPath === entry.path"
-            :disabled="disabled"
-            :download-url="entry.directory ? undefined : workspaceRawUrl(sessionId, entry.path, true)"
-            @open="openEntry(entry)"
-            @delete="askDelete(entry.path)"
-          />
-        </UiList>
+        <UiBox v-if="dragging" class="files-drop-frame">
+          <UiInline class="files-drop-hint ui-badge" data-tone="accent">
+            <UiIcon name="upload-2-line" />
+            {{ t('repository.dropFile') }}
+          </UiInline>
+        </UiBox>
       </UiBox>
     </UiBox>
     <WorkspaceFileDialogs
@@ -311,25 +318,36 @@ function dropFiles(event: DragEvent) {
   background: var(--selection-bg);
 }
 
-.files-scroll {
+.files-body {
   position: relative;
-  display: flex;
-  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
 }
 
-.files-scroll--dragging { background: var(--selection-bg); }
+.files-scroll {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.files-body--dragging { background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+
+.files-drop-frame {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  padding: 8px;
+  border: 2px dashed var(--accent);
+  border-radius: var(--radius-sm);
+  pointer-events: none;
+}
 
 .files-drop-hint {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  padding: 10px;
-  border: 1px dashed var(--accent);
-  border-radius: var(--radius-sm);
-  color: var(--foreground);
-  background: var(--selection-bg);
+  padding: 4px 10px;
   text-align: center;
-  pointer-events: none;
+  white-space: normal;
 }
 
 @media (prefers-reduced-motion: reduce) {

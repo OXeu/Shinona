@@ -5,15 +5,17 @@ import { messageFor } from '../../shared/errors'
 import { request } from '../../shared/http'
 import { t } from '../../shared/i18n'
 import UiDialog from '../../shared/ui/UiDialog.vue'
-import { UiBox, UiButton, UiInline, UiSubheading } from '../../shared/ui/elements'
+import UiIcon from '../../shared/ui/UiIcon.vue'
+import { UiBox, UiButton, UiHeader, UiInline, UiSubheading } from '../../shared/ui/elements'
 import WorkspaceMediaPreview from '../workspace/WorkspaceMediaPreview.vue'
+import { fileIcon } from '../workspace/fileIcons'
 import { readPreviewPdf, readPreviewText } from '../workspace/filePreview'
 import type { FilePreviewKind, PreviewText } from '../workspace/filePreview'
 import { artifactDownloadUrl, isArtifactExpired } from './artifactPart'
 import type { TranscriptArtifact } from './artifactPart'
 
-const props = defineProps<{ artifact: TranscriptArtifact; kind: FilePreviewKind }>()
-const emit = defineEmits<{ expired: [] }>()
+const props = defineProps<{ artifact: TranscriptArtifact; kind: FilePreviewKind; downloading?: boolean; expired?: boolean }>()
+const emit = defineEmits<{ expired: []; download: [] }>()
 const open = defineModel<boolean>({ required: true })
 const source = shallowRef<PreviewText | null>()
 const url = ref<string>()
@@ -63,18 +65,36 @@ onUnmounted(clearUrl)
 
 <template>
   <UiDialog v-model="open" class="artifact-preview-dialog" :label="t('artifact.previewNamed', { name: artifact.name })">
-    <UiSubheading class="artifact-preview-title">{{ artifact.name }}</UiSubheading>
-    <UiInline v-if="loading" class="workspace-note">{{ t('filePreview.loading') }}</UiInline>
-    <UiInline v-else-if="failure" class="workspace-note">{{ failure }}</UiInline>
-    <WorkspaceMediaPreview
-      v-else-if="open"
-      :kind="kind"
-      :name="artifact.name"
-      :url="url"
-      :source="source"
-    />
-    <UiBox class="form-actions">
-      <UiButton class="secondary-button" @click="open = false">{{ t('common.close') }}</UiButton>
+    <UiHeader class="dialog-header">
+      <UiBox class="artifact-preview-heading">
+        <UiIcon :name="fileIcon(artifact.name)" />
+        <UiSubheading class="artifact-preview-title">{{ artifact.name }}</UiSubheading>
+        <UiInline class="ui-badge ui-badge--mono artifact-preview-type" data-tone="muted">{{ artifact.mediaType }}</UiInline>
+      </UiBox>
+      <UiBox class="dialog-header-actions">
+        <UiButton
+          v-if="!expired"
+          class="outline-button compact-button"
+          :aria-label="t('repository.downloadNamed', { name: artifact.name })"
+          :disabled="downloading"
+          @click="emit('download')"
+        >
+          <UiIcon name="download-2-line" />
+          {{ t(downloading ? 'artifact.downloading' : 'repository.download') }}
+        </UiButton>
+        <UiButton class="outline-button compact-button" autofocus @click="open = false">{{ t('common.close') }}</UiButton>
+      </UiBox>
+    </UiHeader>
+    <UiBox class="artifact-preview-body">
+      <UiInline v-if="expired || failure" class="workspace-note">{{ expired ? t('artifact.expired') : failure }}</UiInline>
+      <UiInline v-else-if="loading" class="workspace-note">{{ t('filePreview.loading') }}</UiInline>
+      <WorkspaceMediaPreview
+        v-else-if="open"
+        :kind="kind"
+        :name="artifact.name"
+        :url="url"
+        :source="source"
+      />
     </UiBox>
   </UiDialog>
 </template>
@@ -85,6 +105,40 @@ onUnmounted(clearUrl)
   max-height: 85vh;
 }
 
-.artifact-preview-title { overflow-wrap: anywhere; }
+.dialog-header { flex-wrap: wrap; }
+.dialog-header-actions { margin-inline-start: auto; }
+
+.artifact-preview-heading {
+  display: flex;
+  flex: 1 1 14rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.artifact-preview-heading > .ui-icon { color: var(--accent); }
+
+.artifact-preview-heading .artifact-preview-title {
+  min-width: 0;
+  margin: 0;
+  font-size: 1.05rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.artifact-preview-type {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.artifact-preview-body {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
 .artifact-preview-dialog :deep(.file-media-scroll) { max-height: 57vh; }
 </style>
