@@ -25,6 +25,8 @@ linters:
     - depguard
     - errorlint
     - gocritic
+    - intrange
+    - modernize
     - unconvert
     - unparam
   settings:
