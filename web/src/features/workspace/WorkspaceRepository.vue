@@ -2,6 +2,7 @@
 import { defineAsyncComponent } from 'vue'
 
 const WorkspaceInspectionPanel = defineAsyncComponent(() => import('./WorkspaceInspection.vue'))
+const WorkspacePreview = defineAsyncComponent(() => import('./WorkspacePreview.vue'))
 </script>
 
 <script setup lang="ts">
@@ -82,6 +83,13 @@ defineExpose({ inspection, closeInspection, confirmInspectionLeave, refresh: res
       :inspection="inspection"
       @back="closeInspection(true)"
       @changed="filesChanged"
+      @unauthorized="emit('unauthorized')"
+    />
+    <WorkspacePreview
+      v-else-if="view === 'preview'"
+      v-show="visible"
+      :key="sessionId"
+      :session-id="sessionId"
       @unauthorized="emit('unauthorized')"
     />
     <UiBox v-else-if="state" class="workspace-card workspace-empty-card" :aria-busy="loading">

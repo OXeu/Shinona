@@ -26,6 +26,7 @@ const tabs = computed<{ id: WorkspaceView; label: string; icon: IconName }[]>(()
   { id: 'changes', label: t('repository.changes'), icon: 'git-branch-line' },
   { id: 'files', label: t('repository.files'), icon: 'folder-line' },
   { id: 'history', label: t('repository.history'), icon: 'history-line' },
+  { id: 'preview', label: t('portPreview.heading'), icon: 'global-line' },
   { id: 'terminal', label: t('terminal.heading'), icon: 'terminal-box-line' },
 ])
 

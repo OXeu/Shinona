@@ -33,7 +33,7 @@ export function useWorkspaceRepository(props: RepositoryProps, actions: { unauth
 
   const lists = { changes, files, history }
   const state = computed(() => {
-    if (lists[props.view].value) return ''
+    if (props.view === 'preview' || lists[props.view].value) return ''
     return loadMessage.value || (loading.value ? t('repository.loading') : '')
   })
   const refreshDisabled = computed(() => loading.value || mutating.value)
@@ -46,7 +46,7 @@ export function useWorkspaceRepository(props: RepositoryProps, actions: { unauth
 
   async function load() {
     pause()
-    if (!props.visible || document.hidden || mutating.value) return
+    if (!props.visible || props.view === 'preview' || document.hidden || mutating.value) return
 
     loadMessage.value = ''
     reading = new AbortController()

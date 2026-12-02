@@ -2,7 +2,7 @@ import { apiForm, apiJSON, request } from '../../shared/http'
 import { apiPeekJSON } from '../../shared/sandboxPeek'
 import { readPreviewText } from './filePreview'
 
-export type RepositoryView = 'changes' | 'files' | 'history'
+export type RepositoryView = 'changes' | 'files' | 'history' | 'preview'
 
 interface ChangedFile {
   path: string

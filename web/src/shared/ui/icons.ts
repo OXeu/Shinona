@@ -17,6 +17,7 @@ import IconDeleteBinLine from '~icons/ri/delete-bin-line'
 import IconDownload2Line from '~icons/ri/download-2-line'
 import IconEditLine from '~icons/ri/edit-line'
 import IconErrorWarningLine from '~icons/ri/error-warning-line'
+import IconExternalLinkLine from '~icons/ri/external-link-line'
 import IconFileCodeLine from '~icons/ri/file-code-line'
 import IconFileCopyLine from '~icons/ri/file-copy-line'
 import IconFileEditLine from '~icons/ri/file-edit-line'
@@ -32,6 +33,7 @@ import IconFolderOpenLine from '~icons/ri/folder-open-line'
 import IconGitBranchLine from '~icons/ri/git-branch-line'
 import IconGitCommitLine from '~icons/ri/git-commit-line'
 import IconGitRepositoryLine from '~icons/ri/git-repository-line'
+import IconGlobalLine from '~icons/ri/global-line'
 import IconGroupLine from '~icons/ri/group-line'
 import IconHistoryLine from '~icons/ri/history-line'
 import IconImageCircleLine from '~icons/ri/image-circle-line'
@@ -85,6 +87,7 @@ export const icons = {
   'download-2-line': IconDownload2Line,
   'edit-line': IconEditLine,
   'error-warning-line': IconErrorWarningLine,
+  'external-link-line': IconExternalLinkLine,
   'file-code-line': IconFileCodeLine,
   'file-copy-line': IconFileCopyLine,
   'file-edit-line': IconFileEditLine,
@@ -100,6 +103,7 @@ export const icons = {
   'git-branch-line': IconGitBranchLine,
   'git-commit-line': IconGitCommitLine,
   'git-repository-line': IconGitRepositoryLine,
+  'global-line': IconGlobalLine,
   'group-line': IconGroupLine,
   'history-line': IconHistoryLine,
   'image-circle-line': IconImageCircleLine,

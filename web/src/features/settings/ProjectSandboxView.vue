@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useId } from 'vue'
+import { computed, useId, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import { t } from '../../shared/i18n'
@@ -9,7 +9,9 @@ import UiIcon from '../../shared/ui/UiIcon.vue'
 import UiInput from '../../shared/ui/UiInput.vue'
 import UiTooltip from '../../shared/ui/UiTooltip.vue'
 import { UiBox, UiButton, UiForm, UiHeading, UiInline, UiSection, UiSubheading } from '../../shared/ui/elements'
+import { projectScopeKey, projectTargetId } from '../sessions/projectScope'
 import type { ProjectTarget } from '../sessions/projectScope'
+import ProjectSnapshotsSection from './ProjectSnapshotsSection.vue'
 import { useProjectSandbox } from './useProjectSandbox'
 
 const props = defineProps<{ project: ProjectTarget }>()
@@ -20,6 +22,10 @@ const {
   defaults, configured, timeoutOptions, validTimeout, dirty, recreateLabel, timeoutActionNotice, confirmTitle, confirmMessage,
   refresh, chooseProvider, prepare, perform, providerName,
 } = useProjectSandbox(() => props.project)
+const snapshotsSection = useTemplateRef<{ busy: boolean }>('snapshotsSection')
+const sandboxBusy = computed(() => busy.value || snapshotsSection.value?.busy === true)
+const canSaveSnapshot = computed(() => !!snapshot.value?.sandboxId &&
+  (snapshot.value.state === 'RUNNING' || snapshot.value.state === 'PAUSED'))
 </script>
 
 <template>
@@ -33,7 +39,7 @@ const {
     <UiSection class="sandbox-section" :aria-label="t('sandbox.status')">
       <UiBox class="status-header">
         <UiSubheading>{{ t('sandbox.status') }}</UiSubheading>
-        <UiButton class="secondary-button" :disabled="busy || loading" @click="refresh()">
+        <UiButton class="secondary-button" :disabled="sandboxBusy || loading" @click="refresh()">
           {{ t(loading ? 'sandbox.refreshing' : 'sandbox.refresh') }}
         </UiButton>
       </UiBox>
@@ -46,14 +52,14 @@ const {
       <UiBox v-show="configured" class="sandbox-actions">
         <UiButton
           class="secondary-button"
-          :disabled="busy || loading || (snapshot?.state !== 'NONE' && !snapshot?.sandboxId)"
+          :disabled="sandboxBusy || loading || (snapshot?.state !== 'NONE' && !snapshot?.sandboxId)"
           @click="prepare(snapshot?.state === 'NONE' ? 'create' : 'recreate')"
         >
           {{ recreateLabel }}
         </UiButton>
         <UiButton
           class="secondary-button danger"
-          :disabled="busy || loading || !snapshot?.sandboxId"
+          :disabled="sandboxBusy || loading || !snapshot?.sandboxId"
           @click="prepare('destroy')"
         >
           {{ t('sandbox.destroy') }}
@@ -66,13 +72,13 @@ const {
       <UiBox v-show="!providerOptions.length" class="sandbox-hint">
         <RouterLink :to="{ name: 'settings', query: { section: 'ssh' } }">{{ t('ssh.add') }}</RouterLink>
       </UiBox>
-      <UiForm v-show="providerOptions.length" @submit.prevent="validTimeout && dirty && defaults && prepare('save')">
+      <UiForm v-show="providerOptions.length" @submit.prevent="!sandboxBusy && validTimeout && dirty && defaults && prepare('save')">
         <UiChoiceDropdown
           :model-value="provider"
           :label="t('sandbox.provider')"
           :placeholder="providerName(provider, snapshot?.providerLabel)"
           :options="providerOptions"
-          :disabled="busy || loading"
+          :disabled="sandboxBusy || loading"
           @update:model-value="chooseProvider"
         />
         <UiInput
@@ -80,7 +86,7 @@ const {
           v-model="template"
           :label="t(provider === 'e2b' ? 'sandbox.template' : 'sandbox.image')"
           :placeholder="defaults ? t('sandbox.inheritValue', { value: defaults.template }) : undefined"
-          :disabled="busy || loading || !defaults"
+          :disabled="sandboxBusy || loading || !defaults"
           maxlength="255"
         />
         <UiBox v-show="provider === 'e2b'" class="form-fields">
@@ -89,7 +95,7 @@ const {
             v-model="timeout"
             :label="t('sandbox.timeout')"
             :placeholder="defaults ? t('sandbox.inheritValue', { value: defaults.timeoutSeconds }) : undefined"
-            :disabled="busy || loading || !defaults"
+            :disabled="sandboxBusy || loading || !defaults"
             :aria-invalid="!validTimeout"
             inputmode="numeric"
             maxlength="5"
@@ -105,17 +111,28 @@ const {
             v-model="onTimeout"
             :label="t('sandbox.onTimeout')"
             :options="timeoutOptions"
-            :disabled="busy || loading || !defaults"
+            :disabled="sandboxBusy || loading || !defaults"
           />
           <UiBox v-show="!validTimeout" class="sandbox-hint">{{ t('sandbox.invalidTimeout') }}</UiBox>
         </UiBox>
         <UiBox class="form-actions">
-          <UiButton type="submit" :disabled="busy || loading || !dirty || !defaults || !validTimeout">
+          <UiButton type="submit" :disabled="sandboxBusy || loading || !dirty || !defaults || !validTimeout">
             {{ t(busy && action === 'save' ? 'settings.saving' : 'settings.save') }}
           </UiButton>
         </UiBox>
       </UiForm>
     </UiSection>
+    <ProjectSnapshotsSection
+      :key="projectScopeKey(project)"
+      ref="snapshotsSection"
+      class="sandbox-section"
+      :project-id="projectTargetId(project)"
+      :can-save="canSaveSnapshot"
+      :disabled="busy || loading || confirmOpen"
+      :dirty="dirty"
+      :providers="providerOptions"
+      @applied="refresh(true)"
+    />
   </UiBox>
 
   <UiConfirmDialog

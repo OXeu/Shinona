@@ -34,6 +34,7 @@ export default defineConfig(({ mode }) => {
         '/auth': api,
         '/api/v1': api,
         '/api/pin-agents': api,
+        '/api/preview/v1': { ...api, ws: true },
         '/api/terminal/v1': api,
       },
     },

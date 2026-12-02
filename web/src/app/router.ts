@@ -14,6 +14,12 @@ export const router = createRouter({
     { path: '/login', name: 'login', component: () => import('../features/auth/LoginView.vue') },
     { path: '/', name: 'sessions', component: agent },
     { path: '/sessions/:id', name: 'session', props: true, component: agent },
+    {
+      path: '/sandbox-preview',
+      name: 'sandbox-preview',
+      props: ({ hash }) => ({ fragment: hash }),
+      component: () => import('../features/workspace/StandaloneSandboxPreview.vue'),
+    },
     { path: '/pin-agents', name: 'pin-agents', component: pinAgents },
     { path: '/pin-agents/:id', name: 'pin-agent', props: true, component: pinAgents },
     {
