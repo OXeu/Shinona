@@ -21,6 +21,7 @@ type ServiceStores struct {
 	Execution    ExecutionRepository
 	Dispatcher   StepDispatcher
 	Artifacts    ArtifactStore
+	Snapshots    SnapshotStore
 }
 
 type TurnAdmission struct {

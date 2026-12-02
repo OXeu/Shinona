@@ -24,6 +24,7 @@ type Database struct {
 	E2B            *E2BStore
 	PinAgents      *PinAgentStore
 	Artifacts      *ArtifactStore
+	Snapshots      *SnapshotStore
 	stopCheckpoint func() error
 	memoryKeeper   interface{ Close() error }
 }
@@ -44,6 +45,7 @@ func newDatabase(db, read *gorm.DB, transcriptCacheBytes int) *Database {
 		E2B:           &E2BStore{pools: connections},
 		PinAgents:     &PinAgentStore{pools: connections},
 		Artifacts:     &ArtifactStore{pools: connections},
+		Snapshots:     &SnapshotStore{pools: connections},
 	}
 }
 
@@ -61,6 +63,7 @@ func (d *Database) RunStores() run.ServiceStores {
 		Execution:    d.Conversations,
 		ProjectLocks: d.Projects,
 		Artifacts:    d.Artifacts,
+		Snapshots:    d.Snapshots,
 	}
 }
 

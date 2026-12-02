@@ -63,6 +63,7 @@ var postgresMigrations = []func(*gorm.DB) error{initializePostgresSchema, migrat
 	func(db *gorm.DB) error { return migratePinAgentTargetTables(db, schema.Postgres{}) },
 	func(db *gorm.DB) error { return migrateAutomationTables(db, schema.Postgres{}) },
 	func(db *gorm.DB) error { return migrateArtifactTables(db, schema.Postgres{}) },
+	func(db *gorm.DB) error { return migrateSnapshotTables(db, schema.Postgres{}) },
 }
 
 func postgresDriverDSN(dsn string) (string, error) {
