@@ -23,20 +23,7 @@ type partProjection struct {
 
 func (p *partProjection) addMessage(entry agent.AgentMessage, omitText bool) {
 	if result, ok := entry.(ai.ToolResultMessage); ok {
-		index, found := p.toolCalls[result.ToolCallID]
-		if !found {
-			return
-		}
-		part := &p.parts[index]
-		if result.IsError {
-			part.Status = string(run.Failed)
-		} else if display, ok := result.Details.(renderedUI); ok {
-			*part = uiPart(display)
-			return
-		} else {
-			part.Status = string(run.Succeeded)
-		}
-		part.Output = toolOutput(result.Content)
+		p.finishTool(result)
 		return
 	}
 	message := assistantMessage(entry)
@@ -53,6 +40,28 @@ func (p *partProjection) addMessage(entry agent.AgentMessage, omitText bool) {
 		if part, ok := textPart(block, false); ok && (part.Kind != "text" || !omitText) {
 			p.parts = append(p.parts, part)
 		}
+	}
+}
+
+func (p *partProjection) finishTool(result ai.ToolResultMessage) {
+	index, found := p.toolCalls[result.ToolCallID]
+	if !found {
+		return
+	}
+	part := &p.parts[index]
+	if result.IsError {
+		part.Status = string(run.Failed)
+		part.Output = toolOutput(result.Content)
+		return
+	}
+	switch details := result.Details.(type) {
+	case renderedUI:
+		*part = uiPart(details)
+	case publishedArtifact:
+		*part = run.TurnPart{Kind: "artifact", Tool: publishArtifact, Status: "completed", Text: details.label, Output: details.metadata}
+	default:
+		part.Status = string(run.Succeeded)
+		part.Output = toolOutput(result.Content)
 	}
 }
 

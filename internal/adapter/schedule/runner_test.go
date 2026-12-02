@@ -10,6 +10,7 @@ import (
 	"uuid"
 
 	"github.com/OXeu/shinona/internal/adapter/demo"
+	"github.com/OXeu/shinona/internal/adapter/notify"
 	"github.com/OXeu/shinona/internal/pinagent"
 	"github.com/OXeu/shinona/internal/run"
 )
@@ -87,8 +88,15 @@ func databaseRunner(f *testFixture) *run.Service {
 func TestScheduleRunWithRunService(t *testing.T) {
 	f := newFixture(t)
 	f.service.Runner = databaseRunner(f)
+	const origin = "https://shinona.example.test"
+	notifications := &notify.Service{
+		Channels: f.db.PinAgents, Notifications: f.db.PinAgents, Origin: func() string { return origin },
+	}
+	f.service.Notifier = notifierFunc(func(ctx context.Context, outcome ScheduleOutcome) error {
+		return notifications.NotifyScheduleOutcome(ctx, notify.ScheduleOutcomeInput(outcome))
+	})
 	input := cronInput()
-	input.SessionMode, input.Prompt = "isolated", "Summarize <alerts> & activity"
+	input.SessionMode, input.Prompt, input.NotifyMode = "isolated", "Summarize <alerts> & activity", "always"
 	item := f.create(t, input)
 	record, err := f.service.RunNow(t.Context(), testOwner, f.agent.ID, item.ID)
 	if err != nil {
@@ -114,6 +122,13 @@ func TestScheduleRunWithRunService(t *testing.T) {
 	if err != nil || claimed == nil || claimed.ID != record.RunID {
 		t.Fatalf("claim = %+v, %v", claimed, err)
 	}
+	artifact, err := f.db.Artifacts.CreateArtifact(ctx, run.Artifact{
+		OwnerID: testOwner, SessionID: record.SessionID, TurnID: record.RunID,
+		Path: "alerts.csv", Name: "alerts.csv", MediaType: "text/csv", SizeBytes: 4, Persisted: true,
+	}, []byte("none"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := f.db.Conversations.CompleteStep(ctx, record.RunID, "test-worker", run.Completion{
 		Status: run.Succeeded, UpdatedAt: now, Output: "Alerts summarized",
 	}); err != nil {
@@ -124,6 +139,12 @@ func TestScheduleRunWithRunService(t *testing.T) {
 	if len(history) != 1 || history[0].Summary != "Alerts summarized" ||
 		history[0].Status != "succeeded" || history[0].StartedAt == nil {
 		t.Fatalf("completed isolated turn = %+v", history)
+	}
+	entries, err := notifications.ListNotifications(ctx, testOwner, false, 1)
+	link := origin + "/api/v1/artifacts/" + artifact.ID + "/download"
+	if err != nil || len(entries) != 1 || !strings.Contains(entries[0].Body, "alerts.csv (4 bytes)") ||
+		!strings.Contains(entries[0].Body, link) {
+		t.Fatalf("notification missing scheduled artifact: %+v, %v", entries, err)
 	}
 }
 

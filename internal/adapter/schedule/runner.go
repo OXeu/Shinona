@@ -173,12 +173,38 @@ func (s *Service) finish(ctx context.Context, item pinagent.Schedule, current *a
 			ScheduleName: item.Name, ScheduleRunID: record.ID, SessionID: record.SessionID, Status: record.Status,
 			NotifyMode: item.NotifyMode, NotifyChannels: slices.Clone(item.NotifyChannels),
 			Summary: record.Summary, ErrorText: record.ErrorText,
+			Artifacts: s.outcomeArtifacts(writeCtx, record),
 		}
 		if err := s.Notifier.NotifyScheduleOutcome(writeCtx, outcome); err != nil {
 			s.logger().ErrorContext(ctx, "notify schedule outcome", "schedule_run_id", record.ID, "error", err)
 		}
 	}
 	return record, nil
+}
+
+func (s *Service) outcomeArtifacts(ctx context.Context, record pinagent.ScheduleRun) []ArtifactSummary {
+	if record.RunID == "" {
+		return nil
+	}
+	lookup := s.Artifacts
+	if lookup == nil {
+		lookup, _ = s.Runner.(ArtifactLookup)
+	}
+	if lookup == nil {
+		return nil
+	}
+	items, err := lookup.ListTurnArtifacts(ctx, record.OwnerID, record.RunID)
+	if err != nil {
+		s.logger().WarnContext(ctx, "list scheduled turn artifacts", "schedule_run_id", record.ID, "error", err)
+		return nil
+	}
+	var summaries []ArtifactSummary
+	for _, item := range items {
+		summaries = append(summaries, ArtifactSummary{
+			ID: item.ID, Name: item.Name, MediaType: item.MediaType, SizeBytes: item.SizeBytes, Persisted: item.Persisted,
+		})
+	}
+	return summaries
 }
 
 func (s *Service) finishRecord(ctx context.Context, current *activeRun, started *time.Time, status, summary, detail string,

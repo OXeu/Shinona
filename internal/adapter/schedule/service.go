@@ -26,6 +26,12 @@ type TurnRunner interface {
 
 var _ TurnRunner = (*run.Service)(nil)
 
+type ArtifactLookup interface {
+	ListTurnArtifacts(ctx context.Context, ownerID, turnID string) ([]run.Artifact, error)
+}
+
+type ArtifactSummary = run.ArtifactSummary
+
 type ScheduleOutcome struct {
 	OwnerID        string
 	PinAgentID     string
@@ -38,6 +44,7 @@ type ScheduleOutcome struct {
 	NotifyChannels []string
 	Summary        string
 	ErrorText      string
+	Artifacts      []ArtifactSummary
 }
 
 type OutcomeNotifier interface {
@@ -49,6 +56,7 @@ type Service struct {
 	Schedules     pinagent.ScheduleStore
 	Runs          pinagent.ScheduleRunStore
 	Runner        TurnRunner
+	Artifacts     ArtifactLookup
 	Notifier      OutcomeNotifier
 	SweepInterval time.Duration
 	Now           func() time.Time

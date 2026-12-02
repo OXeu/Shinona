@@ -16,7 +16,7 @@ func (r *StepRunner) stepInput(step *stepCancellation, holder string,
 	}
 	input := Input{
 		RunID: item.ID, OwnerID: item.OwnerID, SessionID: item.SessionID, Prompt: item.Prompt,
-		History: history, Payload: item.Payload,
+		History: history, Payload: item.Payload, Artifacts: r.Stores.Artifacts,
 		Checkpoint: checkpoint, IsYieldCancel: func() bool {
 			if !step.yielded() {
 				return false

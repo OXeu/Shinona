@@ -20,6 +20,7 @@ type ServiceStores struct {
 	ProjectLocks ProjectLockRepository
 	Execution    ExecutionRepository
 	Dispatcher   StepDispatcher
+	Artifacts    ArtifactStore
 }
 
 type TurnAdmission struct {

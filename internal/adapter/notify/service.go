@@ -58,6 +58,7 @@ type DispatchInput struct {
 	ChannelNames  []string // Channel names or IDs.
 	External      bool     // Deliver to all enabled channels when ChannelNames is empty.
 	Silenced      bool
+	Artifacts     []ArtifactSummary
 }
 
 func (s *Service) ListNotifications(ctx context.Context, owner string, unreadOnly bool, limit int) ([]pinagent.Notification, error) {
@@ -103,7 +104,8 @@ func (s *Service) Dispatch(ctx context.Context, owner string, input DispatchInpu
 	n := pinagent.Notification{
 		ID: uuid.New().String(), OwnerID: owner, PinAgentID: input.PinAgentID,
 		SessionID: input.SessionID, ScheduleID: input.ScheduleID, ScheduleRunID: input.ScheduleRunID,
-		Severity: cmp.Or(input.Severity, severityInfo), Title: strings.TrimSpace(input.Title), Body: input.Body,
+		Severity: cmp.Or(input.Severity, severityInfo), Title: strings.TrimSpace(input.Title),
+		Body:   s.bodyWithArtifacts(input.Body, input.Artifacts),
 		Source: cmp.Or(input.Source, "system"), Silenced: input.Silenced, CreatedAt: s.now(),
 	}
 	if owner == "" || n.Title == "" || severityRank(n.Severity) < 0 {

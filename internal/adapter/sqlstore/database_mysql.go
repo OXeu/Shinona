@@ -113,6 +113,7 @@ var mysqlMigrations = []func(*gorm.DB) error{initializeMySQLSchema, migrateMySQL
 	func(db *gorm.DB) error { return migratePinAgentTables(db, schema.MySQL{}) },
 	func(db *gorm.DB) error { return migratePinAgentTargetTables(db, schema.MySQL{}) },
 	func(db *gorm.DB) error { return migrateAutomationTables(db, schema.MySQL{}) },
+	func(db *gorm.DB) error { return migrateArtifactTables(db, schema.MySQL{}) },
 }
 
 const mysqlMigrationTable = `CREATE TABLE IF NOT EXISTS schema_migrations (

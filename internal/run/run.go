@@ -288,6 +288,7 @@ type Exchange struct {
 
 type Input struct {
 	RunID          string
+	Artifacts      ArtifactStore
 	Checkpoint     *StepCheckpoint
 	DrainSteering  func(context.Context) ([]string, error)
 	SaveCheckpoint func(context.Context, StepCheckpoint) error

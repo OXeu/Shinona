@@ -5,7 +5,11 @@ import (
 	"context"
 	"fmt"
 	"strings"
+
+	"github.com/OXeu/shinona/internal/run"
 )
+
+type ArtifactSummary = run.ArtifactSummary
 
 type ScheduleOutcomeInput struct {
 	OwnerID        string
@@ -19,6 +23,7 @@ type ScheduleOutcomeInput struct {
 	NotifyChannels []string
 	Summary        string
 	ErrorText      string
+	Artifacts      []ArtifactSummary
 }
 
 // NotifyScheduleOutcome reports completed runs according to the schedule's notification mode.
@@ -36,6 +41,7 @@ func (s *Service) NotifyScheduleOutcome(ctx context.Context, input ScheduleOutco
 		Event: "schedule.outcome", Source: "schedule", Severity: severity, Body: body,
 		Title:    fmt.Sprintf("%s %s", cmp.Or(input.ScheduleName, "Scheduled run"), input.Status),
 		External: true, ChannelNames: input.NotifyChannels,
+		Artifacts: input.Artifacts,
 	})
 	return err
 }

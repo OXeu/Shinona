@@ -2,6 +2,7 @@
 package pigo
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -51,10 +52,11 @@ type PluginToolSource interface {
 }
 
 type Agent struct {
-	model    ai.Model
-	endpoint *Endpoint
-	remote   ToolSource
-	plugins  PluginToolSource
+	Artifacts run.ArtifactStore
+	model     ai.Model
+	endpoint  *Endpoint
+	remote    ToolSource
+	plugins   PluginToolSource
 }
 
 func New(endpoint *Endpoint, modelID string, remote ToolSource) *Agent {
@@ -91,7 +93,8 @@ type toolLoadout struct {
 	releases []func() error
 }
 
-func localToolLoadout(options run.Options, workspace sandbox.Workspace, step *stepToolControl) toolLoadout {
+func (a *Agent) localToolLoadout(input run.Input, workspace sandbox.Workspace, step *stepToolControl) toolLoadout {
+	options := input.Payload.Options
 	loadout := toolLoadout{
 		prompt: basePrompt + processSyncPrompt,
 		tools:  tools(workspace, options.CustomTools || options.Permission != run.ReadOnly, step),
@@ -104,6 +107,9 @@ func localToolLoadout(options run.Options, workspace sandbox.Workspace, step *st
 	if options.ArrowJS {
 		loadout.tools = append(loadout.tools, arrowRenderTool())
 		loadout.prompt += " Use render_ui when a custom visualization or an interactive view would make the answer clearer."
+	}
+	if store := cmp.Or(input.Artifacts, a.Artifacts); store != nil && workspace != nil {
+		loadout.tools = append(loadout.tools, publishArtifactTool(store, input, workspace))
 	}
 	return loadout
 }
@@ -136,7 +142,7 @@ func (a *Agent) openTools(ctx context.Context, input run.Input, workspace sandbo
 ) (_ toolLoadout, _ func(), err error) {
 	options := input.Payload.Options
 	pluginsEnabled := options.CustomTools || options.A2A || options.Webhook || options.Schedule || options.Notify
-	loadout := localToolLoadout(options, workspace, step)
+	loadout := a.localToolLoadout(input, workspace, step)
 	defer func() {
 		if err != nil {
 			loadout.close()
@@ -191,7 +197,8 @@ func finalAnswer(result run.Result, message *ai.AssistantMessage, err error) (ru
 	}
 	result.Output = ai.ContentText(message.Content)
 	if result.Output == "" {
-		if index := slices.IndexFunc(result.Parts, func(part run.TurnPart) bool { return part.Kind == "ui" }); index >= 0 {
+		index := slices.IndexFunc(result.Parts, func(part run.TurnPart) bool { return part.Kind == "ui" || part.Kind == "artifact" })
+		if index >= 0 {
 			result.Output = result.Parts[index].Text
 		}
 	}
