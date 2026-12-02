@@ -29,8 +29,7 @@ func (s *Service) trigger(c *gin.Context) {
 	writer := httpserver.UnwrapResponseWriter(c.Writer)
 	body, err := io.ReadAll(http.MaxBytesReader(writer, c.Request.Body, MaxBodyBytes))
 	if err != nil {
-		var limit *http.MaxBytesError
-		if errors.As(err, &limit) {
+		if _, oversized := errors.AsType[*http.MaxBytesError](err); oversized {
 			httpserver.WriteError(c.Writer, http.StatusRequestEntityTooLarge, "WEBHOOK_PAYLOAD_TOO_LARGE", "webhook payload is too large")
 		} else {
 			httpserver.WriteError(c.Writer, http.StatusBadRequest, "WEBHOOK_INVALID_PAYLOAD", "could not read webhook payload")

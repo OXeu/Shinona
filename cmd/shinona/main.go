@@ -12,9 +12,9 @@ import (
 	"runtime/debug"
 	"syscall"
 	"time"
+	"uuid"
 
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 
 	"github.com/OXeu/shinona/internal/adapter/a2a"
 	"github.com/OXeu/shinona/internal/adapter/httpauth"
@@ -42,6 +42,10 @@ func main() {
 		logger.Error("shinona stopped", "error", err)
 		os.Exit(1)
 	}
+}
+
+func newUUIDString() string {
+	return uuid.New().String()
 }
 
 func serve(ctx context.Context, logger *slog.Logger, environment environment) error {
@@ -99,7 +103,7 @@ func serveHTTP(ctx context.Context, logger *slog.Logger, environment environment
 	}, parallelism)
 	defer workers.Close()
 	stores.Dispatcher = workers
-	service := run.NewService(stores, config.ResolveForAccount, uuid.NewString, controls, config.ProjectTargets, workspace)
+	service := run.NewService(stores, config.ResolveForAccount, newUUIDString, controls, config.ProjectTargets, workspace)
 	defer service.CloseStepSweeps()
 	service.SetSandboxPolicyResolver(config.ResolveSandboxPolicies)
 	service.SetAdmissionTargetResolver(config.ResolveForAdmission)
@@ -112,7 +116,7 @@ func serveHTTP(ctx context.Context, logger *slog.Logger, environment environment
 		current.TrustedProxies = proxies
 		return current
 	}
-	authHandler := httpauth.NewWithConfig(auth.New(app.database.Accounts, uuid.NewString), authConfig, authenticationLimits, logger)
+	authHandler := httpauth.NewWithConfig(auth.New(app.database.Accounts, newUUIDString), authConfig, authenticationLimits, logger)
 	router := newAPIRouter(lifetime, service, config.restSettings(), authHandler, logger, routesConfig)
 	config.registerOAuth(httpserver.GinRoutes{IRoutes: router}, authHandler.RequireUser,
 		config.origin.Scheme == "https", logger)

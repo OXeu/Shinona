@@ -152,7 +152,7 @@ func truncateMySQLTimes(db *gorm.DB) {
 	value := mysqlIndirect(reflect.ValueOf(statement.Dest))
 	switch value.Kind() {
 	case reflect.Slice, reflect.Array:
-		for i := 0; i < value.Len(); i++ {
+		for i := range value.Len() {
 			truncateStructTimes(statement, mysqlIndirect(value.Index(i)))
 		}
 	case reflect.Struct:

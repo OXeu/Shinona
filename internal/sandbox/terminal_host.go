@@ -1,6 +1,7 @@
 package sandbox
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -41,7 +42,7 @@ func ListSandboxTerminals(ctx context.Context, ws Workspace, session string) ([]
 		}
 		terminals = append(terminals, info)
 	}
-	slices.SortFunc(terminals, func(a, b TerminalInfo) int { return a.Number - b.Number })
+	slices.SortFunc(terminals, func(a, b TerminalInfo) int { return cmp.Compare(a.Number, b.Number) })
 	return terminals, nil
 }
 

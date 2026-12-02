@@ -5,8 +5,7 @@ import (
 	"context"
 	"slices"
 	"strings"
-
-	"github.com/google/uuid"
+	"uuid"
 
 	"github.com/OXeu/shinona/internal/pinagent"
 	"github.com/OXeu/shinona/internal/run"
@@ -54,7 +53,7 @@ func inboundMetadata(params sendParams) callMetadata {
 
 func (s *Service) startInbound(ctx context.Context, agent pinagent.Agent, text string, md callMetadata) (pinagent.A2ATask, error) {
 	task := pinagent.A2ATask{
-		ID: uuid.NewString(), OwnerID: agent.OwnerID, PinAgentID: agent.ID, Direction: "inbound",
+		ID: uuid.New().String(), OwnerID: agent.OwnerID, PinAgentID: agent.ID, Direction: "inbound",
 		TargetKind: "peer", TargetID: md.CallerAgentID, TargetName: md.CallerName, State: stateSubmitted, RequestText: text,
 	}
 	unlock, err := s.lockTask(ctx, task.ID)

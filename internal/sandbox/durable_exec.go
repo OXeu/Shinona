@@ -1,6 +1,7 @@
 package sandbox
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -167,12 +168,8 @@ func (job durableExecution) partial(ctx context.Context, name, script string, pr
 	}
 	result, err := job.capture(ctx, status)
 	if err != nil {
-		if result.Stdout == "" {
-			result.Stdout = preview.Stdout
-		}
-		if result.Stderr == "" {
-			result.Stderr = preview.Stderr
-		}
+		result.Stdout = cmp.Or(result.Stdout, preview.Stdout)
+		result.Stderr = cmp.Or(result.Stderr, preview.Stderr)
 		result.Truncated = result.Truncated || preview.Truncated
 	}
 	return result, err

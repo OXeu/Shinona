@@ -4,8 +4,7 @@ import (
 	"errors"
 	"testing"
 	"time"
-
-	"github.com/google/uuid"
+	"uuid"
 
 	"github.com/OXeu/shinona/internal/adapter/sqlstore/schema"
 	"github.com/OXeu/shinona/internal/auth"
@@ -43,7 +42,7 @@ func TestUpgradePreservesAccountsAndRequiresOIDCSignIn(t *testing.T) {
 	if flow, err := repo.Accounts.ConsumeFlow(ctx, "legacy-flow", time.Now()); err != nil || flow != nil {
 		t.Fatalf("legacy flow survived upgrade: %+v, %v", flow, err)
 	}
-	service := auth.New(repo.Accounts, uuid.NewString)
+	service := auth.New(repo.Accounts, func() string { return uuid.New().String() })
 	linked, err := oidcSignIn(t, service, identity)
 	if err != nil || linked == nil || linked.ID != "linked" || linked.Admin {
 		t.Fatalf("existing identity or privilege changed: %+v, %v", linked, err)

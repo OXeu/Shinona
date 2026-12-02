@@ -2,6 +2,7 @@
 package oidc
 
 import (
+	"cmp"
 	"context"
 	"crypto/subtle"
 	"errors"
@@ -158,9 +159,7 @@ func (p *Provider) fillProfile(ctx context.Context, token *oauth2.Token, identit
 		return
 	}
 	name, avatarURL := profileClaims(info)
-	if identity.Name == "" {
-		identity.Name = name
-	}
+	identity.Name = cmp.Or(identity.Name, name)
 	identity.AvatarURL = avatarURL
 }
 

@@ -1,6 +1,7 @@
 package pigo
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -254,9 +255,7 @@ func scriptedAgent(t *testing.T, responses ...ai.AssistantMessage) *Agent {
 		message := responses[0]
 		responses = responses[1:]
 		message.Api, message.Provider, message.Model = model.Api, model.Provider, model.ID
-		if message.StopReason == "" {
-			message.StopReason = ai.StopStop
-		}
+		message.StopReason = cmp.Or(message.StopReason, ai.StopStop)
 		stream.Push(ai.AssistantMessageEvent{Type: ai.EventStart, Partial: &ai.AssistantMessage{}})
 		stream.Push(ai.AssistantMessageEvent{Type: ai.EventDone, Reason: message.StopReason, Message: &message})
 		return stream

@@ -72,8 +72,8 @@ func preparePinAgentMigration(t *testing.T, dsn string, version int, tables []sc
 		}
 	}()
 	seed(old)
-	for i := len(tables) - 1; i >= 0; i-- {
-		if err := old.db.Exec("DROP TABLE " + tables[i].Name).Error; err != nil {
+	for _, table := range slices.Backward(tables) {
+		if err := old.db.Exec("DROP TABLE " + table.Name).Error; err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -9,8 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
-
-	"github.com/google/uuid"
+	"uuid"
 
 	"github.com/OXeu/shinona/internal/adapter/httpclient"
 	"github.com/OXeu/shinona/internal/pinagent"
@@ -71,7 +70,7 @@ func (s *Service) callRemote(
 	if err != nil {
 		return rpcResponse{}, err
 	}
-	id := uuid.NewString()
+	id := uuid.New().String()
 	body, err := json.Marshal(struct {
 		JSONRPC string `json:"jsonrpc"`
 		ID      string `json:"id"`

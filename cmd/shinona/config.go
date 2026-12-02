@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -168,7 +169,7 @@ func workspaceTimeouts(e environment) (run.WorkspaceTimeouts, error) {
 
 func trustedProxyNetworks(raw string) ([]netip.Prefix, error) {
 	var networks []netip.Prefix
-	for _, entry := range strings.Fields(strings.ReplaceAll(raw, ",", " ")) {
+	for entry := range strings.FieldsSeq(strings.ReplaceAll(raw, ",", " ")) {
 		prefix, err := netip.ParsePrefix(entry)
 		if err != nil {
 			return nil, errors.New("SHINONA_TRUSTED_PROXIES must list CIDR networks")
@@ -199,10 +200,10 @@ func e2bSandboxProvider(values settings.Values, defaults run.ProjectSandboxConfi
 }
 
 func e2bSandboxDefaults(values settings.Values) (run.ProjectSandboxConfig, error) {
-	config := run.ProjectSandboxConfig{Template: values[settings.E2BTemplate],
-		TimeoutSeconds: settings.DefaultE2BTimeoutSeconds, OnTimeout: sandbox.TimeoutPause}
-	if config.Template == "" {
-		config.Template = settings.DefaultE2BTemplate
+	config := run.ProjectSandboxConfig{
+		Template:       cmp.Or(values[settings.E2BTemplate], settings.DefaultE2BTemplate),
+		TimeoutSeconds: settings.DefaultE2BTimeoutSeconds,
+		OnTimeout:      sandbox.TimeoutPause,
 	}
 	if value := values[settings.E2BTimeout]; value != "" {
 		seconds, err := strconv.Atoi(value)

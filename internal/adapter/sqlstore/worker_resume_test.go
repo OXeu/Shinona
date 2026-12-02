@@ -8,8 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/google/uuid"
+	"uuid"
 
 	"github.com/OXeu/shinona/internal/adapter/demo"
 	"github.com/OXeu/shinona/internal/adapter/pigo"
@@ -72,7 +71,7 @@ func TestWorkerResumesPiTurnOnAnotherInstanceAfterShutdown(t *testing.T) {
 			ResolveAgent: func(context.Context, string) (run.Agent, error) { return pigo.New(endpoint, "fixture", nil), nil }}, nil
 	}
 	limits := run.DefaultWorkspaceTimeouts()
-	service := run.NewService(db.RunStores(), resolve, uuid.NewString, &run.Controls{}, nil, limits)
+	service := run.NewService(db.RunStores(), resolve, func() string { return uuid.New().String() }, &run.Controls{}, nil, limits)
 	session, err := service.CreateSession(ctx, "owner", "")
 	if err != nil {
 		t.Fatal(err)

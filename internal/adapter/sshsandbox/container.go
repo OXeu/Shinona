@@ -3,6 +3,7 @@ package sshsandbox
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"path"
@@ -79,14 +80,11 @@ func (p *Provider) ensureRunning(ctx context.Context, ws *workspace, spec sandbo
 		return err
 	}
 	if status.State == sandbox.ProjectNone {
-		template := spec.Template
-		if template == "" {
-			template = p.template
-		}
+		template := cmp.Or(spec.Template, p.template)
 		if err := ws.docker(ctx, p.container.createArgs(ws.name, template)...); err != nil {
 			return err
 		}
-		status = dockerStatus{created: true, hardened: true, ProjectStatus: sandbox.ProjectStatus{State: sandbox.ProjectStopped}}
+		status = dockerStatus{created: true, hardened: true, State: sandbox.ProjectStopped}
 	}
 	if !status.hardened {
 		if err := p.updateLegacyLimits(ctx, ws, status.ID); err != nil {

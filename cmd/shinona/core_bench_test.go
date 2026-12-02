@@ -19,8 +19,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"uuid"
 
-	"github.com/google/uuid"
 	"github.com/klauspost/compress/zstd"
 	fastjson "github.com/segmentio/encoding/json"
 	"google.golang.org/protobuf/encoding/protodelim"

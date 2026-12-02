@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -223,9 +224,7 @@ func (f *fixture) create(t *testing.T, input CreateInput) IssuedWebhook {
 
 func (f *fixture) post(hookURL, body string, headers http.Header) *httptest.ResponseRecorder {
 	request := httptest.NewRequest(http.MethodPost, hookURL, strings.NewReader(body))
-	for key, values := range headers {
-		request.Header[key] = values
-	}
+	maps.Copy(request.Header, headers)
 	response := httptest.NewRecorder()
 	f.router.ServeHTTP(response, request)
 	return response

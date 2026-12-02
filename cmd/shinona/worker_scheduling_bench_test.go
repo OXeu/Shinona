@@ -7,8 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
-
 	"github.com/OXeu/shinona/internal/auth"
 	"github.com/OXeu/shinona/internal/run"
 	"github.com/OXeu/shinona/internal/sandbox"
@@ -75,7 +73,7 @@ func TestWorkerRunsIndependentSessionsWithoutWaiting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	account, err := auth.New(a.repo.Accounts, uuid.NewString).
+	account, err := auth.New(a.repo.Accounts, newUUIDString).
 		OAuthUser(ctx, auth.Identity{Issuer: "https://benchmark.example.invalid", Subject: "parallel@example.invalid", Email: "parallel@example.invalid"})
 	if err != nil {
 		t.Fatal(err)
@@ -151,7 +149,7 @@ func benchmarkWorkerPair(b *testing.B, sameSession bool) {
 	}))
 	secondOwner := a.owner
 	if !sameSession {
-		accounts := auth.New(a.repo.Accounts, uuid.NewString)
+		accounts := auth.New(a.repo.Accounts, newUUIDString)
 		account, err := accounts.OAuthUser(b.Context(), auth.Identity{Issuer: "https://benchmark.example.invalid", Subject: "second-benchmark@example.invalid", Email: "second-benchmark@example.invalid"})
 		if err != nil {
 			b.Fatal(err)

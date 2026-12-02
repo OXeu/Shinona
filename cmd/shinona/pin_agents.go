@@ -6,8 +6,6 @@ import (
 	"log/slog"
 	"strings"
 
-	"github.com/google/uuid"
-
 	"github.com/OXeu/shinona/internal/adapter/a2a"
 	"github.com/OXeu/shinona/internal/adapter/pigo"
 	"github.com/OXeu/shinona/internal/adapter/rest"
@@ -62,6 +60,6 @@ func (r *runtime) pinAgentServices(ctx context.Context, store *sqlstore.PinAgent
 	}
 	r.plugins = PinAgentPluginToolSource{pinAgents: store, a2a: agents, webhooks: hooks}
 	return &rest.PinAgentServices{
-		Agents: pinagent.Service{Store: store, NewID: uuid.NewString}, A2A: agents, Webhooks: hooks,
+		Agents: pinagent.Service{Store: store, NewID: newUUIDString}, A2A: agents, Webhooks: hooks,
 	}
 }

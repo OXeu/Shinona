@@ -275,9 +275,9 @@ func TestLinuxSandboxTerminalLifecycle(t *testing.T) {
 			ws := localShellWorkspace{directory: dir, terminalRoot: filepath.Join(dir, "terminals")}
 			if backend == "script" {
 				ws.path = t.TempDir()
-				tools := strings.Fields("base64 cat dd find mkdir mkfifo mktemp mv rm rmdir script setsid " +
+				tools := strings.FieldsSeq("base64 cat dd find mkdir mkfifo mktemp mv rm rmdir script setsid " +
 					"sh sleep sort split stat stty timeout touch")
-				for _, tool := range tools {
+				for tool := range tools {
 					binary, err := exec.LookPath(tool)
 					if err != nil {
 						t.Fatal(err)

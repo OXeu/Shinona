@@ -8,9 +8,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"uuid"
 
 	sdk "github.com/eric642/e2b-go-sdk"
-	"github.com/google/uuid"
 
 	"github.com/OXeu/shinona/internal/sandbox"
 	"github.com/OXeu/shinona/internal/timing"
@@ -76,7 +76,7 @@ func (w *workspace) Exec(ctx context.Context, command sandbox.Command) (sandbox.
 	if err := ctx.Err(); err != nil {
 		return sandbox.Result{}, err
 	}
-	tag := uuid.NewString()
+	tag := uuid.New().String()
 	var mu sync.Mutex
 	stdout, stderr := sandbox.NewOutput(command.OutputLimit()), sandbox.NewOutput(sandbox.DefaultOutputLimit)
 	handle, err := w.box.Commands.Start(w.requestContext(ctx), command.Program, sdk.RunOptions{

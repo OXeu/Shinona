@@ -1,6 +1,7 @@
 package run
 
 import (
+	"cmp"
 	"errors"
 	"slices"
 	"strings"
@@ -43,13 +44,13 @@ type Options struct {
 	Thinking   string
 	MCP        string   `json:",omitempty"` // Read selections saved by older versions.
 	MCPServers []string `json:",omitempty"`
-	ArrowJS    bool     `json:",omitempty"`
+	ArrowJS    bool     `json:",omitzero"`
 
 	SystemPrompt string   `json:"systemPrompt,omitempty"`
 	Tools        []string `json:"tools,omitempty"`
-	CustomTools  bool     `json:"customTools,omitempty"`
-	A2A          bool     `json:"a2a,omitempty"`
-	Webhook      bool     `json:"webhook,omitempty"`
+	CustomTools  bool     `json:"customTools,omitzero"`
+	A2A          bool     `json:"a2a,omitzero"`
+	Webhook      bool     `json:"webhook,omitzero"`
 }
 
 // NormalizeTools keeps supported tools in selection order, once per name.
@@ -105,9 +106,7 @@ func (o RetryOptions) Apply(previous Options) Options {
 	if o.Selection != nil {
 		return *o.Selection
 	}
-	if o.Model != "" {
-		previous.Model = o.Model
-	}
+	previous.Model = cmp.Or(o.Model, previous.Model)
 	return previous
 }
 
@@ -129,7 +128,7 @@ type TurnPart struct {
 	Input           string `json:"input,omitempty"`
 	Output          string `json:"output,omitempty"`
 	Status          string `json:"status,omitempty"`
-	EstimatedTokens int32  `json:"estimatedTokens,omitempty"`
+	EstimatedTokens int32  `json:"estimatedTokens,omitzero"`
 }
 
 func validatePrompt(prompt string, images []Image) (string, error) {

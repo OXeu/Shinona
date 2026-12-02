@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -57,9 +58,10 @@ func (g oauthGrant) refreshToken(ctx context.Context, client *http.Client) (*oau
 	if response.StatusCode < 200 || response.StatusCode >= 300 || reply.Error != "" {
 		return nil, &oauth2.RetrieveError{Response: response, ErrorCode: reply.Error}
 	}
-	token := &oauth2.Token{AccessToken: reply.AccessToken, TokenType: reply.TokenType, RefreshToken: reply.RefreshToken}
-	if token.RefreshToken == "" {
-		token.RefreshToken = g.Token.RefreshToken
+	token := &oauth2.Token{
+		AccessToken:  reply.AccessToken,
+		TokenType:    reply.TokenType,
+		RefreshToken: cmp.Or(reply.RefreshToken, g.Token.RefreshToken),
 	}
 	if reply.ExpiresIn != "" {
 		seconds, err := reply.ExpiresIn.Int64()

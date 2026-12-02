@@ -2,6 +2,7 @@
 package e2b
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -48,7 +49,7 @@ type credentials struct {
 	WorkspaceUser    string              `json:",omitempty"`
 	WorkDirectory    string              `json:",omitempty"`
 	Execution        *workspaceExecution `json:",omitempty"`
-	Timeout          time.Duration       `json:",omitempty"`
+	Timeout          time.Duration       `json:",omitzero"`
 }
 
 type projectSandbox struct {
@@ -60,15 +61,9 @@ func New(config Config, data *http.Client, store WorkspaceStore) (*Provider, err
 	if err := config.validate(store); err != nil {
 		return nil, err
 	}
-	if config.Timeout == 0 {
-		config.Timeout = awakeWindow
-	}
-	if config.OnTimeout == "" {
-		config.OnTimeout = sandbox.TimeoutPause
-	}
-	if config.CleanupTimeout == 0 {
-		config.CleanupTimeout = sandbox.DefaultCleanupTimeout
-	}
+	config.Timeout = cmp.Or(config.Timeout, awakeWindow)
+	config.OnTimeout = cmp.Or(config.OnTimeout, sandbox.TimeoutPause)
+	config.CleanupTimeout = cmp.Or(config.CleanupTimeout, sandbox.DefaultCleanupTimeout)
 	apiURL, scheme, err := config.endpoints()
 	if err != nil {
 		return nil, err

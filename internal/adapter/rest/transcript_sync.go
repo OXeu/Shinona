@@ -74,8 +74,7 @@ func readTranscriptSyncRequest(c *gin.Context) (*sessionpb.TranscriptSyncRequest
 	writer := httpserver.UnwrapResponseWriter(c.Writer)
 	payload, err := io.ReadAll(http.MaxBytesReader(writer, c.Request.Body, maxTranscriptSyncRequestBytes))
 	if err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
+		if _, oversized := errors.AsType[*http.MaxBytesError](err); oversized {
 			reject(c, http.StatusRequestEntityTooLarge, "REQUEST_TOO_LARGE", "Request body is too large.")
 		} else {
 			reject(c, http.StatusBadRequest, "INVALID_TRANSCRIPT_SYNC", "Invalid transcript sync request.")

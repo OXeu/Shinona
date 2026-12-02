@@ -11,8 +11,8 @@ import (
 	"net/url"
 	"runtime"
 	"strings"
+	"uuid"
 
-	"github.com/google/uuid"
 	"github.com/mattn/go-sqlite3"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -101,7 +101,7 @@ func databaseDSNs(filename string) (write, read string, err error) {
 		// Preserve explicit shared URI names. Otherwise isolate each Open while
 		// allowing the keeper and replacement query connections to see its data.
 		if !strings.HasPrefix(path, "file:") || options.Get("cache") != "shared" {
-			path = "file:shinona-memory-" + uuid.NewString()
+			path = "file:shinona-memory-" + uuid.New().String()
 		}
 		options.Set("mode", "memory")
 		options.Set("cache", "shared")

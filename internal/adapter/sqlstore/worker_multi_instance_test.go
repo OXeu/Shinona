@@ -6,8 +6,7 @@ import (
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/google/uuid"
+	"uuid"
 
 	"github.com/OXeu/shinona/internal/adapter/demo"
 	"github.com/OXeu/shinona/internal/adapter/sqlstore"
@@ -38,7 +37,7 @@ func TestRemoteServiceObservesAndControlsWorker(t *testing.T) {
 	stores := peerDB.RunStores()
 	control := &countedRunControl{RunControlRepository: stores.RunControl}
 	stores.RunControl = control
-	service := run.NewService(stores, resolve, uuid.NewString, &run.Controls{}, nil, limits)
+	service := run.NewService(stores, resolve, func() string { return uuid.New().String() }, &run.Controls{}, nil, limits)
 	session, err := service.CreateSession(ctx, "owner", "")
 	if err != nil {
 		t.Fatal(err)
@@ -204,7 +203,7 @@ func TestDispatcherResumesDemoWhenSteeringRacesWithCompletion(t *testing.T) {
 	dispatcher := startTestSteps(ctx, stores, resolve, controls, limits, 1)
 	defer dispatcher.Close()
 	stores.Dispatcher = dispatcher
-	service := run.NewService(stores, resolve, uuid.NewString, controls, nil, limits)
+	service := run.NewService(stores, resolve, func() string { return uuid.New().String() }, controls, nil, limits)
 	defer service.CloseStepSweeps()
 	if _, err := service.SetPolicy(ctx, owner, sandbox.Fresh); err != nil {
 		t.Fatal(err)

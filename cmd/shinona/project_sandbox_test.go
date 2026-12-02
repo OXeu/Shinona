@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 
 	"github.com/OXeu/shinona/internal/adapter/rest"
 	"github.com/OXeu/shinona/internal/auth"
@@ -201,7 +200,7 @@ func TestProjectSandboxTimeoutOverridesReachProvisioning(t *testing.T) {
 	})
 	controls := &run.Controls{}
 	service := run.NewService(
-		db.RunStores(), app.ResolveForAccount, uuid.NewString, controls, app.ProjectTargets, run.DefaultWorkspaceTimeouts(),
+		db.RunStores(), app.ResolveForAccount, newUUIDString, controls, app.ProjectTargets, run.DefaultWorkspaceTimeouts(),
 	)
 	api := gin.New()
 	rest.Register(api.Group(rest.Prefix), service, app.restSettings(), slog.New(slog.DiscardHandler), rest.DefaultConfig())
@@ -304,7 +303,7 @@ func TestChangingE2BDurationKeepsTheProjectSandbox(t *testing.T) {
 		settings.E2BAPIVersion: "v1", settings.E2BWorkDirectory: "/workspace", settings.E2BTimeout: "480",
 	})
 	service := run.NewService(
-		db.RunStores(), app.ResolveForAccount, uuid.NewString, &run.Controls{}, app.ProjectTargets, run.DefaultWorkspaceTimeouts(),
+		db.RunStores(), app.ResolveForAccount, newUUIDString, &run.Controls{}, app.ProjectTargets, run.DefaultWorkspaceTimeouts(),
 	)
 	const owner = "alice"
 	ctx := t.Context()

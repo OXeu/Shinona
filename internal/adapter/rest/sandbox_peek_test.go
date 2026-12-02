@@ -1,6 +1,7 @@
 package rest
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -11,9 +12,9 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+	"uuid"
 
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 
 	"github.com/OXeu/shinona/internal/auth"
 	"github.com/OXeu/shinona/internal/run"
@@ -129,7 +130,7 @@ func TestSandboxPeekDetachesRequestAndScopesResult(t *testing.T) {
 		t.Fatalf("pending ID = %q, want %q", got, id)
 	}
 	expectPeekMissing(t, pollPeek(t.Context(), router, "bob", id))
-	expectPeekMissing(t, pollPeek(t.Context(), router, "alice", uuid.NewString()))
+	expectPeekMissing(t, pollPeek(t.Context(), router, "alice", uuid.New().String()))
 	other := gin.New()
 	Register(other.Group(Prefix), nil, Settings{SSH: app}, logger, config)
 	expectPeekMissing(t, pollPeek(t.Context(), other, "alice", id))
@@ -221,7 +222,8 @@ func newPeekWorkspace(t *testing.T, box sandbox.Workspace) (*gin.Engine, run.Ses
 	repo, _ := restFixture(t)
 	provider := &workspaceProjectFixture{box: box}
 	resolve := func(context.Context, string, string) (run.Target, error) { return run.Target{Provider: provider}, nil }
-	service := run.NewService(repo.RunStores(), resolve, uuid.NewString, &run.Controls{}, nil, run.DefaultWorkspaceTimeouts())
+	newID := func() string { return uuid.New().String() }
+	service := run.NewService(repo.RunStores(), resolve, newID, &run.Controls{}, nil, run.DefaultWorkspaceTimeouts())
 	session, err := service.CreateSession(t.Context(), "alice", "")
 	if err != nil {
 		t.Fatal(err)
@@ -256,9 +258,7 @@ func TestSandboxPeekStoreLimitsAndExpiry(t *testing.T) {
 		if entry == nil {
 			t.Fatal("owner limit was reached early")
 		}
-		if oldest == "" {
-			oldest = id
-		}
+		oldest = cmp.Or(oldest, id)
 	}
 	if _, entry := store.insert("alice"); entry != nil {
 		t.Fatal("owner exceeded the entry limit")

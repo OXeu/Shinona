@@ -1,6 +1,7 @@
 package e2b
 
 import (
+	"cmp"
 	"errors"
 	"net/url"
 	"os"
@@ -62,18 +63,14 @@ func (config *Config) endpoints() (string, string, error) {
 			return "", "", err
 		}
 		scheme = endpoint.Scheme
-		if config.Domain == "" {
-			config.Domain = strings.TrimPrefix(endpoint.Hostname(), "api.")
-		}
+		config.Domain = cmp.Or(config.Domain, strings.TrimPrefix(endpoint.Hostname(), "api."))
 	}
 	if config.ProxyURL != "" {
 		if _, err := parseEndpoint(config.ProxyURL); err != nil {
 			return "", "", err
 		}
 	}
-	if config.Domain == "" {
-		config.Domain = sdk.DefaultDomain
-	}
+	config.Domain = cmp.Or(config.Domain, sdk.DefaultDomain)
 	apiURL := config.BaseURL
 	if apiURL == "" {
 		apiURL = "https://api." + config.Domain

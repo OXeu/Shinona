@@ -33,11 +33,11 @@ func sqliteRevisionTrigger(name string, trigger revisionTrigger, operation revis
 	if operation.when != "" {
 		when = " WHEN " + operation.when
 	}
-	var changes string
+	var changes strings.Builder
 	for _, owner := range operation.owners {
 		values := operation.ownerValues(trigger.table, owner, "NEW.owner_id IS NOT OLD.owner_id", "")
-		changes += "INSERT INTO session_list_revisions (owner_id, revision) " + values +
-			" ON CONFLICT(owner_id) DO UPDATE SET revision = revision + 1; "
+		changes.WriteString("INSERT INTO session_list_revisions (owner_id, revision) " + values +
+			" ON CONFLICT(owner_id) DO UPDATE SET revision = revision + 1; ")
 	}
-	return fmt.Sprintf("CREATE TRIGGER %s AFTER %s ON %s%s BEGIN %sEND", name, event, trigger.table, when, changes)
+	return fmt.Sprintf("CREATE TRIGGER %s AFTER %s ON %s%s BEGIN %sEND", name, event, trigger.table, when, changes.String())
 }

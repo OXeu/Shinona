@@ -54,8 +54,8 @@ func (h oauthHandler) findServer(ctx context.Context, owner, name string) (setti
 }
 
 func (h oauthHandler) writeLookupError(w http.ResponseWriter, ctx context.Context, err error) bool {
-	var lookupErr oauthLookupError
-	if !errors.As(err, &lookupErr) {
+	lookupErr, ok := errors.AsType[oauthLookupError](err)
+	if !ok {
 		return false
 	}
 	h.logger.ErrorContext(ctx, "look up MCP OAuth server", "error", lookupErr.error)

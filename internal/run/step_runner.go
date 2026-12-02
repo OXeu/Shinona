@@ -1,6 +1,7 @@
 package run
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -151,9 +152,7 @@ func (r *StepRunner) completeStep(dispatchCtx, ctx context.Context, item Run, ho
 		}
 	case result.Outcome == StepFailed || runErr != nil:
 		completion.Status = Failed
-		if runErr == nil {
-			runErr = ErrModelResponse
-		}
+		runErr = cmp.Or(runErr, ErrModelResponse)
 		details := failureDetails(runErr)
 		r.log().Error("execute run step", "run_id", item.ID, "error", details)
 		completion.Parts = append(completion.Parts, TurnPart{

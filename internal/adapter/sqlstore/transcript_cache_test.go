@@ -51,11 +51,11 @@ func TestLatestTranscriptCacheTracksPersistedHeadAndSummary(t *testing.T) {
 	complete := func(turnID string) {
 		t.Helper()
 		if err := writer.Conversations.CompleteStep(ctx, turnID, "test-worker", run.Completion{
-			Result: run.Result{
-				Output: "Done", Parts: []run.TurnPart{{Kind: "text", Text: "Original"}},
-				TokenUsage: &run.TokenUsage{Input: 3},
-			},
-			Status: run.Succeeded, UpdatedAt: now,
+			Output:     "Done",
+			Parts:      []run.TurnPart{{Kind: "text", Text: "Original"}},
+			TokenUsage: &run.TokenUsage{Input: 3},
+			Status:     run.Succeeded,
+			UpdatedAt:  now,
 		}); err != nil {
 			t.Fatal(err)
 		}

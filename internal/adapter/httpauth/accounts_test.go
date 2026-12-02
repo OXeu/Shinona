@@ -10,8 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-
-	"github.com/google/uuid"
+	"uuid"
 
 	"github.com/OXeu/shinona/internal/adapter/httpauth"
 	"github.com/OXeu/shinona/internal/adapter/sqlstore"
@@ -30,7 +29,7 @@ func accountFixture(t *testing.T) (*auth.Service, *http.ServeMux) {
 			t.Error(err)
 		}
 	})
-	service := auth.New(repo.Accounts, uuid.NewString)
+	service := auth.New(repo.Accounts, func() string { return uuid.New().String() })
 	mux := http.NewServeMux()
 	handler := httpauth.New(service, nil, false, slog.New(slog.DiscardHandler))
 	handler.Routes(mux, http.NewCrossOriginProtection().Handler)

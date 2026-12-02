@@ -3,13 +3,14 @@ package rest
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"runtime/debug"
 	"sync"
 	"time"
+	"uuid"
 
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 
 	"github.com/OXeu/shinona/internal/auth"
 )
@@ -75,11 +76,9 @@ func newSandboxPeekStore(lifetime context.Context) *sandboxPeekStore {
 }
 
 func (s *sandboxPeekStore) prune(now time.Time) {
-	for id, entry := range s.entries {
-		if !now.Before(entry.expires) {
-			delete(s.entries, id)
-		}
-	}
+	maps.DeleteFunc(s.entries, func(_ string, entry *sandboxPeekEntry) bool {
+		return !now.Before(entry.expires)
+	})
 }
 
 func (s *sandboxPeekStore) insert(owner string) (string, *sandboxPeekEntry) {
@@ -99,7 +98,7 @@ func (s *sandboxPeekStore) insert(owner string) (string, *sandboxPeekEntry) {
 	if count >= maxOwnerSandboxPeeks {
 		return "", nil
 	}
-	id := uuid.NewString()
+	id := uuid.New().String()
 	entry := &sandboxPeekEntry{owner: owner, expires: now.Add(sandboxPeekTTL)}
 	s.entries[id] = entry
 	return id, entry

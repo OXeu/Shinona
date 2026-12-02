@@ -1,6 +1,7 @@
 package e2b
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -113,10 +114,7 @@ func (p *Provider) dataPlane(ctx context.Context, box *sdk.Sandbox, tokens crede
 	if tokens.Execution != nil {
 		execution = *tokens.Execution
 	}
-	user := p.config.WorkspaceUser
-	if user == "" {
-		user = "root"
-	}
+	user := cmp.Or(p.config.WorkspaceUser, "root")
 	var directory string
 	switch {
 	case p.config.WorkDirectory != "":

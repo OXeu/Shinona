@@ -124,7 +124,7 @@ func TestRevertTurnRestoresDraftAndRemovesLaterTurnsFromContext(t *testing.T) {
 			t.Fatalf("claim %s: %+v, %v", item.ID, claimed, err)
 		}
 		if err := repo.Conversations.CompleteStep(ctx, item.ID, "test-worker", run.Completion{
-			Result: run.Result{Output: item.Prompt + " reply"}, Status: run.Succeeded, UpdatedAt: now,
+			Output: item.Prompt + " reply", Status: run.Succeeded, UpdatedAt: now,
 		}); err != nil {
 			t.Fatal(err)
 		}

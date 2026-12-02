@@ -18,8 +18,8 @@ func TestWithoutRecorder(t *testing.T) {
 	background, recorder := WithRecorder(detached)
 	Start(background, "background")()
 	recorder.Publish(detached)
-	if got := request.Metrics(); len(got) != 0 {
-		t.Fatalf("detached timings reached the request: %+v", got)
+	if got := request.Metrics(); got == nil || len(got) != 0 {
+		t.Fatalf("detached request metrics = %#v, want a non-nil empty slice", got)
 	}
 	Start(ctx, "request")()
 	if got := request.Metrics(); len(got) != 1 || got[0].Name != "request" {

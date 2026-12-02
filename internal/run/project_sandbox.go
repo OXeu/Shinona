@@ -1,6 +1,7 @@
 package run
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"regexp"
@@ -97,15 +98,9 @@ func (c ProjectSandboxConfig) configureIdleTimeout(provider sandbox.Provider) (s
 
 func (c ProjectSandboxConfig) effective(target Target) ProjectSandboxConfig {
 	c.Provider = target.Name
-	if c.Template == "" {
-		c.Template = target.Defaults.Template
-	}
-	if c.TimeoutSeconds == 0 {
-		c.TimeoutSeconds = target.Defaults.TimeoutSeconds
-	}
-	if c.OnTimeout == "" {
-		c.OnTimeout = target.Defaults.OnTimeout
-	}
+	c.Template = cmp.Or(c.Template, target.Defaults.Template)
+	c.TimeoutSeconds = cmp.Or(c.TimeoutSeconds, target.Defaults.TimeoutSeconds)
+	c.OnTimeout = cmp.Or(c.OnTimeout, target.Defaults.OnTimeout)
 	return c
 }
 

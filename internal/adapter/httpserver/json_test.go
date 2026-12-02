@@ -30,8 +30,8 @@ func TestDecodeJSONBody(t *testing.T) {
 				decode = DecodeStrictJSON
 			}
 			err := decode(httptest.NewRecorder(), request, 32, &payload)
-			var oversized *http.MaxBytesError
-			if (err == nil) != tt.valid || errors.As(err, &oversized) != tt.oversized || (tt.valid && payload.Name != "ok") {
+			_, oversized := errors.AsType[*http.MaxBytesError](err)
+			if (err == nil) != tt.valid || oversized != tt.oversized || (tt.valid && payload.Name != "ok") {
 				t.Fatalf("decoded %+v with %v", payload, err)
 			}
 		})

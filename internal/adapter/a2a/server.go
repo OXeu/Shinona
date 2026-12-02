@@ -74,8 +74,7 @@ func (s *Service) serveRPC(c *gin.Context, agent pinagent.Agent) {
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, requestBodyLimit))
 	if err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
+		if _, oversized := errors.AsType[*http.MaxBytesError](err); oversized {
 			writeRPCError(c, nil, invalidRPC, "A2A request exceeds the body limit")
 			return
 		}

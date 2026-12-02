@@ -1,6 +1,7 @@
 package run
 
 import (
+	"cmp"
 	"encoding/xml"
 	"strconv"
 )
@@ -29,9 +30,6 @@ func FormatSystemMessageXML(msg *SystemMessage, body string) string {
 	if msg != nil {
 		message = *msg
 	}
-	if message.Kind == "" {
-		message.Kind = "notice"
-	}
 	element := struct {
 		XMLName       xml.Name `xml:"system-message"`
 		Kind          string   `xml:"type,attr"`
@@ -50,7 +48,7 @@ func FormatSystemMessageXML(msg *SystemMessage, body string) string {
 		MaxCalls      string   `xml:"max_calls,attr,omitempty"`
 		Body          string   `xml:",chardata"`
 	}{
-		Kind: message.Kind, Title: message.Title, Reason: message.Reason, Source: message.Source,
+		Kind: cmp.Or(message.Kind, "notice"), Title: message.Title, Reason: message.Reason, Source: message.Source,
 		WebhookID: message.WebhookID, WebhookName: message.WebhookName, Caller: message.Caller,
 		CallerAgentID: message.CallerAgentID, TaskID: message.TaskID, Method: message.Method,
 		Path: message.Path, ContentType: message.ContentType, Body: body,

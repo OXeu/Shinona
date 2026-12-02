@@ -2,6 +2,7 @@ package sqlstore
 
 import (
 	"fmt"
+	"strings"
 
 	"gorm.io/gorm"
 )
@@ -33,13 +34,13 @@ func installPostgresRevisionTriggers(db *gorm.DB) error {
 }
 
 func postgresTriggerBody(table string, operation revisionOperation) string {
-	body := ""
+	var body strings.Builder
 	for _, owner := range operation.owners {
 		values := operation.ownerValues(table, owner, "NEW.owner_id IS DISTINCT FROM OLD.owner_id", "")
-		body += "\n\t\t\t" + fmt.Sprintf(postgresRevisionBump, values) + ";"
+		body.WriteString("\n\t\t\t" + fmt.Sprintf(postgresRevisionBump, values) + ";")
 	}
 	if operation.when != "" {
-		return "\n\tIF " + operation.when + " THEN" + body + "\n\tEND IF;"
+		return "\n\tIF " + operation.when + " THEN" + body.String() + "\n\tEND IF;"
 	}
-	return body
+	return body.String()
 }

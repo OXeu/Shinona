@@ -12,9 +12,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 
 	"github.com/OXeu/shinona/internal/adapter/a2a"
 	"github.com/OXeu/shinona/internal/adapter/httpauth"
@@ -43,7 +43,8 @@ func newPinAgentRESTFixture(t *testing.T) pinAgentRESTFixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	accounts := auth.New(db.Accounts, uuid.NewString)
+	newID := func() string { return uuid.New().String() }
+	accounts := auth.New(db.Accounts, newID)
 	tokens := make(map[string]string)
 	for _, owner := range []string{"alice", "bob"} {
 		identity := auth.Identity{Issuer: pinRESTOrigin, Subject: owner, Email: owner + "@example.test"}
@@ -69,7 +70,7 @@ func newPinAgentRESTFixture(t *testing.T) pinAgentRESTFixture {
 	router := gin.New()
 	authHandler := httpauth.NewWithConfig(accounts, func() httpauth.Config { return httpauth.Config{} }, httpauth.DefaultLimits(), logger)
 	config := DefaultConfig()
-	config.PinAgents = &PinAgentServices{Agents: pinagent.Service{Store: store, NewID: uuid.NewString}, A2A: agents, Webhooks: hooks}
+	config.PinAgents = &PinAgentServices{Agents: pinagent.Service{Store: store, NewID: newID}, A2A: agents, Webhooks: hooks}
 	Register(router.Group(Prefix, authHandler.RequireGinUser), service, fixtureSettings(), logger, config)
 	return pinAgentRESTFixture{db: db, router: router, a2a: agents, tokens: tokens}
 }

@@ -14,9 +14,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 	"github.com/klauspost/compress/zstd"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
@@ -70,7 +70,7 @@ func fixtureService(stores run.ServiceStores) *run.Service {
 			return demo.Agent{}, nil
 		}}, nil
 	}
-	return run.NewService(stores, resolve, uuid.NewString, &run.Controls{}, nil, run.DefaultWorkspaceTimeouts())
+	return run.NewService(stores, resolve, func() string { return uuid.New().String() }, &run.Controls{}, nil, run.DefaultWorkspaceTimeouts())
 }
 
 func perform(t *testing.T, handler http.Handler, owner, method, path string, body any, want int) *httptest.ResponseRecorder {
@@ -186,8 +186,10 @@ func TestConversationLifecycleAndOwnership(t *testing.T) {
 	if _, err := repo.Conversations.ClaimStep(t.Context(), "", "test-worker", now, time.Hour); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.Conversations.CompleteStep(t.Context(), first.ID, "test-worker", run.Completion{Status: run.Succeeded, UpdatedAt: now,
-		Result: run.Result{Output: "complete", Parts: []run.TurnPart{{Kind: "thinking", Text: "Review the request."}}}}); err != nil {
+	if err := repo.Conversations.CompleteStep(t.Context(), first.ID, "test-worker", run.Completion{
+		Status: run.Succeeded, UpdatedAt: now,
+		Output: "complete", Parts: []run.TurnPart{{Kind: "thinking", Text: "Review the request."}},
+	}); err != nil {
 		t.Fatal(err)
 	}
 	response := perform(t, router, "alice", "GET", path+"/transcript", nil, 200)
@@ -453,7 +455,7 @@ func TestLatestTranscriptIncludesDisplacedStartedTurnWithoutMovingCursor(t *test
 		t.Fatalf("older page did not reach the same turn: %v", older)
 	}
 	if err := repo.Conversations.CompleteStep(ctx, page.EarlierTurn.Id, "test-worker", run.Completion{
-		Result: run.Result{Output: "Finished outside the latest page."}, Status: run.Succeeded, UpdatedAt: now.Add(time.Second),
+		Output: "Finished outside the latest page.", Status: run.Succeeded, UpdatedAt: now.Add(time.Second),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -515,8 +517,8 @@ func TestTranscriptResponsesWorkWithHTTPCachesDisabled(t *testing.T) {
 	if _, err := repo.Conversations.ClaimStep(t.Context(), "", "test-worker", now, time.Hour); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.Conversations.CompleteStep(t.Context(), turn.ID, "test-worker", run.Completion{Status: run.Succeeded, UpdatedAt: now,
-		Result: run.Result{Output: "Hello"},
+	if err := repo.Conversations.CompleteStep(t.Context(), turn.ID, "test-worker", run.Completion{
+		Status: run.Succeeded, UpdatedAt: now, Output: "Hello",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -697,7 +699,7 @@ func TestTranscriptSyncIncrementalAndStopCode(t *testing.T) {
 	dispatcher.Start()
 	t.Cleanup(dispatcher.Close)
 	stores.Dispatcher = dispatcher
-	service := run.NewService(stores, resolve, uuid.NewString, controls, nil, run.DefaultWorkspaceTimeouts())
+	service := run.NewService(stores, resolve, func() string { return uuid.New().String() }, controls, nil, run.DefaultWorkspaceTimeouts())
 	t.Cleanup(service.CloseStepSweeps)
 	router := gin.New()
 	Register(router.Group(Prefix), service, fixtureSettings(), logger, DefaultConfig())

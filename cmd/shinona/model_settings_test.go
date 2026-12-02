@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 
 	"github.com/OXeu/shinona/internal/adapter/demo"
 	"github.com/OXeu/shinona/internal/adapter/rest"
@@ -50,7 +49,7 @@ func settingsTestApp(t *testing.T, legacy settings.Values) (*runtime, *sqlstore.
 	if err != nil {
 		t.Fatal(err)
 	}
-	service := run.NewService(repo.RunStores(), app.ResolveForAccount, uuid.NewString, &run.Controls{}, app.ProjectTargets, run.DefaultWorkspaceTimeouts())
+	service := run.NewService(repo.RunStores(), app.ResolveForAccount, newUUIDString, &run.Controls{}, app.ProjectTargets, run.DefaultWorkspaceTimeouts())
 	api := gin.New()
 	rest.Register(api.Group(rest.Prefix), service, app.restSettings(), slog.New(slog.DiscardHandler), rest.DefaultConfig())
 	query := func(owner, method, path string, body any) string {
@@ -179,7 +178,7 @@ func TestAccountModelSettingsReachComposerAndWorker(t *testing.T) {
 	dispatcher.Start()
 	defer dispatcher.Close()
 	stores.Dispatcher = dispatcher
-	service := run.NewService(stores, resolve, uuid.NewString, controls, nil, limits)
+	service := run.NewService(stores, resolve, newUUIDString, controls, nil, limits)
 	defer service.CloseStepSweeps()
 	for _, owner := range []string{"alice", "bob"} {
 		session, err := service.CreateSession(t.Context(), owner, "")

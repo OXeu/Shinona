@@ -2,6 +2,7 @@
 package httpclient
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net"
@@ -96,7 +97,7 @@ type ModelPolicy struct {
 
 func ParseModelPolicy(allowed string) (ModelPolicy, error) {
 	origins := make(map[string]bool)
-	for _, raw := range strings.Fields(strings.ReplaceAll(allowed, ",", " ")) {
+	for raw := range strings.FieldsSeq(strings.ReplaceAll(allowed, ",", " ")) {
 		u, err := url.Parse(raw)
 		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
 			(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
@@ -144,10 +145,7 @@ func (p ModelPolicy) CheckEndpoint(raw string) error {
 }
 
 func httpsAuthority(u *url.URL) string {
-	port := u.Port()
-	if port == "" {
-		port = "443"
-	}
+	port := cmp.Or(u.Port(), "443")
 	return net.JoinHostPort(strings.ToLower(u.Hostname()), port)
 }
 

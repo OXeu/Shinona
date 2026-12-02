@@ -2,9 +2,11 @@
 package timing
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
-	"sort"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 )
@@ -76,12 +78,9 @@ func (r *Recorder) Publish(ctx context.Context) {
 
 func (r *Recorder) Metrics() []Metric {
 	r.mu.Lock()
-	metrics := make([]Metric, 0, len(r.metrics))
-	for _, metric := range r.metrics {
-		metrics = append(metrics, metric)
-	}
+	metrics := slices.AppendSeq(make([]Metric, 0, len(r.metrics)), maps.Values(r.metrics))
 	r.mu.Unlock()
-	sort.Slice(metrics, func(i, j int) bool { return metrics[i].Name < metrics[j].Name })
+	slices.SortFunc(metrics, func(a, b Metric) int { return cmp.Compare(a.Name, b.Name) })
 	return metrics
 }
 

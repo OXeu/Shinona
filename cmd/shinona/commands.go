@@ -9,8 +9,6 @@ import (
 	"os"
 	"strings"
 
-	"github.com/google/uuid"
-
 	"github.com/OXeu/shinona/internal/auth"
 )
 
@@ -42,7 +40,7 @@ func runCommand(ctx context.Context, logger *slog.Logger, env environment, args 
 		}
 	}()
 
-	service := auth.New(repository.Accounts, uuid.NewString)
+	service := auth.New(repository.Accounts, newUUIDString)
 	switch args[0] {
 	case "create-oidc-user":
 		identity := auth.Identity{Issuer: args[1], Subject: args[2], Email: args[3]}

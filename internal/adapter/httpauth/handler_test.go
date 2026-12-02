@@ -18,8 +18,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"uuid"
 
-	"github.com/google/uuid"
 	"golang.org/x/oauth2"
 
 	"github.com/OXeu/shinona/internal/adapter/httpauth"
@@ -48,7 +48,7 @@ func TestOIDCSignIn(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	service := auth.New(repo.Accounts, uuid.NewString)
+	service := auth.New(repo.Accounts, func() string { return uuid.New().String() })
 	const otherID = "same-email-account"
 	other := auth.Identity{Issuer: issuer, Subject: "another-subject", Email: "reviewer@example.test"}
 	if err := repo.Accounts.CreateOIDCUser(t.Context(), other, otherID); err != nil {

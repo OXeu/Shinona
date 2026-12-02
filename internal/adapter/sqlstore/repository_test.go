@@ -174,7 +174,7 @@ func TestDelayedCompletionPreservesNewerSessionActivity(t *testing.T) {
 		}
 	}
 	claimRuntimeTurn(t, repo.Conversations, "finishing", "test-worker", now, time.Hour)
-	completion := run.Completion{Status: run.Succeeded, UpdatedAt: finished, Result: run.Result{Output: "done"}}
+	completion := run.Completion{Status: run.Succeeded, UpdatedAt: finished, Output: "done"}
 	if err := repo.Conversations.CompleteStep(ctx, "finishing", "test-worker", completion); err != nil {
 		t.Fatal(err)
 	}

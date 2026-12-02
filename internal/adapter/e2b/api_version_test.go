@@ -31,7 +31,7 @@ func TestAPIVersionDiscoverySurvivesProviderReload(t *testing.T) {
 			_, err = provider.requestSandbox(t.Context(), func(_ context.Context, legacy bool) (*sdk.Sandbox, error) {
 				attempts = append(attempts, legacy)
 				if !legacy {
-					return nil, &sdk.SandboxError{BaseError: sdk.BaseError{StatusCode: http.StatusNotImplemented}}
+					return nil, &sdk.SandboxError{StatusCode: http.StatusNotImplemented}
 				}
 				return &sdk.Sandbox{}, nil
 			})

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 
 	sdk "github.com/eric642/e2b-go-sdk"
 
@@ -78,13 +79,7 @@ func snapshotListUnavailable(err error) bool {
 }
 
 func hasStatus(err error, statuses ...int) bool {
-	status := httpStatus(err)
-	for _, expected := range statuses {
-		if status == expected {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(statuses, httpStatus(err))
 }
 
 func httpStatus(err error) int {

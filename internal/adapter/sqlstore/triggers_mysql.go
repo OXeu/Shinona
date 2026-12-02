@@ -2,6 +2,7 @@ package sqlstore
 
 import (
 	"fmt"
+	"strings"
 
 	"gorm.io/gorm"
 )
@@ -28,13 +29,13 @@ func installMySQLRevisionTriggers(db *gorm.DB) error {
 }
 
 func mysqlTriggerBody(table string, operation revisionOperation) string {
-	body := ""
+	var body strings.Builder
 	for _, owner := range operation.owners {
 		values := operation.ownerValues(table, owner, "NOT (NEW.owner_id <=> OLD.owner_id)", " FROM DUAL")
-		body += "\n\t\t\t" + fmt.Sprintf(mysqlRevisionBump, values) + ";"
+		body.WriteString("\n\t\t\t" + fmt.Sprintf(mysqlRevisionBump, values) + ";")
 	}
 	if operation.when != "" {
-		return "\n\t\tIF " + operation.when + " THEN" + body + "\n\t\tEND IF;"
+		return "\n\t\tIF " + operation.when + " THEN" + body.String() + "\n\t\tEND IF;"
 	}
-	return body
+	return body.String()
 }

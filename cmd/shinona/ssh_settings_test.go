@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -64,9 +65,8 @@ func testSSHMetadataEditDuringRotation(t *testing.T, newAddress string) {
 	hostKey, oldKey := sshTestKey(t)
 	_, newKey := sshTestKey(t)
 	saved, err := app.SaveSSHServer(ctx, settings.SSHServer{
-		SSHServerInfo: settings.SSHServerInfo{Name: "Original", Address: "test.example.com:22", User: "worker",
-			HostFingerprint: ssh.FingerprintSHA256(hostKey.PublicKey())},
-		PrivateKey: oldKey,
+		Name: "Original", Address: "test.example.com:22", User: "worker",
+		HostFingerprint: ssh.FingerprintSHA256(hostKey.PublicKey()), PrivateKey: oldKey,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -89,9 +89,7 @@ func testSSHMetadataEditDuringRotation(t *testing.T, newAddress string) {
 	}
 	// Simulate a save from another runtime while the metadata write is paused.
 	rotated := settings.SSHServer{SSHServerInfo: saved, PrivateKey: newKey}
-	if newAddress != "" {
-		rotated.Address = newAddress
-	}
+	rotated.Address = cmp.Or(newAddress, rotated.Address)
 	if err := repo.Settings.SaveSSHServer(ctx, "alice", rotated, false); err != nil {
 		t.Fatal(err)
 	}
@@ -133,9 +131,8 @@ func TestSSHAddressChangeRequiresPrivateKey(t *testing.T) {
 	ctx, cancel := context.WithTimeout(auth.WithUser(t.Context(), auth.User{ID: "alice"}), 3*time.Second)
 	defer cancel()
 	saved, err := app.SaveSSHServer(ctx, settings.SSHServer{
-		SSHServerInfo: settings.SSHServerInfo{Name: "Original", Address: "original.example.test:22", User: "worker",
-			HostFingerprint: ssh.FingerprintSHA256(hostKey.PublicKey())},
-		PrivateKey: savedKey,
+		Name: "Original", Address: "original.example.test:22", User: "worker",
+		HostFingerprint: ssh.FingerprintSHA256(hostKey.PublicKey()), PrivateKey: savedKey,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -196,9 +193,8 @@ func TestSSHProviderCacheFillSerializesWithOwnerMutations(t *testing.T) {
 	defer cancel()
 	hostKey, key := sshTestKey(t)
 	draft := settings.SSHServer{
-		SSHServerInfo: settings.SSHServerInfo{Name: "Original", Address: "original.example.test:22", User: "worker",
-			HostFingerprint: ssh.FingerprintSHA256(hostKey.PublicKey())},
-		PrivateKey: key,
+		Name: "Original", Address: "original.example.test:22", User: "worker",
+		HostFingerprint: ssh.FingerprintSHA256(hostKey.PublicKey()), PrivateKey: key,
 	}
 	saved, err := app.SaveSSHServer(ctx, draft)
 	if err != nil {
@@ -232,9 +228,8 @@ func TestSSHProviderCacheFillSerializesWithOwnerMutations(t *testing.T) {
 		t.Errorf("remove during the same owner's cache fill returned %v, want a lock wait timeout", err)
 	}
 	if _, err := app.SaveSSHServer(auth.WithUser(ctx, auth.User{ID: "bob"}), settings.SSHServer{
-		SSHServerInfo: settings.SSHServerInfo{Name: "Independent", Address: draft.Address, User: draft.User,
-			HostFingerprint: draft.HostFingerprint},
-		PrivateKey: key,
+		Name: "Independent", Address: draft.Address, User: draft.User,
+		HostFingerprint: draft.HostFingerprint, PrivateKey: key,
 	}); err != nil {
 		t.Errorf("save for a different owner failed: %v", err)
 	}
@@ -490,11 +485,8 @@ func TestRetainedSSHWorkspaceReusesConnection(t *testing.T) {
 	app, repo, query := settingsTestApp(t, nil)
 	query = peekSettingsQuery(t, query)
 	server := settings.SSHServer{
-		SSHServerInfo: settings.SSHServerInfo{
-			ID: "test-host", Name: "Test host", Address: listener.Addr().String(), User: "worker",
-			Template: "alpine:3", HostFingerprint: ssh.FingerprintSHA256(hostKey.PublicKey()),
-		},
-		PrivateKey: key,
+		ID: "test-host", Name: "Test host", Address: listener.Addr().String(), User: "worker",
+		Template: "alpine:3", HostFingerprint: ssh.FingerprintSHA256(hostKey.PublicKey()), PrivateKey: key,
 	}
 	for _, owner := range []string{"alice", "bob"} {
 		if err := repo.Settings.SaveSSHServer(t.Context(), owner, server, true); err != nil {

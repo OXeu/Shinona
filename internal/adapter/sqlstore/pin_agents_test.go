@@ -271,7 +271,7 @@ func assertPinAgentTurns(t *testing.T, db *Database, service *run.Service, agent
 		defer timer.Stop()
 		<-timer.C
 		finished <- db.Conversations.CompleteStep(waitCtx, first.ID, "test-worker", run.Completion{
-			Status: run.Succeeded, UpdatedAt: time.Now().UTC(), Result: run.Result{Output: "reply"},
+			Status: run.Succeeded, UpdatedAt: time.Now().UTC(), Output: "reply",
 		})
 	}()
 	got, err := service.WaitRun(waitCtx, pinOwner, agent.SessionID, first.ID)

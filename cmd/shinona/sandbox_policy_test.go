@@ -14,8 +14,8 @@ func TestSandboxPoliciesUseSSHAvailabilityWithoutLoadingCredentials(t *testing.T
 	t.Cleanup(func() { _ = app.Close() })
 	ctx := t.Context()
 	if err := db.Settings.SaveSSHServer(ctx, "alice", settings.SSHServer{
-		SSHServerInfo: settings.SSHServerInfo{ID: "server", Name: "Personal", Address: "server.example.test:22"},
-		PrivateKey:    "a key that would fail if parsed",
+		ID: "server", Name: "Personal", Address: "server.example.test:22",
+		PrivateKey: "a key that would fail if parsed",
 	}, true); err != nil {
 		t.Fatal(err)
 	}

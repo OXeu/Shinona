@@ -13,9 +13,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 
 	"github.com/OXeu/shinona/internal/adapter/httpserver"
 	"github.com/OXeu/shinona/internal/run"
@@ -122,7 +122,8 @@ func TestWorkspaceCommitRejectsAStaleSelection(t *testing.T) {
 	box := &commitWorkspaceFixture{}
 	provider := &workspaceProjectFixture{box: box, projectID: project.ID}
 	resolve := func(context.Context, string, string) (run.Target, error) { return run.Target{Provider: provider}, nil }
-	service = run.NewService(stores, resolve, uuid.NewString, &run.Controls{}, nil, run.DefaultWorkspaceTimeouts())
+	newID := func() string { return uuid.New().String() }
+	service = run.NewService(stores, resolve, newID, &run.Controls{}, nil, run.DefaultWorkspaceTimeouts())
 	router := gin.New()
 	Register(router.Group(Prefix), service, fixtureSettings(), slog.New(slog.DiscardHandler), DefaultConfig())
 	path := "/sessions/" + moving.ID + "/workspace/"
@@ -185,7 +186,7 @@ func TestWorkspaceFilesKeepSessionOwnershipChecks(t *testing.T) {
 	for _, owner := range []string{"alice", "bob"} {
 		id := session.ID
 		if owner == "alice" {
-			id = uuid.NewString()
+			id = uuid.New().String()
 		}
 		prefix := "/sessions/" + id + "/workspace/"
 		for _, route := range []string{"changes", "history", "files?path=.", "preview?path=file.txt"} {

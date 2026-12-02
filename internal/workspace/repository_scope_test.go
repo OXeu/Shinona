@@ -42,8 +42,8 @@ func (w localWorkspace) Exec(ctx context.Context, command sandbox.Command) (sand
 	if err == nil {
 		return result, nil
 	}
-	var exitErr *exec.ExitError
-	if !errors.As(err, &exitErr) {
+	exitErr, ok := errors.AsType[*exec.ExitError](err)
+	if !ok {
 		return result, err
 	}
 	result.ExitCode = exitErr.ExitCode()

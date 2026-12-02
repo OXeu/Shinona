@@ -1,6 +1,7 @@
 package sqlstore
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -95,10 +96,10 @@ func TestClaimStepKeepsTurnOrderWithinOneSessionOnly(t *testing.T) {
 		}
 		claimed = append(claimed, claim.ID)
 	}
-	if !contains(claimed, "first-1") || !contains(claimed, "second-1") {
+	if !slices.Contains(claimed, "first-1") || !slices.Contains(claimed, "second-1") {
 		t.Fatalf("expected the first turn of each session to run at the same time: %+v", claimed)
 	}
-	if contains(claimed, "first-2") {
+	if slices.Contains(claimed, "first-2") {
 		t.Fatalf("a later turn of the same session ran before the earlier turn finished: %+v", claimed)
 	}
 	if claim, err := repo.Conversations.ClaimStep(ctx, "", "test-worker", now, time.Hour); err != nil || claim != nil {
@@ -114,13 +115,4 @@ func createSessionInProject(t *testing.T, repo *Database, owner, id, projectID s
 	}); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func contains(values []string, want string) bool {
-	for _, value := range values {
-		if value == want {
-			return true
-		}
-	}
-	return false
 }

@@ -2,6 +2,7 @@ package pigo
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -270,14 +271,8 @@ func (r jsonCompletionUsage) toUsage(model *ai.Model) ai.Usage {
 	write := count(r.PromptDetails.CacheWriteTokens)
 	input := max(0, count(r.PromptTokens)-cached-write)
 	output := count(r.CompletionTokens)
-	total := count(r.TotalTokens)
-	if total == 0 {
-		total = count(input + cached + write + output)
-	}
-	reasoning := r.CompletionDetails.ReasoningTokens
-	if reasoning == 0 {
-		reasoning = r.ReasoningTokens
-	}
+	total := cmp.Or(count(r.TotalTokens), count(input+cached+write+output))
+	reasoning := cmp.Or(r.CompletionDetails.ReasoningTokens, r.ReasoningTokens)
 	usage := ai.Usage{
 		Input: int(input), CacheRead: int(cached), CacheWrite: int(write), Output: int(output),
 		TotalTokens: int(total), Reasoning: int(count(reasoning)),

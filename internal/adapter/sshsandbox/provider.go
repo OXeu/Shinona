@@ -2,6 +2,7 @@
 package sshsandbox
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -76,9 +77,7 @@ func New(config Config) (*Provider, error) {
 	if config.CleanupTimeout < 0 {
 		return nil, errors.New("SSH cleanup timeout must be positive")
 	}
-	if config.CleanupTimeout == 0 {
-		config.CleanupTimeout = sandbox.DefaultCleanupTimeout
-	}
+	config.CleanupTimeout = cmp.Or(config.CleanupTimeout, sandbox.DefaultCleanupTimeout)
 	fingerprint := config.HostFingerprint
 	decoded, err := base64.RawStdEncoding.DecodeString(strings.TrimPrefix(fingerprint, "SHA256:"))
 	if err != nil || len(decoded) != sha256.Size || !strings.HasPrefix(fingerprint, "SHA256:") {

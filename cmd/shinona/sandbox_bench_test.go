@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/klauspost/compress/zstd"
 
 	"github.com/OXeu/shinona/internal/adapter/demo"
@@ -126,7 +125,7 @@ type benchmarkSandbox struct {
 
 func newBenchmarkSandbox(b *testing.B, repo *sqlstore.Database, name string, provider sandbox.ManagedProjectProvider) *benchmarkSandbox {
 	b.Helper()
-	api := newBenchmarkAPI(b, repo, benchmarkTarget(name, provider, demo.Agent{}), uuid.NewString, nil)
+	api := newBenchmarkAPI(b, repo, benchmarkTarget(name, provider, demo.Agent{}), newUUIDString, nil)
 	project, err := api.service.CreateProject(b.Context(), api.owner, "Sandbox benchmark")
 	if err != nil {
 		b.Fatal(err)

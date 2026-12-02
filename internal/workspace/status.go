@@ -58,7 +58,7 @@ status_records() {
 func statusPathKey(name string) string {
 	var key strings.Builder
 	key.Grow(3 * len(name))
-	for i := 0; i < len(name); i++ {
+	for i := range len(name) {
 		_, _ = fmt.Fprintf(&key, "%03o", name[i])
 	}
 	return key.String()

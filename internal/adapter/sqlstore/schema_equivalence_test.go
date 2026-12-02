@@ -3,10 +3,11 @@
 package sqlstore
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 	"testing"
 
@@ -252,18 +253,18 @@ func inspectMySQL(t *testing.T, db *gorm.DB, schema string) schemaModel {
 
 func schemaName(dsn string) (string, error) {
 	trimmed := strings.TrimPrefix(dsn, mysqlScheme)
-	slash := strings.Index(trimmed, "/")
-	if slash < 0 {
+	_, name, ok := strings.Cut(trimmed, "/")
+	if !ok {
 		return "", fmt.Errorf("no database name in %q", dsn)
 	}
-	return trimmed[slash+1:], nil
+	return name, nil
 }
 
 func normalizeTable(table *schemaTable) {
-	sort.Strings(table.PrimaryKey)
-	sort.Strings(table.ForeignKeys)
-	sort.Strings(table.Uniques)
-	sort.Strings(table.Indexes)
+	slices.Sort(table.PrimaryKey)
+	slices.Sort(table.ForeignKeys)
+	slices.Sort(table.Uniques)
+	slices.Sort(table.Indexes)
 	table.Uniques = slices.Compact(slices.Clone(table.Uniques))
 }
 
@@ -302,12 +303,7 @@ func TestSchemaEnginesAgree(t *testing.T) {
 }
 
 func sortedTableNames(model schemaModel) []string {
-	names := make([]string, 0, len(model))
-	for name := range model {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	return names
+	return slices.Sorted(maps.Keys(model))
 }
 
 func compareTables(t *testing.T, name string, sqlite, mysql schemaTable) {
@@ -358,10 +354,7 @@ func groupReferences(references []sqliteReference) []string {
 			order = append(order, reference.ID)
 		}
 		grouped[reference.ID] = append(grouped[reference.ID], reference.From)
-		target := reference.To
-		if target == "" {
-			target = "id"
-		}
+		target := cmp.Or(reference.To, "id")
 		pair := reference.Table + "." + target
 		if current := targets[reference.ID]; current == "" {
 			targets[reference.ID] = pair

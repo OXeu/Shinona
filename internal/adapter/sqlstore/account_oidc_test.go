@@ -5,8 +5,7 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/google/uuid"
+	"uuid"
 
 	"github.com/OXeu/shinona/internal/auth"
 	"github.com/OXeu/shinona/internal/dbtest"
@@ -26,7 +25,7 @@ func TestFirstOIDCSessionGrantsAdmin(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := openOIDCTestStore(t, dbtest.DSN(t))
-			service := auth.New(repo.Accounts, uuid.NewString)
+			service := auth.New(repo.Accounts, func() string { return uuid.New().String() })
 			var reserved auth.User
 			if tc.precreated != "" {
 				var err error
@@ -63,7 +62,7 @@ func TestConcurrentFirstOIDCSignIns(t *testing.T) {
 			results := make(chan result, len(stores))
 			for i, store := range stores {
 				go func() {
-					service := auth.New(store.Accounts, uuid.NewString)
+					service := auth.New(store.Accounts, func() string { return uuid.New().String() })
 					ready.Done()
 					<-start
 					user, err := oidcSignIn(t, service, testOIDCIdentity(subjects[i]))
@@ -103,7 +102,7 @@ func TestFailedOIDCSessionLeavesBootstrapAvailable(t *testing.T) {
 	ctx := t.Context()
 	repo := openOIDCTestStore(t, dbtest.DSN(t))
 	first, next := testOIDCIdentity("alice"), testOIDCIdentity("bob")
-	service := auth.New(repo.Accounts, uuid.NewString)
+	service := auth.New(repo.Accounts, func() string { return uuid.New().String() })
 	user, err := service.OAuthUser(ctx, first)
 	if err != nil {
 		t.Fatal(err)

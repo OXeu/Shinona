@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -52,8 +53,8 @@ func runBash(ctx context.Context, ws sandbox.Workspace, step *stepToolControl, i
 
 func pendingToolCalls(messages []agent.AgentMessage) (*ai.AssistantMessage, []ai.ToolCall) {
 	finished := make(map[string]bool)
-	for i := len(messages) - 1; i >= 0; i-- {
-		switch entry := messages[i].(type) {
+	for _, message := range slices.Backward(messages) {
+		switch entry := message.(type) {
 		case ai.ToolResultMessage:
 			finished[entry.ToolCallID] = true
 		default:

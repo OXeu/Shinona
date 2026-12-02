@@ -6,8 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-
-	"github.com/google/uuid"
+	"uuid"
 
 	"github.com/OXeu/shinona/internal/pinagent"
 	"github.com/OXeu/shinona/internal/run"
@@ -53,7 +52,7 @@ func (s *Service) Send(ctx context.Context, owner, pinAgentID string, req SendRe
 		return SendReceipt{}, pinagent.ErrLoopDetected
 	}
 	task := pinagent.A2ATask{
-		ID: uuid.NewString(), OwnerID: caller.OwnerID, PinAgentID: caller.ID, Direction: "outbound",
+		ID: uuid.New().String(), OwnerID: caller.OwnerID, PinAgentID: caller.ID, Direction: "outbound",
 		TargetKind: req.TargetKind, TargetID: req.TargetID, State: stateSubmitted, RequestText: req.Text,
 	}
 	md := callMetadata{CallerName: "Pin Agent " + caller.Name, CallerAgentID: caller.ID, Path: path}

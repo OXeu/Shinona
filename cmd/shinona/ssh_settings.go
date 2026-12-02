@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -9,8 +10,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"uuid"
 
-	"github.com/google/uuid"
 	"golang.org/x/crypto/ssh"
 
 	"github.com/OXeu/shinona/internal/adapter/httpclient"
@@ -86,7 +87,7 @@ func (r *sshRuntime) resolvePersonalSSH(owner string, server settings.SSHServer)
 
 func trustedSSHAddresses(raw string) (map[string]bool, error) {
 	trusted := make(map[string]bool)
-	for _, entry := range strings.Fields(strings.ReplaceAll(raw, ",", " ")) {
+	for entry := range strings.FieldsSeq(strings.ReplaceAll(raw, ",", " ")) {
 		address, err := settings.CanonicalSSHAddress(entry)
 		if err != nil {
 			return nil, errors.New("SHINONA_TRUSTED_SSH_ADDRESSES must list host:port addresses")
@@ -224,12 +225,9 @@ func (r *sshRuntime) SSHServers(ctx context.Context) ([]settings.SSHServerInfo, 
 
 func (r *sshRuntime) sshConnectionSettings(ctx context.Context, owner string, server settings.SSHServer) (settings.SSHServer, error) {
 	server.User = strings.TrimSpace(server.User)
-	server.Template = strings.TrimSpace(server.Template)
+	server.Template = cmp.Or(strings.TrimSpace(server.Template), settings.DefaultSSHImage)
 	server.HostFingerprint = strings.TrimSpace(server.HostFingerprint)
 	server.PrivateKey = strings.TrimSpace(server.PrivateKey)
-	if server.Template == "" {
-		server.Template = settings.DefaultSSHImage
-	}
 	if server.User == "" || len(server.User) > 255 || strings.ContainsAny(server.User, "\x00\r\n") {
 		return settings.SSHServer{}, settings.Invalid("SSH_INVALID_USER", "enter a valid SSH user")
 	}
@@ -277,7 +275,7 @@ func (r *sshRuntime) SaveSSHServer(ctx context.Context, server settings.SSHServe
 	}
 	create := server.ID == ""
 	if create {
-		server.ID = uuid.NewString()
+		server.ID = uuid.New().String()
 	}
 	if _, err := r.personalSSH(server); err != nil {
 		return settings.SSHServerInfo{}, err
@@ -330,8 +328,6 @@ func sshTestError(err error) error {
 	}
 	network, _ := errors.AsType[net.Error](err)
 	timedOut := errors.Is(err, context.DeadlineExceeded) || network != nil && network.Timeout()
-	var dns *net.DNSError
-	var algorithms *ssh.AlgorithmNegotiationError
 	switch {
 	case errors.Is(err, sshsandbox.ErrDockerUnavailable) && timedOut:
 		return settings.Invalid("SSH_DOCKER_TIMEOUT", "SSH connected, but the Docker check timed out")
@@ -343,12 +339,17 @@ func sshTestError(err error) error {
 		return settings.Invalid("SSH_AUTHENTICATION_FAILED", sshsandbox.ErrAuthentication.Error())
 	case errors.Is(err, httpclient.ErrPrivateEndpoint):
 		return sshPrivateAddressError()
-	case errors.As(err, &dns) && !timedOut:
+	}
+	if _, ok := errors.AsType[*net.DNSError](err); ok && !timedOut {
 		return settings.Invalid("SSH_DNS_FAILED", "could not resolve the SSH hostname")
-	case timedOut:
+	}
+	if timedOut {
 		return settings.Invalid("SSH_CONNECTION_TIMEOUT", "the SSH connection timed out")
-	case errors.As(err, &algorithms):
+	}
+	if _, ok := errors.AsType[*ssh.AlgorithmNegotiationError](err); ok {
 		return settings.Invalid("SSH_ALGORITHM_MISMATCH", "the SSH client and server have no compatible algorithms")
+	}
+	switch {
 	case errors.Is(err, sshsandbox.ErrHandshake):
 		return settings.Invalid("SSH_HANDSHAKE_FAILED", "the server accepted TCP but the SSH handshake failed")
 	case errors.Is(err, syscall.ECONNREFUSED):

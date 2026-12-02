@@ -42,7 +42,7 @@ func (h sessionHistory) load(session *coding.Session, prompt ai.SystemMessage) {
 		}
 		entries[i] = coding.ProjectedSessionEntry{SourceEntry: &sources[i], Messages: messages[i+1 : i+2]}
 	}
-	session.LoadBranch(coding.BranchProjection{BranchContext: coding.BranchContext{Messages: messages}, Entries: entries})
+	session.LoadBranch(coding.BranchProjection{Messages: messages, Entries: entries})
 }
 
 // Stored contexts include Pi's rendered summary as their first user message.
@@ -137,10 +137,10 @@ func encodeCompactedContext(projection, tail []agent.AgentMessage) ([]byte, erro
 func conversationHistory(exchanges []run.Exchange, fallbackModel ai.Model) (sessionHistory, error) {
 	history := make([]agent.AgentMessage, 0, len(exchanges)*2)
 	checkpoint := 0
-	for i := len(exchanges) - 1; i >= 0; i-- {
-		if len(exchanges[i].CompactedContext) > 0 {
+	for i, exchange := range slices.Backward(exchanges) {
+		if len(exchange.CompactedContext) > 0 {
 			var err error
-			history, checkpoint, err = decodeCompactedContext(exchanges[i].CompactedContext)
+			history, checkpoint, err = decodeCompactedContext(exchange.CompactedContext)
 			if err != nil {
 				return sessionHistory{}, err
 			}

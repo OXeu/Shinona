@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 
 	"github.com/OXeu/shinona/internal/adapter/rest"
 	"github.com/OXeu/shinona/internal/adapter/sqlstore"
@@ -168,7 +167,7 @@ func TestRuntimeSettingsAuthorizeRedactAndSwitchProviders(t *testing.T) {
 	if overrides, err := repository.Settings.SettingOverrides(ctx); err != nil || len(overrides.Values) != 0 {
 		t.Fatalf("obsolete instance overrides survived startup: %v", err)
 	}
-	service := run.NewService(repository.RunStores(), app.ResolveForAccount, uuid.NewString, &run.Controls{}, nil, run.DefaultWorkspaceTimeouts())
+	service := run.NewService(repository.RunStores(), app.ResolveForAccount, newUUIDString, &run.Controls{}, nil, run.DefaultWorkspaceTimeouts())
 	api := gin.New()
 	rest.Register(api.Group(rest.Prefix), service, app.restSettings(), slog.New(slog.DiscardHandler), rest.DefaultConfig())
 	const path = "/settings/application"

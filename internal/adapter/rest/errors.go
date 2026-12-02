@@ -149,8 +149,8 @@ func settingsError(err error, fallback func(error) error) error {
 }
 
 func writeError(c *gin.Context, err error) {
-	var failure codedError
-	if !errors.As(err, &failure) {
+	failure, ok := errors.AsType[codedError](err)
+	if !ok {
 		reject(c, http.StatusInternalServerError, "SERVICE_UNAVAILABLE", err.Error())
 		return
 	}

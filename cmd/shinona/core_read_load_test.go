@@ -22,16 +22,16 @@ type readLoadVariant struct {
 
 type readLoadParameters struct {
 	Concurrency int    `json:"concurrency"`
-	Sessions    int    `json:"sessions,omitempty"`
-	Turns       int    `json:"turns,omitempty"`
+	Sessions    int    `json:"sessions,omitzero"`
+	Turns       int    `json:"turns,omitzero"`
 	Page        string `json:"page,omitempty"`
-	Writers     int    `json:"writers,omitempty"`
+	Writers     int    `json:"writers,omitzero"`
 }
 
 type readLoadMetric struct {
 	Value float64 `json:"value"`
-	P50   float64 `json:"p50,omitempty"`
-	P99   float64 `json:"p99,omitempty"`
+	P50   float64 `json:"p50,omitzero"`
+	P99   float64 `json:"p99,omitzero"`
 }
 
 type benchmarkLoadClient struct {

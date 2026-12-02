@@ -2,6 +2,7 @@
 package webhook
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -10,8 +11,7 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
-
-	"github.com/google/uuid"
+	"uuid"
 
 	"github.com/OXeu/shinona/internal/keylock"
 	"github.com/OXeu/shinona/internal/pinagent"
@@ -94,10 +94,8 @@ func (s *Service) Create(ctx context.Context, owner, pinAgentID string, input Cr
 
 func (s *Service) create(ctx context.Context, owner, pinAgentID string, input CreateInput) (IssuedWebhook, error) {
 	hook := pinagent.Webhook{
-		ID: uuid.NewString(), OwnerID: owner, PinAgentID: pinAgentID, MaxCalls: DefaultMaxCalls, SecretMode: input.SecretMode,
-	}
-	if hook.SecretMode == "" {
-		hook.SecretMode = secretNone
+		ID: uuid.New().String(), OwnerID: owner, PinAgentID: pinAgentID,
+		MaxCalls: DefaultMaxCalls, SecretMode: cmp.Or(input.SecretMode, secretNone),
 	}
 	switch hook.SecretMode {
 	case secretNone, secretBearer, secretHMAC:

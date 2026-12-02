@@ -122,10 +122,12 @@ func readSSHServer(db *gorm.DB) (sshServerRow, error) {
 
 func (r sshServerRow) server() settings.SSHServer {
 	return settings.SSHServer{
-		SSHServerInfo: settings.SSHServerInfo{
-			ID: r.ID, Name: r.Name, Address: r.Address, User: r.User,
-			HostFingerprint: r.HostFingerprint, Template: r.Template,
-		},
-		PrivateKey: r.PrivateKey,
+		ID:              r.ID,
+		Name:            r.Name,
+		Address:         r.Address,
+		User:            r.User,
+		HostFingerprint: r.HostFingerprint,
+		Template:        r.Template,
+		PrivateKey:      r.PrivateKey,
 	}
 }

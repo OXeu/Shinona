@@ -137,8 +137,7 @@ func TestServerTimingRetainsOversizedRequestHandling(t *testing.T) {
 	router.POST("/", Compress, func(c *gin.Context) {
 		var payload struct{ Name string }
 		err := DecodeJSON(c.Writer, c.Request, 16, &payload)
-		var oversized *http.MaxBytesError
-		if !errors.As(err, &oversized) {
+		if _, oversized := errors.AsType[*http.MaxBytesError](err); !oversized {
 			t.Errorf("expected an oversized body, got %v", err)
 			c.Status(http.StatusBadRequest)
 			return

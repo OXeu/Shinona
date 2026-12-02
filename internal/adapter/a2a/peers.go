@@ -7,15 +7,14 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
-
-	"github.com/google/uuid"
+	"uuid"
 
 	"github.com/OXeu/shinona/internal/pinagent"
 )
 
 func (s *Service) AddPeerFromCardURL(ctx context.Context, owner, cardURL, authToken, customName string) (pinagent.A2APeer, error) {
 	peer := pinagent.A2APeer{
-		ID: uuid.NewString(), OwnerID: owner, CardURL: strings.TrimSpace(cardURL),
+		ID: uuid.New().String(), OwnerID: owner, CardURL: strings.TrimSpace(cardURL),
 		Name: strings.TrimSpace(customName), AuthToken: strings.TrimSpace(authToken), Enabled: true,
 	}
 	if err := s.refreshPeer(ctx, &peer); err != nil {

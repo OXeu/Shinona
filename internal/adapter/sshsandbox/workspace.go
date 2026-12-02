@@ -65,15 +65,15 @@ func (w *workspace) containerStatus(ctx context.Context) (dockerStatus, error) {
 	}
 	fields := strings.Fields(result.Stdout)
 	if len(fields) == 0 {
-		return dockerStatus{ProjectStatus: sandbox.ProjectStatus{State: sandbox.ProjectNone}}, nil
+		return dockerStatus{State: sandbox.ProjectNone}, nil
 	}
 	if len(fields) != 3 {
 		return dockerStatus{}, errors.New("unexpected project sandbox status from Docker")
 	}
 	status := dockerStatus{
-		ProjectStatus: sandbox.ProjectStatus{ID: fields[0]},
-		created:       fields[1] == "created",
-		hardened:      fields[2] == "hardened",
+		ID:       fields[0],
+		created:  fields[1] == "created",
+		hardened: fields[2] == "hardened",
 	}
 	switch fields[1] {
 	case "running":

@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 
 	"github.com/OXeu/shinona/internal/adapter/rest"
 	"github.com/OXeu/shinona/internal/auth"
@@ -54,7 +53,7 @@ func TestTurnAdmissionQueryCounts(t *testing.T) {
 		return nil
 	})
 	service := run.NewService(
-		stores, app.ResolveForAccount, uuid.NewString, &run.Controls{}, app.ProjectTargets, run.DefaultWorkspaceTimeouts(),
+		stores, app.ResolveForAccount, newUUIDString, &run.Controls{}, app.ProjectTargets, run.DefaultWorkspaceTimeouts(),
 	)
 	t.Cleanup(service.CloseStepSweeps)
 	service.SetAdmissionTargetResolver(app.ResolveForAdmission)

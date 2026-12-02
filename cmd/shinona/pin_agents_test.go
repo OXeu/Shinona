@@ -11,8 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/google/uuid"
-
 	"github.com/OXeu/shinona/internal/adapter/a2a"
 	"github.com/OXeu/shinona/internal/adapter/demo"
 	"github.com/OXeu/shinona/internal/adapter/httpauth"
@@ -151,7 +149,7 @@ func TestPinAgentMachineRoutesAndWebhookOrigin(t *testing.T) {
 			return demo.Agent{}, nil
 		}}, nil
 	}
-	service := run.NewService(db.RunStores(), resolve, uuid.NewString, &run.Controls{}, nil, run.DefaultWorkspaceTimeouts())
+	service := run.NewService(db.RunStores(), resolve, newUUIDString, &run.Controls{}, nil, run.DefaultWorkspaceTimeouts())
 	config := rest.DefaultConfig()
 	config.PinAgents = app.pinAgentServices(t.Context(), db.PinAgents, service, logger)
 	raw, hash := pinagent.GenerateToken("a2a_")
@@ -169,7 +167,7 @@ func TestPinAgentMachineRoutesAndWebhookOrigin(t *testing.T) {
 	if !strings.HasPrefix(hook.URL, hookOrigin+"/api/pin-agents/hooks/") {
 		t.Fatal("webhook URL did not use the configured origin")
 	}
-	authHandler := httpauth.NewWithConfig(auth.New(db.Accounts, uuid.NewString),
+	authHandler := httpauth.NewWithConfig(auth.New(db.Accounts, newUUIDString),
 		func() httpauth.Config { return httpauth.Config{} }, httpauth.DefaultLimits(), logger)
 	router := newAPIRouter(t.Context(), service, app.restSettings(), authHandler, logger, config)
 	handler := httpserver.AllowedHost(router, app.Host, app.webhookOrigin.Host)

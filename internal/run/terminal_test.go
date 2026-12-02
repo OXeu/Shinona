@@ -367,9 +367,9 @@ func (r *terminalTestRepository) ArchiveSession(context.Context, string, string,
 
 func newTerminalTestService(t *testing.T) (*Service, *terminalTestProvider, *terminalTestRepository) {
 	provider := &terminalTestProvider{t: t}
-	repo := &terminalTestRepository{workspaceTestRepository: workspaceTestRepository{
+	repo := &terminalTestRepository{
 		projects: map[sessionKey]string{{terminalTestOwner, terminalTestSession}: terminalTestProject},
-	}}
+	}
 	resolve := func(context.Context, string, string) (Target, error) { return Target{Provider: provider}, nil }
 	control := controlCalls{account: func(context.Context, string, time.Time) error { return nil }}
 	service := NewService(ServiceStores{Sessions: repo, Projects: repo, RunControl: control}, resolve,

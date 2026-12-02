@@ -207,8 +207,8 @@ type pollResponse struct {
 	State     run.TerminalState `json:"state"`
 	Offset    uint64            `json:"offset"`
 	Data      string            `json:"data,omitempty"`
-	More      bool              `json:"more,omitempty"`
-	Truncated bool              `json:"truncated,omitempty"`
+	More      bool              `json:"more,omitzero"`
+	Truncated bool              `json:"truncated,omitzero"`
 }
 
 func (h handler) writePoll(w http.ResponseWriter, result run.TerminalPollResult) {

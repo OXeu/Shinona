@@ -15,8 +15,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/google/uuid"
+	"uuid"
 
 	"github.com/OXeu/shinona/internal/adapter/demo"
 	"github.com/OXeu/shinona/internal/adapter/pigo"
@@ -129,7 +128,7 @@ func TestWorkerSendsConversationHistoryToModel(t *testing.T) {
 	dispatcher := startTestSteps(ctx, stores, resolve, controls, limits, run.DefaultWorkerConcurrency)
 	defer dispatcher.Close()
 	stores.Dispatcher = dispatcher
-	service := run.NewService(stores, resolve, uuid.NewString, controls, nil, limits)
+	service := run.NewService(stores, resolve, func() string { return uuid.New().String() }, controls, nil, limits)
 	defer service.CloseStepSweeps()
 	session, err := service.CreateSession(ctx, "owner", "")
 	if err != nil {
@@ -273,7 +272,7 @@ func TestWorkerQueueSteeringCancellationAndAttachmentMetadata(t *testing.T) {
 	dispatcher := startTestSteps(ctx, stores, resolve, controls, limits, run.DefaultWorkerConcurrency)
 	defer dispatcher.Close()
 	stores.Dispatcher = dispatcher
-	service := run.NewService(stores, resolve, uuid.NewString, controls, nil, limits)
+	service := run.NewService(stores, resolve, func() string { return uuid.New().String() }, controls, nil, limits)
 	defer service.CloseStepSweeps()
 	session, err := service.CreateSession(ctx, "owner", "")
 	if err != nil {
@@ -360,7 +359,7 @@ func TestWorkerStopsRunningTurnAndRetainsQueue(t *testing.T) {
 	dispatcher := startTestSteps(ctx, stores, resolve, controls, limits, run.DefaultWorkerConcurrency)
 	defer dispatcher.Close()
 	stores.Dispatcher = dispatcher
-	service := run.NewService(stores, resolve, uuid.NewString, controls, nil, limits)
+	service := run.NewService(stores, resolve, func() string { return uuid.New().String() }, controls, nil, limits)
 	defer service.CloseStepSweeps()
 	session, err := service.CreateSession(ctx, "owner", "")
 	if err != nil {

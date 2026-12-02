@@ -56,10 +56,10 @@ func loginIP(r *http.Request, proxies []netip.Prefix) netip.Addr {
 	// Work back from the trusted peer so client-supplied entries to the left
 	// of the first untrusted hop cannot select the rate-limit bucket.
 	headers := r.Header.Values("X-Forwarded-For")
-	for i := len(headers) - 1; i >= 0; i-- {
-		addresses := strings.Split(headers[i], ",")
-		for j := len(addresses) - 1; j >= 0; j-- {
-			forwarded, err := netip.ParseAddr(strings.TrimSpace(addresses[j]))
+	for _, header := range slices.Backward(headers) {
+		addresses := strings.Split(header, ",")
+		for _, raw := range slices.Backward(addresses) {
+			forwarded, err := netip.ParseAddr(strings.TrimSpace(raw))
 			if err != nil {
 				return peer.Addr().Unmap().WithZone("")
 			}

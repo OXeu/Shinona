@@ -145,8 +145,8 @@ func TestPrivateEndpointsAllowedByDefaultClientWhenEnabled(t *testing.T) {
 			_ = conn.Close()
 		}
 		// A denied connect still shows that the dialer reached the syscall after applying its policy.
-		var syscallErr *os.SyscallError
-		connectDenied := errors.As(dialErr, &syscallErr) && syscallErr.Syscall == "connect" && errors.Is(syscallErr, os.ErrPermission)
+		syscallErr, ok := errors.AsType[*os.SyscallError](dialErr)
+		connectDenied := ok && syscallErr.Syscall == "connect" && errors.Is(syscallErr, os.ErrPermission)
 		if dialErr != nil && !errors.Is(dialErr, os.ErrNotExist) && !errors.Is(dialErr, httpclient.ErrPrivateEndpoint) && !connectDenied {
 			t.Fatalf("unexpected error probing the dial guard: %v", dialErr)
 		}
