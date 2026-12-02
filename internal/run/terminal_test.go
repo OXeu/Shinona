@@ -185,13 +185,13 @@ func TestPollTerminalDrainsAndTrimsHistory(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const chunk = sandbox.TerminalPollChunkSize
 		const frames = sandbox.TerminalHistorySize/chunk + 1
-		var calls int
+		var calls atomic.Int32
 		service, provider, _ := newTerminalTestService(t)
 		provider.exec = func(_ context.Context, cmd sandbox.Command) (sandbox.Result, error) {
-			assertTerminalCommand(t, cmd, "terminal-poll", terminalTestSession, terminalTestID, strconv.Itoa(calls*chunk))
-			calls++
-			data := strings.Repeat(strconv.Itoa(calls), chunk)
-			return terminalFrame(TerminalExited, uint64(calls*chunk), data, calls < frames, 0), nil
+			call := int(calls.Add(1))
+			assertTerminalCommand(t, cmd, "terminal-poll", terminalTestSession, terminalTestID, strconv.Itoa((call-1)*chunk))
+			data := strings.Repeat(strconv.Itoa(call), chunk)
+			return terminalFrame(TerminalExited, uint64(call*chunk), data, call < frames, 0), nil
 		}
 		assertTerminalPoll(t, service, 0, TerminalPollResult{State: TerminalStarting})
 		synctest.Wait()
@@ -201,8 +201,8 @@ func TestPollTerminalDrainsAndTrimsHistory(t *testing.T) {
 		assertTerminalPoll(t, service, frames*chunk-1, TerminalPollResult{State: TerminalExited, Offset: frames * chunk, Data: []byte("9")})
 		time.Sleep(59 * time.Second)
 		assertTerminalPoll(t, service, frames*chunk, TerminalPollResult{State: TerminalExited, Offset: frames * chunk})
-		if calls != frames {
-			t.Fatalf("polls = %d, want %d", calls, frames)
+		if got := calls.Load(); got != frames {
+			t.Fatalf("polls = %d, want %d", got, frames)
 		}
 	})
 }

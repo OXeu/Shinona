@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -54,6 +56,7 @@ func TestReconnectingWithNewTimeoutUpdatesActiveRenewals(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		store := openStore(t)
 		seedWorkspaceOwner(t, store, "owner", "project")
+		var windowsMu sync.Mutex
 		var windows []int
 		client := &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
 			response := &http.Response{StatusCode: http.StatusNoContent, Header: make(http.Header), Body: http.NoBody}
@@ -71,7 +74,9 @@ func TestReconnectingWithNewTimeoutUpdatesActiveRenewals(t *testing.T) {
 				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 					return nil, err
 				}
+				windowsMu.Lock()
 				windows = append(windows, body.Duration)
+				windowsMu.Unlock()
 			default:
 				return nil, fmt.Errorf("unexpected E2B path %s", r.URL.Path)
 			}
@@ -94,10 +99,13 @@ func TestReconnectingWithNewTimeoutUpdatesActiveRenewals(t *testing.T) {
 			t.Helper()
 			time.Sleep(after)
 			synctest.Wait()
-			if !slices.Equal(windows, want) {
-				t.Fatalf("renewed with windows %v, want %v", windows, want)
-			}
+			windowsMu.Lock()
+			got := windows
 			windows = nil
+			windowsMu.Unlock()
+			if !slices.Equal(got, want) {
+				t.Fatalf("renewed with windows %v, want %v", got, want)
+			}
 		}
 		key := provider.leaseKey(spec)
 		box := provider.leases.warmBox(key, "box", awakeWindow)
@@ -220,7 +228,7 @@ func (leaseTestWorkspace) Close(context.Context) error { return nil }
 
 func TestActiveWorkspaceRenewsUntilClosed(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		var calls int
+		var calls atomic.Int32
 		workspace := projectWorkspace{
 			Workspace: leaseTestWorkspace{},
 			box:       &sdk.Sandbox{ID: "box"},
@@ -228,8 +236,7 @@ func TestActiveWorkspaceRenewsUntilClosed(t *testing.T) {
 				if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) != apiTimeout || window != awakeWindow {
 					t.Errorf("renewal deadline %v or window %v is incorrect", deadline, window)
 				}
-				calls++
-				if calls == 6 {
+				if calls.Add(1) == 6 {
 					<-ctx.Done()
 					return ctx.Err()
 				}
@@ -240,15 +247,15 @@ func TestActiveWorkspaceRenewsUntilClosed(t *testing.T) {
 		leases.retain(t.Context(), leaseKey{}, &workspace, awakeWindow)
 		time.Sleep(6*renewEvery + time.Second)
 		synctest.Wait()
-		if calls != 6 {
-			t.Errorf("renewed %d times in six minutes, want 6", calls)
+		if got := calls.Load(); got != 6 {
+			t.Errorf("renewed %d times in six minutes, want 6", got)
 		}
 		if err := workspace.Close(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 		time.Sleep(2 * renewEvery)
-		if calls != 6 {
-			t.Errorf("closed workspace continued renewing: %d calls", calls)
+		if got := calls.Load(); got != 6 {
+			t.Errorf("closed workspace continued renewing: %d calls", got)
 		}
 	})
 }
