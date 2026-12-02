@@ -69,6 +69,9 @@ func Register(api *gin.RouterGroup, service *run.Service, services Settings, log
 	api = api.Group("", httpserver.Compress)
 	if h.pinAgents != nil {
 		h.registerPinAgentRoutes(api)
+		if h.pinAgents.Notifications != nil {
+			h.registerNotificationRoutes(api)
+		}
 	}
 	api.GET("/mode", read(func(context.Context) (string, error) { return h.settings.Instance.Mode(), nil }))
 	api.POST("/sessions", endpoint(http.StatusCreated, true, h.createSession))

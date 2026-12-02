@@ -11,6 +11,8 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/OXeu/shinona/internal/adapter/a2a"
+	"github.com/OXeu/shinona/internal/adapter/notify"
+	"github.com/OXeu/shinona/internal/adapter/schedule"
 	"github.com/OXeu/shinona/internal/adapter/webhook"
 	"github.com/OXeu/shinona/internal/auth"
 	"github.com/OXeu/shinona/internal/pinagent"
@@ -18,9 +20,11 @@ import (
 
 // PinAgentServices enables Pin Agent routes and session defaults.
 type PinAgentServices struct {
-	Agents   pinagent.Service
-	A2A      *a2a.Service
-	Webhooks *webhook.Service
+	Agents        pinagent.Service
+	A2A           *a2a.Service
+	Webhooks      *webhook.Service
+	Schedules     *schedule.Service
+	Notifications *notify.Service
 }
 
 func (r *handler) registerPinAgentRoutes(api *gin.RouterGroup) {
@@ -34,6 +38,9 @@ func (r *handler) registerPinAgentRoutes(api *gin.RouterGroup) {
 	}
 	if r.pinAgents.Webhooks != nil {
 		r.registerWebhookRoutes(api)
+	}
+	if r.pinAgents.Schedules != nil {
+		r.registerScheduleRoutes(api)
 	}
 }
 

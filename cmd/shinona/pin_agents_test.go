@@ -15,7 +15,9 @@ import (
 	"github.com/OXeu/shinona/internal/adapter/demo"
 	"github.com/OXeu/shinona/internal/adapter/httpauth"
 	"github.com/OXeu/shinona/internal/adapter/httpserver"
+	"github.com/OXeu/shinona/internal/adapter/notify"
 	"github.com/OXeu/shinona/internal/adapter/rest"
+	"github.com/OXeu/shinona/internal/adapter/schedule"
 	"github.com/OXeu/shinona/internal/adapter/webhook"
 	"github.com/OXeu/shinona/internal/auth"
 	"github.com/OXeu/shinona/internal/pinagent"
@@ -43,7 +45,7 @@ func TestPinAgentPluginToolSourceWiring(t *testing.T) {
 	pins := app.pinAgentServices(t.Context(), db.PinAgents, nil, slog.New(slog.DiscardHandler))
 	row, err := pins.Agents.Store.CreatePinAgent(t.Context(), pinagent.Agent{
 		ID: "agent", OwnerID: "alice", SessionID: "pin-session", Name: "Automation",
-		EnabledPlugins: []string{run.PluginA2A, run.PluginWebhook},
+		EnabledPlugins: []string{run.PluginA2A, run.PluginWebhook, run.PluginSchedule, run.PluginNotify},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -82,27 +84,36 @@ func TestPinAgentPluginToolSourceWiring(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
 		session     string
-		a2a, hook   bool
+		options     run.Options
 		wantTools   []string
 		wantPrompts []string
 	}{
-		{"both", row.SessionID, true, true, []string{"a2a_peers", "a2a_send", "webhook"}, []string{a2a.PromptSection(), webhook.PromptSection()}},
-		{"only A2A", row.SessionID, true, false, []string{"a2a_peers", "a2a_send"}, []string{a2a.PromptSection()}},
-		{"only webhook", row.SessionID, false, true, []string{"webhook"}, []string{webhook.PromptSection()}},
-		{"disabled", row.SessionID, false, false, nil, nil},
-		{"ordinary session", "ordinary", true, true, nil, nil},
+		{"A2A and webhook", row.SessionID, run.Options{CustomTools: true, A2A: true, Webhook: true},
+			[]string{"a2a_peers", "a2a_send", "webhook"}, []string{a2a.PromptSection(), webhook.PromptSection()}},
+		{"only A2A", row.SessionID, run.Options{CustomTools: true, A2A: true},
+			[]string{"a2a_peers", "a2a_send"}, []string{a2a.PromptSection()}},
+		{"only webhook", row.SessionID, run.Options{CustomTools: true, Webhook: true}, []string{"webhook"}, []string{webhook.PromptSection()}},
+		{"only schedule", row.SessionID, run.Options{Schedule: true}, []string{"schedule"}, []string{schedule.PromptSection()}},
+		{"only notify", row.SessionID, run.Options{Notify: true}, []string{"notify"}, []string{notify.PromptSection()}},
+		{"schedule and notify", row.SessionID, run.Options{Schedule: true, Notify: true},
+			[]string{"schedule", "notify"}, []string{schedule.PromptSection(), notify.PromptSection()}},
+		{"disabled", row.SessionID, run.Options{CustomTools: true}, nil, nil},
+		{"ordinary session", "ordinary", run.Options{CustomTools: true, A2A: true, Webhook: true, Schedule: true, Notify: true}, nil, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			options := run.Options{CustomTools: true, A2A: tc.a2a, Webhook: tc.hook}
 			step, err := resolved.RunStep(t.Context(), run.Input{
-				OwnerID: "alice", SessionID: tc.session, Prompt: "Test", Payload: run.Payload{Options: options},
+				OwnerID: "alice", SessionID: tc.session, Prompt: "Test", Payload: run.Payload{Options: tc.options},
 			}, workspace)
 			if err != nil || step.Outcome != run.StepDone || step.Result.Output != "OK" {
 				t.Fatalf("run with plugin tools: output %q, outcome %v, error %v", step.Result.Output, step.Outcome, err)
 			}
 			select {
 			case payload := <-requests:
-				checkPluginModelRequest(t, payload, tc.wantTools, tc.wantPrompts)
+				tools := tc.wantTools
+				if !tc.options.CustomTools {
+					tools = append(slices.Clone(run.BuiltinTools), tools...)
+				}
+				checkPluginModelRequest(t, payload, tools, tc.wantPrompts)
 			default:
 				t.Fatal("model received no request")
 			}
@@ -127,13 +138,13 @@ func checkPluginModelRequest(t *testing.T, payload pluginModelRequest, tools, se
 			}
 		}
 	}
-	for _, section := range []string{a2a.PromptSection(), webhook.PromptSection()} {
+	for _, section := range []string{a2a.PromptSection(), webhook.PromptSection(), schedule.PromptSection(), notify.PromptSection()} {
 		if strings.Contains(prompt, section) != slices.Contains(sections, section) {
 			t.Errorf("plugin prompt section has unexpected presence: %q", section)
 		}
 	}
 	if len(sections) > 1 && !strings.Contains(prompt, strings.Join(sections, "\n\n")) {
-		t.Error("model prompt did not contain both sections in order")
+		t.Error("model prompt did not contain the expected sections in order")
 	}
 }
 

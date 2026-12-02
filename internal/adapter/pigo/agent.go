@@ -135,7 +135,7 @@ func (a *Agent) openTools(ctx context.Context, input run.Input, workspace sandbo
 	step *stepToolControl,
 ) (_ toolLoadout, _ func(), err error) {
 	options := input.Payload.Options
-	pluginsEnabled := options.CustomTools || options.A2A || options.Webhook
+	pluginsEnabled := options.CustomTools || options.A2A || options.Webhook || options.Schedule || options.Notify
 	loadout := localToolLoadout(options, workspace, step)
 	defer func() {
 		if err != nil {

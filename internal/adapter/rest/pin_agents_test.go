@@ -71,6 +71,7 @@ func newPinAgentRESTFixture(t *testing.T) pinAgentRESTFixture {
 	authHandler := httpauth.NewWithConfig(accounts, func() httpauth.Config { return httpauth.Config{} }, httpauth.DefaultLimits(), logger)
 	config := DefaultConfig()
 	config.PinAgents = &PinAgentServices{Agents: pinagent.Service{Store: store, NewID: newID}, A2A: agents, Webhooks: hooks}
+	addAutomationRESTServices(t, config.PinAgents, store, service, logger)
 	Register(router.Group(Prefix, authHandler.RequireGinUser), service, fixtureSettings(), logger, config)
 	return pinAgentRESTFixture{db: db, router: router, a2a: agents, tokens: tokens}
 }
@@ -384,7 +385,8 @@ func TestPinAgentQueueSteeringPreservesOptions(t *testing.T) {
 	}
 	f.request(t, "alice", http.MethodPost, path+"/"+active.ID+"/steering/"+message.ID+"/queue",
 		map[string]any{"options": map[string]string{"model": "queued-model"}}, http.StatusNoContent)
-	if err := store.CompleteStep(ctx, active.ID, "test-worker", run.Completion{Status: run.Succeeded, UpdatedAt: time.Now().UTC()}); err != nil {
+	completed := run.Completion{Status: run.Succeeded, UpdatedAt: time.Now().UTC()}
+	if err := store.CompleteStep(ctx, active.ID, "test-worker", completed); err != nil {
 		t.Fatal(err)
 	}
 	queued := completePinTurn(t, f.db, agent.SessionID, run.Succeeded)

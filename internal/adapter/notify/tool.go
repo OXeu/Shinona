@@ -44,12 +44,24 @@ type toolChannel struct {
 }
 
 func (s *Service) Tools(owner, pinAgentID, sessionID string) []run.Tool {
+	return s.tools(owner, DispatchInput{PinAgentID: pinAgentID, SessionID: sessionID, Source: "agent"})
+}
+
+// ToolsForScheduledTurn attaches the exact schedule run to notifications from this turn.
+func (s *Service) ToolsForScheduledTurn(owner, pinAgentID, sessionID string, system run.SystemMessage) []run.Tool {
+	return s.tools(owner, DispatchInput{
+		PinAgentID: pinAgentID, SessionID: sessionID, Source: "agent",
+		ScheduleID: system.ScheduleID, ScheduleRunID: system.ScheduleRunID,
+	})
+}
+
+func (s *Service) tools(owner string, scope DispatchInput) []run.Tool {
 	return []run.Tool{{
 		Name: "notify", Label: "Notify",
 		Description: "List notification channels, send an account notification, or silence this automated check.",
 		Schema:      []byte(notifySchema),
 		Execute: func(ctx context.Context, args map[string]any) (run.ToolResult, error) {
-			agent, err := s.Agents.GetPinAgent(ctx, owner, pinAgentID)
+			agent, err := s.Agents.GetPinAgent(ctx, owner, scope.PinAgentID)
 			if err != nil {
 				return run.ToolResult{}, err
 			}
@@ -64,7 +76,9 @@ func (s *Service) Tools(owner, pinAgentID, sessionID string) []run.Tool {
 			if err := json.Unmarshal(raw, &input, json.RejectUnknownMembers(true)); err != nil {
 				return run.ToolResult{}, fmt.Errorf("%w: invalid notify arguments", pinagent.ErrInvalid)
 			}
-			value, err := s.executeTool(ctx, owner, pinAgentID, cmp.Or(sessionID, agent.SessionID), input)
+			notice := scope
+			notice.SessionID = cmp.Or(notice.SessionID, agent.SessionID)
+			value, err := s.executeTool(ctx, owner, notice, input)
 			if err != nil {
 				return run.ToolResult{}, err
 			}
@@ -74,8 +88,7 @@ func (s *Service) Tools(owner, pinAgentID, sessionID string) []run.Tool {
 	}}
 }
 
-func (s *Service) executeTool(ctx context.Context, owner, pinAgentID, sessionID string, input toolInput) (any, error) {
-	notice := DispatchInput{PinAgentID: pinAgentID, SessionID: sessionID, Source: "agent"}
+func (s *Service) executeTool(ctx context.Context, owner string, notice DispatchInput, input toolInput) (any, error) {
 	switch input.Action {
 	case "list_channels":
 		return s.toolChannels(ctx, owner)
@@ -94,7 +107,7 @@ func (s *Service) executeTool(ctx context.Context, owner, pinAgentID, sessionID 
 		notice.Title, notice.Body, notice.Silenced = "Automated check silenced", reason, true
 		saved, err := s.Dispatch(ctx, owner, notice)
 		if err == nil && s.OnSilence != nil {
-			err = s.OnSilence(ctx, owner, pinAgentID, sessionID, reason)
+			err = s.OnSilence(ctx, saved)
 		}
 		return saved, err
 	default:

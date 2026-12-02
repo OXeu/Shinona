@@ -37,7 +37,7 @@ type Service struct {
 	Now                   func() time.Time
 
 	// OnSilence runs after the in-app audit entry is saved.
-	OnSilence func(ctx context.Context, owner, pinAgentID, sessionID, reason string) error
+	OnSilence func(ctx context.Context, notification pinagent.Notification) error
 
 	channelChanges keylock.Locks[channelKey]
 }

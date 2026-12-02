@@ -65,14 +65,15 @@ func TestNotifyTool(t *testing.T) {
 	}
 
 	callbacks := 0
-	s.OnSilence = func(ctx context.Context, owner, agentID, sessionID, reason string) error {
+	s.OnSilence = func(ctx context.Context, notice pinagent.Notification) error {
 		callbacks++
-		if owner != testOwner || agentID != agent.ID || sessionID != agent.SessionID || reason != "No anomalies" {
-			t.Errorf("silence callback got %q %q %q %q", owner, agentID, sessionID, reason)
+		if notice.OwnerID != testOwner || notice.PinAgentID != agent.ID || notice.SessionID != agent.SessionID ||
+			notice.Body != "No anomalies" {
+			t.Errorf("silence callback got %+v", notice)
 		}
-		entries, err := s.ListNotifications(ctx, owner, false, 0)
+		entries, err := s.ListNotifications(ctx, notice.OwnerID, false, 0)
 		if err != nil || !slices.ContainsFunc(entries, func(n pinagent.Notification) bool {
-			return n.Silenced && n.Body == reason
+			return n.ID == notice.ID && n.Silenced && n.Body == notice.Body
 		}) {
 			t.Errorf("audit entry is unavailable during the callback: %+v, %v", entries, err)
 		}

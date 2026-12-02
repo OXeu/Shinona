@@ -20,6 +20,7 @@ import (
 	"github.com/OXeu/shinona/internal/adapter/httpauth"
 	"github.com/OXeu/shinona/internal/adapter/httpserver"
 	"github.com/OXeu/shinona/internal/adapter/rest"
+	"github.com/OXeu/shinona/internal/adapter/schedule"
 	"github.com/OXeu/shinona/internal/adapter/sessiontransfer"
 	"github.com/OXeu/shinona/internal/adapter/terminal"
 	"github.com/OXeu/shinona/internal/auth"
@@ -140,6 +141,11 @@ func serveHTTP(ctx context.Context, logger *slog.Logger, environment environment
 		defer close(webhookDone)
 		routesConfig.PinAgents.Webhooks.Serve(lifetime)
 	}()
+	scheduleDone := make(chan struct{})
+	go func() {
+		defer close(scheduleDone)
+		routesConfig.PinAgents.Schedules.Serve(lifetime)
+	}()
 	// Keep other routes' write deadline when workspace limits are lowered.
 	writeWindow := max(run.DefaultWorkspaceTimeouts().Lifecycle, max(workspace.Operation, workspace.Lifecycle)+workspace.Cleanup)
 	server := &http.Server{
@@ -164,19 +170,22 @@ func serveHTTP(ctx context.Context, logger *slog.Logger, environment environment
 	return shutdownAll(ctx, logger, shutdownTargets{
 		server: server, serverDone: serverDone, serving: serving, serveErr: serveErr,
 		workerDone: workerDone, webhookDone: webhookDone, a2a: routesConfig.PinAgents.A2A, workspace: workspace, service: service,
+		scheduleDone: scheduleDone, schedules: routesConfig.PinAgents.Schedules,
 	})
 }
 
 type shutdownTargets struct {
-	server      *http.Server
-	serverDone  chan error
-	serving     bool
-	serveErr    error
-	workerDone  chan struct{}
-	webhookDone <-chan struct{}
-	a2a         *a2a.Service
-	workspace   run.WorkspaceTimeouts
-	service     *run.Service
+	server       *http.Server
+	serverDone   chan error
+	serving      bool
+	serveErr     error
+	workerDone   chan struct{}
+	webhookDone  <-chan struct{}
+	scheduleDone <-chan struct{}
+	a2a          *a2a.Service
+	schedules    *schedule.Service
+	workspace    run.WorkspaceTimeouts
+	service      *run.Service
 }
 
 // shutdownAll drains HTTP requests and waits for worker cleanup before resources close.
@@ -200,6 +209,8 @@ func shutdownAll(ctx context.Context, logger *slog.Logger, targets shutdownTarge
 	workerErr := closeWorkers(shutdown, targets.workerDone, logger)
 	targets.a2a.Wait()
 	<-targets.webhookDone
+	<-targets.scheduleDone
+	targets.schedules.Wait()
 	return errors.Join(ignoreServerClosed(serveErr), httpErr, terminalErr, workerErr)
 }
 
