@@ -24,6 +24,11 @@ const local = shallowRef<PushSubscription | null>(null)
 const browserUnavailable = ref(!supported)
 const permission = ref(supported ? Notification.permission : undefined)
 const current = computed(() => status.value?.subscriptions.find(entry => entry.endpoint === local.value?.endpoint))
+const canEnable = computed(() => !!status.value?.enabled && !!status.value.publicKey && !browserUnavailable.value)
+const browserStatus = computed(() => {
+  if (browserUnavailable.value) return 'webPush.unsupported'
+  return current.value ? 'webPush.subscribed' : 'webPush.notSubscribed'
+})
 let pending: PushSubscription | null = null
 
 function isCurrent(entry: WebPushSubscription) {
@@ -114,19 +119,13 @@ onMounted(load)
 </script>
 
 <template>
-  <UiSection class="form-fields web-push-settings" :aria-label="t('webPush.title')">
-    <UiSubheading>{{ t('webPush.title') }}</UiSubheading>
-    <template v-if="status">
-      <UiInline class="push-detail">{{ t(status.enabled ? 'webPush.configured' : 'webPush.notConfigured') }}</UiInline>
-      <UiInline v-if="browserUnavailable" class="push-detail">{{ t('webPush.unsupported') }}</UiInline>
-      <UiInline v-else class="push-detail">
-        {{ t(current ? 'webPush.subscribed' : 'webPush.notSubscribed') }}
-        {{ permission === 'denied' ? t('webPush.permissionBlocked') : '' }}
-      </UiInline>
-      <UiBox class="push-actions">
+  <UiSection class="settings-card" :aria-label="t('webPush.title')">
+    <UiBox class="settings-card-header">
+      <UiSubheading>{{ t('webPush.title') }}</UiSubheading>
+      <UiBox v-if="status" class="push-actions">
         <UiButton
           v-if="current"
-          class="secondary-button"
+          class="outline-button"
           :disabled="busy"
           @click="disable"
         >
@@ -134,31 +133,45 @@ onMounted(load)
         </UiButton>
         <UiButton
           v-else
-          class="secondary-button"
-          :disabled="busy || !status.enabled || !status.publicKey || browserUnavailable"
+          class="outline-button"
+          :class="{ 'push-enable': canEnable && permission !== 'denied' }"
+          :disabled="busy || !canEnable"
           @click="enable"
         >
           {{ t('webPush.enable') }}
         </UiButton>
         <UiButton
-          class="secondary-button"
+          class="outline-button"
           :disabled="busy || !status.enabled || !status.subscriptions.length"
           @click="test"
         >
           {{ t('webPush.test') }}
         </UiButton>
       </UiBox>
+      <UiBox v-if="status" class="push-status">
+        <UiInline class="ui-badge push-status-badge" :data-tone="!browserUnavailable && current ? 'success' : 'muted'">
+          {{ t(browserStatus) }}
+        </UiInline>
+        <UiInline class="push-detail">
+          {{ t(status.enabled ? 'webPush.configured' : 'webPush.notConfigured') }}
+          {{ !browserUnavailable && permission === 'denied' ? t('webPush.permissionBlocked') : '' }}
+        </UiInline>
+      </UiBox>
+    </UiBox>
+    <template v-if="status">
       <UiList v-if="status.subscriptions.length" class="push-list" :aria-label="t('webPush.devices')">
         <UiListItem v-for="entry in status.subscriptions" :key="entry.id" class="push-row">
           <UiBox class="push-device">
-            <UiInline class="push-device-name">{{ entry.userAgent || t('webPush.unknownBrowser') }}</UiInline>
-            <UiInline v-if="isCurrent(entry)" class="push-detail">{{ t('webPush.thisBrowser') }}</UiInline>
+            <UiBox class="push-device-heading">
+              <UiInline class="push-device-name">{{ entry.userAgent || t('webPush.unknownBrowser') }}</UiInline>
+              <UiInline v-if="isCurrent(entry)" class="ui-badge" data-tone="accent">{{ t('webPush.thisBrowser') }}</UiInline>
+            </UiBox>
             <UiInline class="push-detail">
               {{ entry.lastUsedAt ? t('webPush.lastUsed', { time: formatTime(entry.lastUsedAt) }) : t('webPush.neverUsed') }}
             </UiInline>
           </UiBox>
           <UiButton
-            class="secondary-button"
+            class="outline-button compact-button danger push-remove"
             :disabled="busy"
             :aria-label="t('webPush.removeFor', { browser: entry.userAgent || t('webPush.unknownBrowser') })"
             @click="remove(entry)"
@@ -178,15 +191,28 @@ onMounted(load)
 </template>
 
 <style lang="less" scoped>
-.web-push-settings > h2 { margin: 0; }
-.push-actions, .push-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.push-actions, .push-row, .push-status, .push-device-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.push-enable { border-color: var(--primary); background: var(--primary); color: var(--on-primary); }
+.push-enable:hover:not(:disabled) {
+  border-color: var(--primary-hover);
+  background: var(--primary-hover);
+  color: var(--on-primary);
+}
+.push-status { flex-basis: 100%; }
+.push-status-badge { white-space: normal; }
 .push-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .push-row {
   padding: 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
 }
-.push-device { display: grid; flex: 1 1 12rem; min-width: 0; gap: 3px; overflow-wrap: anywhere; }
+.push-device { display: grid; flex: 1 1 12rem; min-width: 0; gap: 4px; overflow-wrap: anywhere; }
 .push-device-name { font-weight: 600; }
 .push-detail { color: var(--muted); font-size: 0.8125rem; }
+.push-remove { margin-inline-start: auto; }
 </style>

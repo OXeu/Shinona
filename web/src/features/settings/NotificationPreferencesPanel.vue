@@ -52,41 +52,47 @@ onMounted(load)
 </script>
 
 <template>
-  <UiSection :aria-labelledby="field + '-heading'">
-    <UiSubheading :id="field + '-heading'">{{ t('notifications.preferences') }}</UiSubheading>
+  <UiSection class="settings-card" :aria-labelledby="field + '-heading'">
+    <UiBox class="settings-card-header">
+      <UiSubheading :id="field + '-heading'">{{ t('notifications.preferences') }}</UiSubheading>
+    </UiBox>
     <UiForm v-if="draft" @submit.prevent="save">
-      <UiSwitch v-model="draft.quietHoursEnabled" :label="t('notifications.quietHours')" :disabled="busy" />
-      <UiBox v-if="draft.quietHoursEnabled" class="quiet-time-fields">
-        <UiInput
-          :id="field + '-start'"
-          v-model="draft.quietStart"
-          :label="t('notifications.quietStart')"
-          type="time"
-          :disabled="busy"
-          required
-        />
-        <UiInput
-          :id="field + '-end'"
-          v-model="draft.quietEnd"
-          :label="t('notifications.quietEnd')"
-          type="time"
-          :disabled="busy"
-          required
-        />
+      <UiBox class="quiet-hours" :data-enabled="draft.quietHoursEnabled">
+        <UiSwitch v-model="draft.quietHoursEnabled" :label="t('notifications.quietHours')" :disabled="busy" />
+        <UiBox v-if="draft.quietHoursEnabled" class="quiet-time-fields">
+          <UiInput
+            :id="field + '-start'"
+            v-model="draft.quietStart"
+            :label="t('notifications.quietStart')"
+            type="time"
+            :disabled="busy"
+            required
+          />
+          <UiInput
+            :id="field + '-end'"
+            v-model="draft.quietEnd"
+            :label="t('notifications.quietEnd')"
+            type="time"
+            :disabled="busy"
+            required
+          />
+        </UiBox>
       </UiBox>
-      <UiInput
-        :id="field + '-timezone'"
-        v-model="draft.timezone"
-        :label="t('notifications.timezone')"
-        :aria-describedby="invalidTimezone ? field + '-timezone-help' : undefined"
-        :aria-invalid="invalidTimezone || undefined"
-        placeholder="UTC"
-        :disabled="busy"
-        required
-      />
-      <UiInline v-if="invalidTimezone" :id="field + '-timezone-help'" class="notification-help">
-        {{ t('notifications.invalidTimezone') }}
-      </UiInline>
+      <UiBox class="field-group">
+        <UiInput
+          :id="field + '-timezone'"
+          v-model="draft.timezone"
+          :label="t('notifications.timezone')"
+          :aria-describedby="invalidTimezone ? field + '-timezone-help' : undefined"
+          :aria-invalid="invalidTimezone || undefined"
+          placeholder="UTC"
+          :disabled="busy"
+          required
+        />
+        <UiInline v-if="invalidTimezone" :id="field + '-timezone-help'" class="field-error">
+          {{ t('notifications.invalidTimezone') }}
+        </UiInline>
+      </UiBox>
       <UiChoiceDropdown
         v-model="draft.minExternalSeverity"
         :label="t('notifications.minExternalSeverity')"
@@ -106,10 +112,19 @@ onMounted(load)
 </template>
 
 <style lang="less" scoped>
+.quiet-hours[data-enabled='true'] {
+  display: grid;
+  gap: 6px;
+  padding: 4px 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--sidebar-bg);
+}
 .quiet-time-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
   gap: 10px;
+  padding-inline: 10px;
 }
 .notification-help { color: var(--muted); font-size: 0.875rem; }
 </style>

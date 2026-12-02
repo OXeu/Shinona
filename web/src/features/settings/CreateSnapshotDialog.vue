@@ -3,6 +3,7 @@ import { ref, useId, watch } from 'vue'
 
 import { t } from '../../shared/i18n'
 import UiDialog from '../../shared/ui/UiDialog.vue'
+import UiIconButton from '../../shared/ui/UiIconButton.vue'
 import UiInput from '../../shared/ui/UiInput.vue'
 import UiTextarea from '../../shared/ui/UiTextarea.vue'
 import { UiBox, UiButton, UiForm, UiSubheading } from '../../shared/ui/elements'
@@ -29,13 +30,22 @@ function submit() {
 
 <template>
   <UiDialog v-model="open" :label="t('snapshots.save')" :busy="busy">
-    <UiSubheading>{{ t('snapshots.save') }}</UiSubheading>
+    <UiBox class="dialog-header">
+      <UiSubheading>{{ t('snapshots.save') }}</UiSubheading>
+      <UiIconButton
+        icon="close-line"
+        :label="t('common.close')"
+        :disabled="busy"
+        @click="open = false"
+      />
+    </UiBox>
     <UiForm @submit.prevent="submit">
       <UiInput
         :id="nameId"
         v-model="name"
         :label="t('snapshots.name')"
         :disabled="busy"
+        autofocus
         required
       />
       <UiTextarea

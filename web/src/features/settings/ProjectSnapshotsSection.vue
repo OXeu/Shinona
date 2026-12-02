@@ -111,10 +111,12 @@ onMounted(load)
 </script>
 
 <template>
-  <UiSection :aria-label="t('snapshots.heading')" :aria-busy="loading || busy">
-    <UiBox class="snapshot-header">
+  <UiSection class="settings-card" :aria-label="t('snapshots.heading')" :aria-busy="loading || busy">
+    <UiBox class="settings-card-header">
       <UiSubheading>{{ t('snapshots.heading') }}</UiSubheading>
-      <UiButton :disabled="controlsDisabled || !canSave" @click="createOpen = true">{{ t('snapshots.save') }}</UiButton>
+      <UiButton class="outline-button" :disabled="controlsDisabled || !canSave" @click="createOpen = true">
+        {{ t('snapshots.save') }}
+      </UiButton>
     </UiBox>
     <UiBox v-if="loading" class="snapshot-note">{{ t('snapshots.loading') }}</UiBox>
     <UiBox v-else-if="loadError" class="snapshot-note">
@@ -124,19 +126,23 @@ onMounted(load)
     <UiBox v-else-if="!snapshots.length" class="snapshot-note">{{ t('snapshots.empty') }}</UiBox>
     <UiList v-if="snapshots.length" class="snapshot-list">
       <UiListItem v-for="snapshot in snapshots" :key="snapshot.id" class="snapshot-row">
-        <UiBox class="snapshot-name">{{ snapshot.name }}</UiBox>
-        <UiBox v-if="snapshot.description" class="snapshot-description">{{ snapshot.description }}</UiBox>
-        <UiBox class="snapshot-meta">
-          <UiInline class="snapshot-provider">{{ providerLabel(snapshot.provider) }}</UiInline>
-          <UiInline class="snapshot-ref">{{ snapshot.templateRef }}</UiInline>
-          <UiInline v-if="snapshot.sizeBytes > 0">{{ formatSize(snapshot.sizeBytes) }}</UiInline>
-          <UiTime :datetime="snapshot.createdAt">{{ formatTime(snapshot.createdAt) }}</UiTime>
+        <UiBox class="snapshot-details">
+          <UiBox class="snapshot-identity">
+            <UiInline class="snapshot-name">{{ snapshot.name }}</UiInline>
+            <UiInline class="ui-badge" data-tone="info">{{ providerLabel(snapshot.provider) }}</UiInline>
+            <UiInline class="ui-badge ui-badge--mono">{{ snapshot.templateRef }}</UiInline>
+          </UiBox>
+          <UiBox class="snapshot-meta">
+            <UiInline v-if="snapshot.sizeBytes > 0">{{ formatSize(snapshot.sizeBytes) }}</UiInline>
+            <UiTime :datetime="snapshot.createdAt">{{ formatTime(snapshot.createdAt) }}</UiTime>
+          </UiBox>
+          <UiBox v-if="snapshot.description" class="snapshot-description">{{ snapshot.description }}</UiBox>
         </UiBox>
         <UiBox class="snapshot-actions">
-          <UiButton class="secondary-button" :disabled="controlsDisabled" @click="prepare('apply', snapshot)">
+          <UiButton class="outline-button compact-button" :disabled="controlsDisabled" @click="prepare('apply', snapshot)">
             {{ t('snapshots.apply') }}
           </UiButton>
-          <UiButton class="secondary-button danger" :disabled="controlsDisabled" @click="prepare('delete', snapshot)">
+          <UiButton class="outline-button compact-button danger" :disabled="controlsDisabled" @click="prepare('delete', snapshot)">
             {{ t('snapshots.delete') }}
           </UiButton>
         </UiBox>
@@ -149,27 +155,29 @@ onMounted(load)
       :message="confirmMessage"
       :busy="busy"
       :confirm-disabled="controlsDisabled"
-      :confirm-class="selection?.action === 'delete' ? 'secondary-button danger' : undefined"
+      :confirm-class="selection?.action === 'delete' ? 'outline-button danger' : undefined"
       @confirm="confirm"
     />
   </UiSection>
 </template>
 
 <style lang="less" scoped>
-.snapshot-header, .snapshot-meta, .snapshot-actions {
+.snapshot-row, .snapshot-identity, .snapshot-meta, .snapshot-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
-.snapshot-header { justify-content: space-between; }
-.snapshot-note { margin-top: 10px; }
-.snapshot-note, .snapshot-description, .snapshot-meta { color: var(--muted); }
-.snapshot-list { display: grid; margin: 10px 0 0; padding: 0; list-style: none; }
-.snapshot-row { display: grid; gap: 6px; padding: 10px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.snapshot-note, .snapshot-description, .snapshot-meta { color: var(--muted); font-size: 0.8125rem; }
+.snapshot-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.snapshot-row {
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.snapshot-details { display: grid; flex: 1 1 14rem; min-width: 0; gap: 4px; overflow-wrap: anywhere; }
 .snapshot-name { font-weight: 600; }
 .snapshot-description { white-space: pre-wrap; }
-.snapshot-provider { padding: 3px 8px; border-radius: var(--radius-full); background: var(--selection-bg); color: var(--foreground); }
-.snapshot-ref { font-family: monospace; }
-:deep(.danger) { color: var(--danger); }
+.snapshot-identity .ui-badge { max-inline-size: 100%; white-space: normal; }
+.snapshot-actions { justify-content: flex-end; margin-inline-start: auto; }
 </style>

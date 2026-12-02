@@ -89,10 +89,10 @@ onMounted(load)
 
 <template>
   <UiSection class="notification-settings" :aria-label="t('notifications.title')">
-    <UiSection class="form-fields" :aria-label="t('notifications.channels')">
-      <UiBox class="channel-heading">
+    <UiSection class="settings-card" :aria-label="t('notifications.channels')">
+      <UiBox class="settings-card-header">
         <UiSubheading>{{ t('notifications.channels') }}</UiSubheading>
-        <UiButton class="secondary-button" :disabled="busy || !channels" @click="select('edit')">
+        <UiButton class="outline-button" :disabled="busy || !channels" @click="select('edit')">
           <UiIcon name="add-line" /> {{ t('notifications.addChannel') }}
         </UiButton>
       </UiBox>
@@ -101,7 +101,7 @@ onMounted(load)
           <UiBox class="channel-meta">
             <UiBox class="channel-heading">
               <UiInline class="channel-name">{{ channel.name }}</UiInline>
-              <UiInline class="channel-kind">{{ t(channelKindLabels[channel.kind]) }}</UiInline>
+              <UiInline class="ui-badge" data-tone="info">{{ t(channelKindLabels[channel.kind]) }}</UiInline>
             </UiBox>
             <UiInline class="channel-detail">
               {{ channel.lastSentAt
@@ -114,13 +114,13 @@ onMounted(load)
           </UiBox>
           <UiBox class="channel-actions">
             <UiSwitch
-              compact
+              bare
               :model-value="channel.enabled"
               :label="t('notifications.enabledFor', { name: channel.name })"
               :disabled="busy"
               @update:model-value="toggle(channel, $event)"
             />
-            <UiButton class="secondary-button" :disabled="busy" @click="testChannel(channel)">
+            <UiButton class="outline-button compact-button" :disabled="busy" @click="testChannel(channel)">
               {{ t('notifications.test') }}
             </UiButton>
             <UiMoreMenu :label="t('notifications.actionsFor', { name: channel.name })" boundary=".notification-settings" :disabled="busy">
@@ -162,15 +162,13 @@ onMounted(load)
 </template>
 
 <style lang="less" scoped>
-.notification-settings { display: grid; gap: 24px; }
+.notification-settings { display: grid; gap: 16px; }
 .channel-heading, .channel-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
-.channel-heading h2 { margin: 0; }
-.channel-heading > .secondary-button { margin-inline-start: auto; }
 .channel-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .channel-row {
   display: flex;
@@ -181,17 +179,12 @@ onMounted(load)
   padding: 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
+  transition: border-color var(--duration-fast);
 }
+.channel-row:hover { border-color: var(--border-hover); }
 .channel-meta { display: grid; flex: 1 1 12rem; min-width: 0; gap: 4px; overflow-wrap: anywhere; }
 .channel-name { font-weight: 650; }
-.channel-kind {
-  padding: 1px 7px;
-  border-radius: var(--radius-full);
-  color: var(--muted);
-  background: var(--selection-bg);
-  font-size: 0.75rem;
-}
-.channel-actions .ui-switch { width: auto; }
+.channel-actions { justify-content: flex-end; max-inline-size: 100%; margin-inline-start: auto; }
 .channel-detail { color: var(--muted); font-size: 0.8125rem; }
 .channel-error { color: var(--danger); }
 </style>

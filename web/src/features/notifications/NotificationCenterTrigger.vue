@@ -67,14 +67,16 @@ onScopeDispose(() => {
 .notification-trigger { position: relative; flex: none; }
 .notification-count {
   position: absolute;
-  inset-block-start: 0;
-  inset-inline-end: 0;
+  inset-block-start: 1px;
+  inset-inline-end: 1px;
   min-width: 1rem;
   padding-inline: 3px;
   border-radius: var(--radius-full);
   color: var(--on-primary);
   background: var(--primary);
+  box-shadow: 0 0 0 2px var(--background);
   font-size: 0.65rem;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   line-height: 1rem;
   text-align: center;

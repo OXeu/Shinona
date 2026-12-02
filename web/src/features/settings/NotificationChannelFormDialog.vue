@@ -10,6 +10,7 @@ import type { MessageKey } from '../../shared/i18n'
 import { notify } from '../../shared/notifications'
 import UiChoiceDropdown from '../../shared/ui/UiChoiceDropdown.vue'
 import UiDialog from '../../shared/ui/UiDialog.vue'
+import UiIconButton from '../../shared/ui/UiIconButton.vue'
 import UiInput from '../../shared/ui/UiInput.vue'
 import UiSwitch from '../../shared/ui/UiSwitch.vue'
 import { UiBox, UiButton, UiForm, UiInline, UiSubheading } from '../../shared/ui/elements'
@@ -57,6 +58,7 @@ const resend = computed(() => draft.value.kind === 'email_resend')
 const smtp = computed(() => draft.value.kind === 'email_smtp')
 const email = computed(() => resend.value || smtp.value)
 const endpoint = computed(() => parseEndpoint(draft.value.endpoint, draft.value.kind))
+const invalidEndpoint = computed(() => !!draft.value.endpoint.trim() && !endpoint.value)
 const destinationChanged = computed(() => !!previous && (draft.value.kind !== previous.kind ||
   endpoint.value !== parseEndpoint(previous.endpoint, previous.kind)))
 const replacesSecret = computed(() => !!previous?.hasSecret && destinationChanged.value)
@@ -84,6 +86,11 @@ function parseEndpoint(value: string, kind: NotificationChannel['kind']) {
   } catch {
     return undefined
   }
+}
+
+function invalidAddress(key: 'from' | 'to') {
+  const address = emailTarget.value[key]
+  return !!address.trim() && !isEmailAddress(address)
 }
 
 watch(() => draft.value.clearSecret, (clear) => {
@@ -125,107 +132,126 @@ function save() {
     :label="title"
     :busy="busy"
   >
-    <UiSubheading>{{ title }}</UiSubheading>
-    <UiForm @submit.prevent="save">
-      <UiInput
-        :id="field + '-name'"
-        v-model="draft.name"
-        :label="t('notifications.channelName')"
-        maxlength="80"
+    <UiBox class="dialog-header">
+      <UiSubheading>{{ title }}</UiSubheading>
+      <UiIconButton
+        icon="close-line"
+        :label="t('common.close')"
         :disabled="busy"
-        required
+        @click="open = false"
       />
-      <UiChoiceDropdown
-        v-model="draft.kind"
-        :label="t('notifications.channelKind')"
-        :options="kinds"
-        :disabled="busy"
-      />
-      <UiInput
-        :id="field + '-endpoint'"
-        v-model="draft.endpoint"
-        :label="t(endpointLabels[draft.kind] ?? 'notifications.endpoint')"
-        :type="smtp ? 'text' : 'url'"
-        autocomplete="off"
-        :placeholder="smtp ? 'smtp.example.com:587' : defaultEndpoints[draft.kind]"
-        :required="!defaultEndpoints[draft.kind]"
-        :aria-invalid="!!draft.endpoint.trim() && !endpoint || undefined"
-        :aria-describedby="draft.endpoint.trim() && !endpoint ? field + '-endpoint-help' : undefined"
-        :disabled="busy"
-      />
-      <UiInline v-if="draft.endpoint.trim() && !endpoint" :id="field + '-endpoint-help'" class="channel-help">
-        {{ t(smtp ? 'notifications.invalidSmtpEndpoint' : 'notifications.invalidEndpoint') }}
-      </UiInline>
-      <template v-if="email">
-        <template v-for="{ key, label } in addressFields" :key="key">
-          <UiInput
-            :id="field + '-' + key"
-            v-model="emailTarget[key]"
-            :label="t(label)"
-            :aria-invalid="!!emailTarget[key].trim() && !isEmailAddress(emailTarget[key]) || undefined"
-            :aria-describedby="emailTarget[key].trim() && !isEmailAddress(emailTarget[key]) ? field + '-' + key + '-help' : undefined"
-            type="email"
-            autocomplete="off"
-            maxlength="254"
-            :disabled="busy"
-            required
-          />
-          <UiInline
-            v-if="emailTarget[key].trim() && !isEmailAddress(emailTarget[key])"
-            :id="field + '-' + key + '-help'"
-            class="channel-help"
-          >
-            {{ t('notifications.emailInvalidAddress') }}
-          </UiInline>
-        </template>
+    </UiBox>
+    <UiForm class="ui-form--custom channel-form" @submit.prevent="save">
+      <UiBox class="dialog-scroll form-fields channel-fields">
         <UiInput
-          v-if="smtp"
-          :id="field + '-username'"
-          v-model="emailTarget.username"
-          :label="t('notifications.smtpUsername')"
-          :placeholder="emailTarget.from || undefined"
-          autocomplete="off"
+          :id="field + '-name'"
+          v-model="draft.name"
+          :label="t('notifications.channelName')"
+          maxlength="80"
+          :disabled="busy"
+          autofocus
+          required
+        />
+        <UiChoiceDropdown
+          v-model="draft.kind"
+          :label="t('notifications.channelKind')"
+          :options="kinds"
           :disabled="busy"
         />
-      </template>
-      <UiInput
-        v-else
-        :id="field + '-target'"
-        v-model="draft.target"
-        :label="t(telegram ? 'notifications.telegramTarget' : 'notifications.target')"
-        :required="telegram"
-        :disabled="busy"
-      />
-      <UiInput
-        :id="field + '-secret'"
-        v-model="draft.secret"
-        :label="t(secretLabels[draft.kind] ?? 'notifications.secret')"
-        :required="needsSecret"
-        :aria-describedby="replacesSecret ? field + '-secret-help' : undefined"
-        type="password"
-        autocomplete="new-password"
-        :placeholder="secretPlaceholder"
-        :disabled="busy || draft.clearSecret"
-      />
-      <UiInline v-if="replacesSecret" :id="field + '-secret-help'" class="channel-help">
-        {{ t('notifications.replaceSecret') }}
-      </UiInline>
-      <UiSwitch
-        v-if="canClearSecret"
-        v-model="draft.clearSecret"
-        :label="t('notifications.clearSecret')"
-        :disabled="busy"
-      />
-      <UiSwitch v-model="draft.enabled" :label="t('notifications.channelEnabled')" :disabled="busy" />
-      <UiBox class="form-actions">
-        <UiButton class="secondary-button" :disabled="busy" @click="open = false">{{ t('common.cancel') }}</UiButton>
-        <UiButton type="submit" :disabled="busy || !valid">{{ t('settings.save') }}</UiButton>
+        <UiBox class="field-group">
+          <UiInput
+            :id="field + '-endpoint'"
+            v-model="draft.endpoint"
+            :label="t(endpointLabels[draft.kind] ?? 'notifications.endpoint')"
+            :type="smtp ? 'text' : 'url'"
+            autocomplete="off"
+            :placeholder="smtp ? 'smtp.example.com:587' : defaultEndpoints[draft.kind]"
+            :required="!defaultEndpoints[draft.kind]"
+            :aria-invalid="invalidEndpoint || undefined"
+            :aria-describedby="invalidEndpoint ? field + '-endpoint-help' : undefined"
+            :disabled="busy"
+          />
+          <UiInline v-if="invalidEndpoint" :id="field + '-endpoint-help'" class="field-error">
+            {{ t(smtp ? 'notifications.invalidSmtpEndpoint' : 'notifications.invalidEndpoint') }}
+          </UiInline>
+        </UiBox>
+        <template v-if="email">
+          <UiBox v-for="{ key, label } in addressFields" :key="key" class="field-group">
+            <UiInput
+              :id="field + '-' + key"
+              v-model="emailTarget[key]"
+              :label="t(label)"
+              :aria-invalid="invalidAddress(key) || undefined"
+              :aria-describedby="invalidAddress(key) ? field + '-' + key + '-help' : undefined"
+              type="email"
+              autocomplete="off"
+              maxlength="254"
+              :disabled="busy"
+              required
+            />
+            <UiInline v-if="invalidAddress(key)" :id="field + '-' + key + '-help'" class="field-error">
+              {{ t('notifications.emailInvalidAddress') }}
+            </UiInline>
+          </UiBox>
+          <UiInput
+            v-if="smtp"
+            :id="field + '-username'"
+            v-model="emailTarget.username"
+            :label="t('notifications.smtpUsername')"
+            :placeholder="emailTarget.from || undefined"
+            autocomplete="off"
+            :disabled="busy"
+          />
+        </template>
+        <UiInput
+          v-else
+          :id="field + '-target'"
+          v-model="draft.target"
+          :label="t(telegram ? 'notifications.telegramTarget' : 'notifications.target')"
+          :required="telegram"
+          :disabled="busy"
+        />
+        <UiBox class="field-group">
+          <UiInput
+            :id="field + '-secret'"
+            v-model="draft.secret"
+            :label="t(secretLabels[draft.kind] ?? 'notifications.secret')"
+            :required="needsSecret"
+            :aria-describedby="replacesSecret ? field + '-secret-help' : undefined"
+            type="password"
+            autocomplete="new-password"
+            :placeholder="secretPlaceholder"
+            :disabled="busy || draft.clearSecret"
+          />
+          <UiInline v-if="replacesSecret" :id="field + '-secret-help'" class="field-help">
+            {{ t('notifications.replaceSecret') }}
+          </UiInline>
+        </UiBox>
+        <UiSwitch
+          v-if="canClearSecret"
+          v-model="draft.clearSecret"
+          :label="t('notifications.clearSecret')"
+          :disabled="busy"
+        />
+        <UiSwitch v-model="draft.enabled" :label="t('notifications.channelEnabled')" :disabled="busy" />
+      </UiBox>
+      <UiBox class="dialog-footer">
+        <UiBox class="form-actions">
+          <UiButton class="secondary-button" :disabled="busy" @click="open = false">{{ t('common.cancel') }}</UiButton>
+          <UiButton type="submit" :disabled="busy || !valid">{{ t('settings.save') }}</UiButton>
+        </UiBox>
       </UiBox>
     </UiForm>
   </UiDialog>
 </template>
 
 <style lang="less" scoped>
-.ui-dialog.channel-dialog { width: min(32rem, calc(100% - 2rem)); }
-.channel-help { color: var(--muted); font-size: 0.875rem; }
+.channel-dialog {
+  width: min(32rem, calc(100% - 2rem));
+  max-block-size: calc(100dvh - 2rem);
+}
+.channel-dialog[open], .channel-form { display: flex; flex-direction: column; }
+.channel-form { min-block-size: 0; }
+.channel-fields { padding: 2px; overscroll-behavior: contain; }
+.dialog-footer > .form-actions { margin-block-start: 0; }
 </style>

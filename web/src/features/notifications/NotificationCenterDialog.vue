@@ -4,6 +4,7 @@ import { RouterLink } from 'vue-router'
 import { t } from '../../shared/i18n'
 import { formatTime } from '../../shared/time'
 import UiDialog from '../../shared/ui/UiDialog.vue'
+import UiIcon from '../../shared/ui/UiIcon.vue'
 import UiIconButton from '../../shared/ui/UiIconButton.vue'
 import UiSpinner from '../../shared/ui/UiSpinner.vue'
 import { UiBox, UiButton, UiInline, UiList, UiListItem, UiSubheading, UiTime } from '../../shared/ui/elements'
@@ -15,6 +16,7 @@ import { severityLabels } from './presentation'
 const open = defineModel<boolean>({ required: true })
 const store = useNotificationStore()
 const { perform } = useAsyncAction('notifications.inboxActionFailed')
+const severityTones = { info: 'info', warn: 'warning', urgent: 'danger' } as const
 
 function markRead(entry: AppNotification) {
   return perform(() => store.markRead(entry))
@@ -27,18 +29,23 @@ function markAllRead() {
 function remove(entry: AppNotification) {
   return perform(() => store.remove(entry))
 }
+
+function openDestination(entry: AppNotification) {
+  if (!entry.readAt) void markRead(entry)
+  open.value = false
+}
 </script>
 
 <template>
   <UiDialog v-model="open" class="notification-center" :label="t('notifications.title')">
-    <UiBox class="inbox-toolbar">
+    <UiBox class="dialog-header">
       <UiSubheading>{{ t('notifications.title') }}</UiSubheading>
       <UiIconButton icon="close-line" :label="t('common.close')" @click="open = false" />
     </UiBox>
     <UiBox class="inbox-toolbar">
-      <UiBox class="inbox-filter" role="group" :aria-label="t('notifications.filter')">
+      <UiBox class="segmented-control" role="group" :aria-label="t('notifications.filter')">
         <UiButton
-          class="ghost-button"
+          class="segmented-option"
           :aria-pressed="!store.unreadOnly"
           :disabled="store.busy"
           @click="store.selectUnread(false)"
@@ -46,7 +53,7 @@ function remove(entry: AppNotification) {
           {{ t('notifications.all') }}
         </UiButton>
         <UiButton
-          class="ghost-button"
+          class="segmented-option"
           :aria-pressed="store.unreadOnly"
           :disabled="store.busy"
           @click="store.selectUnread(true)"
@@ -54,102 +61,123 @@ function remove(entry: AppNotification) {
           {{ t('notifications.unread') }}
         </UiButton>
       </UiBox>
-      <UiButton class="secondary-button" :disabled="!store.unreadCount || store.busy" @click="markAllRead">
+      <UiButton class="outline-button compact-button" :disabled="!store.unreadCount || store.busy" @click="markAllRead">
         {{ t('notifications.markAllRead') }}
       </UiButton>
     </UiBox>
 
-    <UiBox v-if="store.loadFailed" class="inbox-toolbar inbox-state">
-      <UiInline>{{ t('notifications.inboxLoadFailed') }}</UiInline>
-      <UiButton class="secondary-button" :disabled="store.loading" @click="store.refresh">{{ t('common.retry') }}</UiButton>
-    </UiBox>
-    <UiList v-if="store.entries.length" class="inbox-list">
-      <UiListItem
-        v-for="entry in store.entries"
-        :key="entry.id"
-        class="inbox-entry"
-        :data-unread="!entry.readAt"
-      >
-        <UiBox class="inbox-details">
-          <UiBox class="inbox-meta">
-            <UiInline class="inbox-badge" :data-severity="entry.severity">{{ t(severityLabels[entry.severity]) }}</UiInline>
-            <UiInline v-if="!entry.readAt" class="inbox-badge">{{ t('notifications.unread') }}</UiInline>
-            <UiInline v-if="entry.silenced" class="inbox-badge">{{ t('notifications.silenced') }}</UiInline>
-            <UiTime class="inbox-time" :datetime="entry.createdAt">{{ formatTime(entry.createdAt) }}</UiTime>
+    <UiBox class="dialog-scroll inbox-scroll">
+      <UiBox v-if="store.loadFailed" class="inbox-toolbar inbox-state">
+        <UiInline>{{ t('notifications.inboxLoadFailed') }}</UiInline>
+        <UiButton class="outline-button compact-button" :disabled="store.loading" @click="store.refresh">
+          {{ t('common.retry') }}
+        </UiButton>
+      </UiBox>
+      <UiList v-if="store.entries.length" class="inbox-list">
+        <UiListItem
+          v-for="entry in store.entries"
+          :key="entry.id"
+          class="inbox-entry"
+          :data-unread="!entry.readAt"
+        >
+          <UiBox class="inbox-details">
+            <UiBox class="inbox-meta">
+              <UiInline class="ui-badge" :data-tone="severityTones[entry.severity]">{{ t(severityLabels[entry.severity]) }}</UiInline>
+              <UiInline v-if="!entry.readAt" class="ui-badge" data-tone="accent">{{ t('notifications.unread') }}</UiInline>
+              <UiInline v-if="entry.silenced" class="ui-badge" data-tone="muted">{{ t('notifications.silenced') }}</UiInline>
+              <UiTime class="inbox-time" :datetime="entry.createdAt">{{ formatTime(entry.createdAt) }}</UiTime>
+            </UiBox>
+            <UiInline class="inbox-title">{{ entry.title }}</UiInline>
+            <UiBox v-if="entry.body" class="inbox-body">{{ entry.body }}</UiBox>
+            <UiBox v-if="entry.sessionId || entry.pinAgentId" class="inbox-links">
+              <RouterLink
+                v-if="entry.sessionId"
+                class="outline-button compact-button"
+                :to="{ name: 'session', params: { id: entry.sessionId } }"
+                @click="openDestination(entry)"
+              >
+                {{ t('notifications.openSession') }}
+              </RouterLink>
+              <RouterLink
+                v-if="entry.pinAgentId"
+                class="outline-button compact-button"
+                :to="{ name: 'pin-agent', params: { id: entry.pinAgentId } }"
+                @click="openDestination(entry)"
+              >
+                {{ t('notifications.openPinAgent') }}
+              </RouterLink>
+            </UiBox>
           </UiBox>
-          <UiInline class="inbox-title">{{ entry.title }}</UiInline>
-          <UiBox v-if="entry.body" class="inbox-body">{{ entry.body }}</UiBox>
-          <UiBox v-if="entry.sessionId || entry.pinAgentId" class="inbox-links">
-            <RouterLink v-if="entry.sessionId" :to="{ name: 'session', params: { id: entry.sessionId } }" @click="open = false">
-              {{ t('notifications.openSession') }}
-            </RouterLink>
-            <RouterLink v-if="entry.pinAgentId" :to="{ name: 'pin-agent', params: { id: entry.pinAgentId } }" @click="open = false">
-              {{ t('notifications.openPinAgent') }}
-            </RouterLink>
+          <UiBox class="inbox-actions">
+            <UiIconButton
+              v-if="!entry.readAt"
+              icon="check-line"
+              :label="t('notifications.markRead')"
+              :disabled="store.busy"
+              @click="markRead(entry)"
+            />
+            <UiIconButton
+              class="inbox-delete"
+              icon="delete-bin-line"
+              :label="t('notifications.delete')"
+              :disabled="store.busy"
+              @click="remove(entry)"
+            />
           </UiBox>
-        </UiBox>
-        <UiBox class="inbox-actions">
-          <UiIconButton
-            v-if="!entry.readAt"
-            icon="check-line"
-            :label="t('notifications.markRead')"
-            :disabled="store.busy"
-            @click="markRead(entry)"
-          />
-          <UiIconButton
-            icon="delete-bin-line"
-            :label="t('notifications.delete')"
-            :disabled="store.busy"
-            @click="remove(entry)"
-          />
-        </UiBox>
-      </UiListItem>
-    </UiList>
-    <UiSpinner v-else-if="!store.loaded && store.loading" class="inbox-state" />
-    <UiBox v-else-if="store.loaded" class="inbox-state">
-      {{ t(store.unreadOnly ? 'notifications.noUnread' : 'notifications.empty') }}
+        </UiListItem>
+      </UiList>
+      <UiSpinner v-else-if="!store.loaded && store.loading" class="inbox-state" />
+      <UiBox v-else-if="store.loaded && !store.loadFailed" class="inbox-empty inbox-state">
+        <UiIcon name="notification-3-line" />
+        <UiInline>{{ t(store.unreadOnly ? 'notifications.noUnread' : 'notifications.empty') }}</UiInline>
+      </UiBox>
     </UiBox>
   </UiDialog>
 </template>
 
 <style lang="less" scoped>
-.ui-dialog.notification-center { width: min(42rem, calc(100% - 2rem)); }
-.inbox-toolbar, .inbox-filter, .inbox-meta, .inbox-actions, .inbox-links {
+.notification-center {
+  width: min(42rem, calc(100% - 2rem));
+  max-block-size: calc(100dvh - 2rem);
+}
+.notification-center[open] { display: flex; flex-direction: column; }
+.inbox-toolbar, .inbox-meta, .inbox-actions, .inbox-links {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
-.inbox-toolbar { justify-content: space-between; margin-block-end: 8px; }
-.inbox-toolbar h2 { margin: 0; }
-.inbox-filter button[aria-pressed='true'] { background: var(--selection-bg); color: var(--foreground); }
-.inbox-state { display: block; margin-block: 12px 0; color: var(--muted); font-size: 0.875rem; }
-.inbox-state.inbox-toolbar { display: flex; }
-.inbox-list { display: grid; gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
+.inbox-toolbar { justify-content: space-between; margin-block-end: 10px; }
+.segmented-option[aria-pressed='false']:hover:not(:disabled) { background: var(--selection-bg); }
+.inbox-scroll { padding: 2px; overscroll-behavior: contain; }
+.inbox-state { color: var(--muted); font-size: 0.875rem; }
+.inbox-empty { display: grid; justify-items: center; gap: 8px; padding: 24px 12px; text-align: center; }
+.inbox-empty .ui-icon { font-size: 1.5rem; }
+.inbox-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .inbox-entry {
   display: flex;
   align-items: start;
   gap: 6px;
   padding: 10px;
   border: 1px solid var(--border);
-  border-inline-start: 3px solid var(--border);
+  border-inline-start: 3px solid transparent;
   border-radius: var(--radius-md);
+  background: var(--surface);
 }
-.inbox-entry[data-unread='true'] { border-inline-start-color: var(--accent); background: var(--surface); }
+.inbox-entry[data-unread='true'] {
+  border-inline-start-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 5%, var(--surface));
+}
 .inbox-details { display: grid; flex: 1; min-width: 0; gap: 4px; overflow-wrap: anywhere; }
 .inbox-title { font-weight: 650; }
 .inbox-body { margin: 0; color: var(--foreground-soft); white-space: pre-wrap; }
-.inbox-time, .inbox-links { color: var(--muted); font-size: 0.8125rem; }
-.inbox-links { gap: 12px; }
-.inbox-badge {
-  padding: 1px 7px;
-  border-radius: var(--radius-full);
-  color: var(--muted);
-  background: var(--selection-bg);
-  font-size: 0.75rem;
+.inbox-time { color: var(--muted); font-size: 0.8125rem; }
+.inbox-links { margin-block-start: 4px; }
+.inbox-links .outline-button { height: auto; border-radius: var(--radius-full); }
+.inbox-links .outline-button:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
 }
-.inbox-badge[data-severity='info'] { color: var(--link); }
-.inbox-badge[data-severity='warn'] { color: var(--warning); }
-.inbox-badge[data-severity='urgent'] { color: var(--danger); }
 .inbox-actions { flex: none; }
+.inbox-delete:is(:hover, :focus-visible):not(:disabled) { color: var(--danger); }
 </style>
