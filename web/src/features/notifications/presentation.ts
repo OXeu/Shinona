@@ -10,4 +10,6 @@ export const channelKindLabels = {
   telegram: 'notifications.kindTelegram',
   slack: 'notifications.kindSlack',
   discord: 'notifications.kindDiscord',
+  email_resend: 'notifications.kindResendEmail',
+  email_smtp: 'notifications.kindSmtpEmail',
 } as const

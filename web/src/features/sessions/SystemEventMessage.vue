@@ -30,6 +30,7 @@ const badges = {
   webhook: 'systemMessage.badgeWebhook',
   warning: 'systemMessage.badgeWebhookDestroyed',
   a2a: 'systemMessage.badgeA2A',
+  chatops: 'systemMessage.badgeChatOps',
   schedule: 'systemMessage.badgeSchedule',
   notice: 'systemMessage.badgeNotice',
 } satisfies Record<ReturnType<typeof systemMessageTone>, MessageKey>
@@ -39,6 +40,7 @@ const icon = computed(() => systemMessageIcon(props.system))
 const title = computed(() => {
   const { kind, title, scheduleName, webhookName, caller } = props.system
   if (kind === 'schedule' && scheduleName) return scheduleName
+  if (kind === 'chatops') return title
   return title || webhookName || caller
 })
 const reason = computed(() => {
@@ -150,7 +152,7 @@ const { copy } = useCopyFeedback({
 
 .system-event-card[data-tone='webhook'] { --event-accent: var(--success); }
 .system-event-card[data-tone='warning'] { --event-accent: var(--warning); }
-.system-event-card[data-tone='a2a'] { --event-accent: var(--link); }
+.system-event-card:is([data-tone='a2a'], [data-tone='chatops']) { --event-accent: var(--link); }
 .system-event-card[data-tone='schedule'] { --event-accent: var(--accent); }
 
 .system-event-header,

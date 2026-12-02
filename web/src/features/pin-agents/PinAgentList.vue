@@ -83,6 +83,9 @@ function choose(close: (restoreFocus: boolean) => void, action: PinAgentAction, 
           <UiButton class="menu-item" @click="choose(close, 'webhooks', agent)">
             <UiIcon name="webhook-line" /> {{ t('pinAgents.webhooks.title') }}
           </UiButton>
+          <UiButton class="menu-item" @click="choose(close, 'chatops', agent)">
+            <UiIcon name="chat-1-line" /> {{ t('pinAgents.chatops.title') }}
+          </UiButton>
           <UiButton class="menu-item" @click="choose(close, 'schedules', agent)">
             <UiIcon name="time-line" /> {{ t('schedules.title') }}
           </UiButton>

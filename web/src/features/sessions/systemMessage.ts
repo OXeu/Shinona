@@ -38,22 +38,30 @@ export function systemMessageIcon(msg: SystemMessageData): IconName {
     case 'webhook': return 'webhook-line'
     case 'warning': return 'alarm-warning-line'
     case 'a2a': return 'links-line'
+    case 'chatops': return 'chat-1-line'
     case 'schedule': return 'time-line'
     case 'notice': return 'notification-3-line'
   }
 }
 
-export function systemMessageTone(msg: SystemMessageData): 'webhook' | 'warning' | 'a2a' | 'schedule' | 'notice' {
+export function systemMessageTone(msg: SystemMessageData): 'webhook' | 'warning' | 'a2a' | 'chatops' | 'schedule' | 'notice' {
   switch (msg.kind) {
     case 'webhook': return 'webhook'
     case 'webhook-destroyed': return 'warning'
     case 'a2a': return 'a2a'
+    case 'chatops': return 'chatops'
     case 'schedule': return 'schedule'
     default: return 'notice'
   }
 }
 
 export function systemMessageMetaItems(msg: SystemMessageData, translate: typeof t): string[] {
+  if (msg.kind === 'chatops') {
+    const { source, caller } = msg
+    const provider = chatOpsProvider(source, translate)
+    const sender = caller && translate('systemMessage.chatOpsSender', { sender: caller })
+    return [provider, sender].filter((item): item is string => Boolean(item))
+  }
   const { callCount: count, maxCalls: max } = msg
   let calls: string | undefined
   if (count !== undefined) {
@@ -61,4 +69,13 @@ export function systemMessageMetaItems(msg: SystemMessageData, translate: typeof
   }
   return [msg.method, msg.path, msg.contentType, calls, msg.callerAgentId, msg.taskId]
     .filter((item): item is string => Boolean(item))
+}
+
+function chatOpsProvider(source: string | undefined, translate: typeof t) {
+  switch (source) {
+    case 'telegram': return translate('notifications.kindTelegram')
+    case 'feishu': return translate('notifications.kindFeishu')
+    case 'slack': return translate('notifications.kindSlack')
+    default: return source
+  }
 }

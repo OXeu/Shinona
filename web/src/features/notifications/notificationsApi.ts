@@ -1,12 +1,13 @@
 import { apiJSON } from '../../shared/http'
 
 type NotificationSeverity = 'info' | 'warn' | 'urgent'
+type NotificationChannelKind = 'webhook' | 'feishu' | 'telegram' | 'slack' | 'discord' | 'email_resend' | 'email_smtp'
 
 export interface NotificationChannel {
   id: string
   ownerId: string
   name: string
-  kind: 'webhook' | 'feishu' | 'telegram' | 'slack' | 'discord'
+  kind: NotificationChannelKind
   endpoint: string
   hasSecret: boolean
   target: string

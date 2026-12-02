@@ -1,6 +1,7 @@
 <script lang="ts">
 import { defineAsyncComponent } from 'vue'
 
+const PinAgentChatOpsDialog = defineAsyncComponent(() => import('./PinAgentChatOpsDialog.vue'))
 const PinAgentSchedulesDialog = defineAsyncComponent(() => import('./PinAgentSchedulesDialog.vue'))
 </script>
 
@@ -247,6 +248,11 @@ onScopeDispose(() => {
     v-if="dialogAction === 'webhooks' && currentDialogAgent"
     v-model="dialogOpen"
     :agent="currentDialogAgent"
+  />
+  <PinAgentChatOpsDialog
+    v-if="dialogAction === 'chatops' && currentDialogAgent"
+    v-model="dialogOpen"
+    :agent-id="currentDialogAgent.id"
   />
   <PinAgentSchedulesDialog
     v-if="dialogAction === 'schedules' && currentDialogAgent"

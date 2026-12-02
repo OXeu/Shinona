@@ -40,6 +40,7 @@ test('system message kinds map to the corresponding icon and tone', () => {
     ['webhook', 'webhook-line', 'webhook'],
     ['webhook-destroyed', 'alarm-warning-line', 'warning'],
     ['a2a', 'links-line', 'a2a'],
+    ['chatops', 'chat-1-line', 'chatops'],
     ['notice', 'notification-3-line', 'notice'],
     ['future-kind', 'notification-3-line', 'notice'],
   ]
@@ -62,4 +63,11 @@ test('metadata preserves A2A identifiers and omits absent fields', () => {
   assert.deepEqual(metaItems({ kind: 'a2a', callerAgentId: 'agent-12', taskId: 'task-93' }), ['agent-12', 'task-93'])
   assert.deepEqual(metaItems({ kind: 'notice', method: '' }), [])
   assert.deepEqual(metaItems({ kind: 'webhook', maxCalls: 1 }), [])
+})
+
+test('ChatOps messages show the originating provider and sender ID', () => {
+  assert.deepEqual(metaItems({ kind: 'chatops', source: 'feishu', caller: 'ou_123' }), ['Feishu', 'Sender: ou_123'])
+  assert.deepEqual(metaItems({ kind: 'chatops', source: 'telegram' }), ['Telegram'])
+  assert.deepEqual(metaItems({ kind: 'chatops', source: 'another-im' }), ['another-im'])
+  assert.deepEqual(metaItems({ kind: 'chatops' }), [])
 })

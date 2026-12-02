@@ -16,6 +16,7 @@ import { UiBox, UiButton, UiInline, UiList, UiListItem, UiSection, UiSubheading 
 import { useAsyncAction } from '../../shared/useAsyncAction'
 import NotificationChannelFormDialog from './NotificationChannelFormDialog.vue'
 import NotificationPreferencesPanel from './NotificationPreferencesPanel.vue'
+import WebPushSettingsPanel from './WebPushSettingsPanel.vue'
 
 const { busy, perform } = useAsyncAction('notifications.channelActionFailed')
 const channels = ref<NotificationChannel[]>()
@@ -142,6 +143,7 @@ onMounted(load)
         <UiButton class="secondary-button" @click="load">{{ t('common.retry') }}</UiButton>
       </UiBox>
     </UiSection>
+    <WebPushSettingsPanel />
     <NotificationPreferencesPanel />
     <NotificationChannelFormDialog
       v-if="formOpen"
