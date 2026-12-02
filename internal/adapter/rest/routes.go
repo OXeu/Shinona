@@ -63,9 +63,11 @@ func Register(api *gin.RouterGroup, service *run.Service, services Settings, log
 	api.GET("/sessions", h.sessionList(config.SessionListCacheBytes))
 	api.GET("/sessions/:id/transcript", h.transcript)
 	api.POST("/sessions/:id/transcript", h.syncTranscript)
+	api.GET("/sessions/:id/workspace/raw", h.rawWorkspaceFile)
+	api.GET("/sessions/:id/workspace/archive", h.archiveWorkspace)
+	api.GET("/artifacts/:artifactId/download", h.downloadArtifact)
 
-	// Session lists and transcripts negotiate their own representations so they
-	// can reuse compressed data and stream without another response wrapper.
+	// Session lists, transcripts, and file downloads write their own representations.
 	api = api.Group("", httpserver.Compress)
 	if h.pinAgents != nil {
 		h.registerPinAgentRoutes(api)
@@ -95,6 +97,12 @@ func Register(api *gin.RouterGroup, service *run.Service, services Settings, log
 	api.GET("/sessions/:id/workspace/files", workspaceRoute(h, false, h.WorkspaceDirectory))
 	api.GET("/sessions/:id/workspace/preview", workspaceRoute(h, false, h.WorkspacePreview))
 	api.POST("/sessions/:id/workspace/commits", workspaceRoute(h, true, h.CommitWorkspace))
+	api.PUT("/sessions/:id/workspace/file", endpoint(http.StatusOK, true, h.writeWorkspaceFile))
+	api.POST("/sessions/:id/workspace/upload", h.uploadWorkspaceFiles)
+	api.POST("/sessions/:id/workspace/mkdir", endpoint(http.StatusCreated, true, h.makeWorkspaceDirectory))
+	api.DELETE("/sessions/:id/workspace/file", command(false, h.deleteWorkspaceFile))
+	api.GET("/sessions/:id/artifacts", endpoint(http.StatusOK, false, h.sessionArtifacts))
+	api.GET("/artifacts/:artifactId", endpoint(http.StatusOK, false, h.artifact))
 	api.GET("/sandbox/peek/:peekId", h.PeekSandbox)
 
 	api.GET("/projects", read(h.Projects))

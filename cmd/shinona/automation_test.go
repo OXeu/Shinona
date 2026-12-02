@@ -50,8 +50,10 @@ func TestScheduleNotificationWiring(t *testing.T) {
 	if err != nil || len(notifications) != len(runs) {
 		t.Fatalf("schedule notifications = %+v, %v", notifications, err)
 	}
+	report := "Report ready\n\nArtifacts\n- report.csv (4 bytes)\n  " +
+		app.origin.String() + "/api/v1/artifacts/" + scheduledReportArtifactID + "/download"
 	for i, want := range []struct{ status, source, body string }{
-		{"succeeded", "schedule", "Report ready"},
+		{"succeeded", "schedule", report},
 		{"silenced", "agent", "No anomalies"},
 	} {
 		record := runs[i]
@@ -74,6 +76,8 @@ type automationTurnRunner struct {
 	service *run.Service
 }
 
+const scheduledReportArtifactID = "scheduled-report"
+
 func (r automationTurnRunner) CreateSession(ctx context.Context, owner, project string) (run.Session, error) {
 	return r.service.CreateSession(ctx, owner, project)
 }
@@ -90,13 +94,16 @@ func (r automationTurnRunner) SubmitSystem(
 	if len(tools) != 2 || tools[0].Name != "schedule" || tools[1].Name != "notify" {
 		return run.Run{}, fmt.Errorf("unexpected isolated turn tools: %v", tools)
 	}
+	turn := run.Run{ID: newUUIDString(), Status: run.Succeeded, Output: "Report ready"}
 	if prompt == "Quiet check" {
 		_, err := tools[1].Execute(ctx, map[string]any{"action": "silence", "reason": "No anomalies"})
-		if err != nil {
-			return run.Run{}, err
-		}
+		return turn, err
 	}
-	return run.Run{ID: newUUIDString(), Status: run.Succeeded, Output: "Report ready"}, nil
+	_, err = r.service.CreateArtifact(ctx, run.Artifact{
+		ID: scheduledReportArtifactID, OwnerID: owner, SessionID: session, TurnID: turn.ID,
+		Path: "report.csv", Name: "report.csv", MediaType: "text/csv", SizeBytes: 4, Persisted: true,
+	}, []byte("a,b\n"))
+	return turn, err
 }
 
 func (r automationTurnRunner) WaitRun(context.Context, string, string, string) (run.Run, error) {

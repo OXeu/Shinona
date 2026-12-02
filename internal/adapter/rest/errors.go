@@ -38,6 +38,9 @@ var apiErrors = []errorRule{
 	{run.ErrQueueFull, "QUEUE_FULL", http.StatusConflict},
 	{run.ErrInvalidTitle, "INVALID_SESSION_TITLE", http.StatusBadRequest},
 	{run.ErrSession, "SESSION_NOT_FOUND", http.StatusNotFound},
+	{run.ErrArtifactNotFound, "ARTIFACT_NOT_FOUND", http.StatusNotFound},
+	{run.ErrArtifactExpired, "ARTIFACT_EXPIRED", http.StatusGone},
+	{run.ErrArtifactInvalid, "ARTIFACT_INVALID", http.StatusBadRequest},
 	{run.ErrProjectName, "INVALID_PROJECT_NAME", http.StatusBadRequest},
 	{run.ErrProjectExists, "PROJECT_NAME_EXISTS", http.StatusConflict},
 	{run.ErrProject, "PROJECT_NOT_FOUND", http.StatusNotFound},
@@ -71,6 +74,8 @@ var workspaceErrors = []errorRule{
 	workspaceBusyRule,
 	{workspace.ErrRepository, "WORKSPACE_NO_REPOSITORY", http.StatusBadRequest},
 	{workspace.ErrPath, "WORKSPACE_INVALID_PATH", http.StatusBadRequest},
+	{workspace.ErrTooLarge, "FILE_TOO_LARGE", http.StatusRequestEntityTooLarge},
+	{workspace.ErrArchive, "INVALID_ARCHIVE", http.StatusBadRequest},
 	{workspace.ErrBinary, "WORKSPACE_BINARY_FILE", http.StatusBadRequest},
 	{workspace.ErrCommit, "WORKSPACE_COMMIT_FAILED", http.StatusBadRequest},
 }

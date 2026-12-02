@@ -86,7 +86,7 @@ func (r *runtime) pinAgentServices(ctx context.Context, store *sqlstore.PinAgent
 	}
 	notifications := &notify.Service{Agents: store, Channels: store, Notifications: store, Origin: r.origin.String}
 	schedules := &schedule.Service{
-		Agents: store, Schedules: store, Runs: store, Runner: runs, Notifier: scheduleNotifier{notifications},
+		Agents: store, Schedules: store, Runs: store, Runner: runs, Artifacts: runs, Notifier: scheduleNotifier{notifications},
 		Lifetime: ctx, Logger: logger,
 	}
 	notifications.OnSilence = func(ctx context.Context, notice pinagent.Notification) error {
