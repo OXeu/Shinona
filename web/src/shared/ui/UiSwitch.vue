@@ -8,6 +8,7 @@ defineProps<{
   description?: string
   disabled?: boolean
   compact?: boolean
+  bare?: boolean
 }>()
 
 const modelValue = defineModel<boolean>({ required: true })
@@ -19,17 +20,19 @@ const descriptionId = useId()
     type="button"
     role="switch"
     class="ui-switch"
-    :class="{ 'ui-switch--compact': compact }"
+    :class="{ 'ui-switch--compact': compact, 'ui-switch--bare': bare }"
     :aria-label="label"
+    :title="bare ? label : undefined"
     :aria-describedby="description ? descriptionId : undefined"
     :aria-checked="modelValue"
     :disabled="disabled"
     @click="modelValue = !modelValue"
   >
-    <span class="ui-switch-text">
+    <span v-if="!bare" class="ui-switch-text">
       <span>{{ label }}</span>
       <span v-if="description" :id="descriptionId" class="ui-switch-description">{{ description }}</span>
     </span>
+    <span v-else-if="description" :id="descriptionId" hidden>{{ description }}</span>
     <span class="ui-switch-track" aria-hidden="true">
       <span class="ui-switch-thumb">
         <UiIcon :name="modelValue ? 'check-line' : 'subtract-line'" />
@@ -57,6 +60,14 @@ const descriptionId = useId()
   min-height: 32px;
   padding: 4px 8px;
   font-size: 0.875rem;
+}
+
+.ui-switch--bare {
+  width: auto;
+  min-height: 28px;
+  padding: 2px;
+  gap: 0;
+  border-radius: var(--radius-full);
 }
 
 .ui-switch:hover:not(:disabled) { background: var(--sidebar-bg); }
