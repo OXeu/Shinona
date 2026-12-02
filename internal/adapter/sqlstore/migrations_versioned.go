@@ -37,6 +37,10 @@ func migrateSnapshotTables(db *gorm.DB, dialect schema.Dialect) error {
 	return migrateTables(db, dialect, schema.SnapshotTables)
 }
 
+func migrateChatOpsTables(db *gorm.DB, dialect schema.Dialect) error {
+	return migrateTables(db, dialect, schema.ChatOpsTables)
+}
+
 func migrateVersioned(db *gorm.DB, migrations []func(*gorm.DB) error, createTable string) error {
 	return db.Connection(func(conn *gorm.DB) (err error) {
 		unlock, err := acquireMigrationLock(conn)

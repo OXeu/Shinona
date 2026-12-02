@@ -296,4 +296,4 @@ var Tables = slices.Concat([]Table{
 		},
 		PrimaryKey: []string{"id"},
 	},
-}, PinAgentTables, PinAgentTargetTables, AutomationTables, ArtifactTables, SnapshotTables)
+}, PinAgentTables, PinAgentTargetTables, AutomationTables, ArtifactTables, SnapshotTables, ChatOpsTables)

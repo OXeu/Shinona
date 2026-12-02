@@ -17,7 +17,7 @@ func TestPinAgentVersion7Migration(t *testing.T) {
 	ctx := t.Context()
 	dsn := dbtest.EmptyDSN(t)
 	tables := slices.Concat(schema.PinAgentTables, schema.PinAgentTargetTables)
-	preparePinAgentMigration(t, dsn, 6, slices.Concat(tables, schema.AutomationTables), func(old *Database) {
+	preparePinAgentMigration(t, dsn, 6, slices.Concat(tables, schema.AutomationTables, schema.ChatOpsTables), func(old *Database) {
 		seedAccounts(t, old, pinOwner)
 		newSession(t, old, pinOwner, "legacy")
 	})
