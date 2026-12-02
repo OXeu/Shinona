@@ -74,6 +74,9 @@ func Register(api *gin.RouterGroup, service *run.Service, services Settings, log
 	api = api.Group("", httpserver.Compress)
 	if h.pinAgents != nil {
 		h.registerPinAgentRoutes(api)
+		if h.pinAgents.ChatOps != nil {
+			h.registerChatOpsRoutes(api.Group("/pin-agents/:id/chatops"))
+		}
 		if h.pinAgents.Notifications != nil {
 			h.registerNotificationRoutes(api)
 		}

@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"net/mail"
 	"net/netip"
 	"net/url"
 	"os"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/OXeu/shinona/internal/adapter/e2b"
 	"github.com/OXeu/shinona/internal/adapter/httpauth"
+	"github.com/OXeu/shinona/internal/adapter/notify"
 	"github.com/OXeu/shinona/internal/adapter/oidc"
 	"github.com/OXeu/shinona/internal/adapter/preview"
 	"github.com/OXeu/shinona/internal/adapter/rest"
@@ -149,6 +151,54 @@ func configuredPreview(e environment) (previewSettings, error) {
 		config.disableWS = disableWS
 	}
 	return config, nil
+}
+
+type pinAgentSettings struct {
+	enableLongPoll  bool
+	vapidPublicKey  string
+	vapidPrivateKey string
+	vapidSubject    string
+}
+
+func configuredPinAgents(e environment) (pinAgentSettings, error) {
+	const publicEnv, privateEnv = "SHINONA_VAPID_PUBLIC_KEY", "SHINONA_VAPID_PRIVATE_KEY"
+	longPoll, err := strconv.ParseBool(cmp.Or(strings.TrimSpace(e.value("SHINONA_CHATOPS_ENABLE_LONG_POLL", "")), "false"))
+	if err != nil {
+		return pinAgentSettings{}, errors.New("SHINONA_CHATOPS_ENABLE_LONG_POLL must be a boolean")
+	}
+	publicKey := strings.TrimSpace(e.value(publicEnv, ""))
+	privateKey := strings.TrimSpace(e.value(privateEnv, ""))
+	if (publicKey == "") != (privateKey == "") {
+		return pinAgentSettings{}, fmt.Errorf("%s and %s must be set together", publicEnv, privateEnv)
+	}
+	if publicKey != "" {
+		if err := notify.ValidateVAPIDKeys(publicKey, privateKey); err != nil {
+			return pinAgentSettings{}, fmt.Errorf("%s and %s: %w", publicEnv, privateEnv, err)
+		}
+	}
+	subject := cmp.Or(strings.TrimSpace(e.value("SHINONA_VAPID_SUBJECT", "")), "mailto:shinona@localhost")
+	if !validVAPIDSubject(subject) {
+		return pinAgentSettings{}, errors.New("SHINONA_VAPID_SUBJECT must be a mailto: or HTTPS URL")
+	}
+	return pinAgentSettings{
+		enableLongPoll: longPoll, vapidPublicKey: publicKey, vapidPrivateKey: privateKey, vapidSubject: subject,
+	}, nil
+}
+
+func validVAPIDSubject(subject string) bool {
+	uri, err := url.Parse(subject)
+	if err != nil {
+		return false
+	}
+	switch uri.Scheme {
+	case "mailto":
+		address, err := mail.ParseAddress(uri.Opaque)
+		return err == nil && address.Address == uri.Opaque
+	case "https":
+		return uri.Hostname() != "" && uri.User == nil
+	default:
+		return false
+	}
 }
 
 func cacheBudget(e environment, key string, fallbackBytes int) (int, error) {

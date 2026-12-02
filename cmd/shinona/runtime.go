@@ -30,6 +30,7 @@ type runtime struct {
 	*mcpRuntime
 	*sshRuntime
 	webhookOrigin *url.URL
+	pinSettings   pinAgentSettings
 }
 
 func (r *runtime) restSettings() rest.Settings {
@@ -75,6 +76,10 @@ func closeApplicationDatabase(logger *slog.Logger, database *sqlstore.Database) 
 func newRuntime(ctx context.Context, repo runtimeRepository, workspaces e2b.WorkspaceStore, environment environment,
 	workspaceCleanup time.Duration,
 ) (*runtime, error) {
+	pins, err := configuredPinAgents(environment)
+	if err != nil {
+		return nil, err
+	}
 	origin, err := webOrigin(environment.value("SHINONA_WEB_ORIGIN", "http://127.0.0.1:5173"))
 	if err != nil {
 		return nil, err
@@ -111,6 +116,6 @@ func newRuntime(ctx context.Context, repo runtimeRepository, workspaces e2b.Work
 	}
 	return &runtime{
 		instanceSettings: instance, modelRuntime: models, mcpRuntime: mcpSettings, sshRuntime: sshSettings,
-		webhookOrigin: webhookOrigin,
+		webhookOrigin: webhookOrigin, pinSettings: pins,
 	}, nil
 }

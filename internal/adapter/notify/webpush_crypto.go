@@ -41,22 +41,36 @@ func GenerateVAPIDKeys() (publicKeyB64URL, privateKeyB64URL string, err error) {
 	return base64.RawURLEncoding.EncodeToString(key.PublicKey().Bytes()), base64.RawURLEncoding.EncodeToString(key.Bytes()), nil
 }
 
-func vapidAuthorization(endpoint *url.URL, publicKey, privateKey, subject string, now time.Time) (string, error) {
+// ValidateVAPIDKeys checks that the base64url keys form a matching P-256 pair.
+func ValidateVAPIDKeys(publicKey, privateKey string) error {
+	_, _, err := parseVAPIDKeys(publicKey, privateKey)
+	return err
+}
+
+func parseVAPIDKeys(publicKey, privateKey string) (*ecdsa.PrivateKey, []byte, error) {
 	scalar, err := decodeWebPushKey(privateKey, 32)
 	if err != nil {
-		return "", errors.New("invalid VAPID private key")
+		return nil, nil, errors.New("invalid VAPID private key")
 	}
 	key, err := ecdsa.ParseRawPrivateKey(elliptic.P256(), scalar)
 	if err != nil {
-		return "", errors.New("invalid VAPID private key")
+		return nil, nil, errors.New("invalid VAPID private key")
 	}
 	public, err := decodeWebPushKey(publicKey, webPushPublicSize)
 	if err != nil {
-		return "", errors.New("invalid VAPID public key")
+		return nil, nil, errors.New("invalid VAPID public key")
 	}
 	expected, err := key.PublicKey.Bytes()
 	if err != nil || !bytes.Equal(public, expected) {
-		return "", errors.New("VAPID public key does not match the private key")
+		return nil, nil, errors.New("VAPID public key does not match the private key")
+	}
+	return key, public, nil
+}
+
+func vapidAuthorization(endpoint *url.URL, publicKey, privateKey, subject string, now time.Time) (string, error) {
+	key, public, err := parseVAPIDKeys(publicKey, privateKey)
+	if err != nil {
+		return "", err
 	}
 	claims, err := json.Marshal(struct {
 		Audience   string `json:"aud"`

@@ -18,6 +18,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/OXeu/shinona/internal/adapter/a2a"
+	"github.com/OXeu/shinona/internal/adapter/chatops"
 	"github.com/OXeu/shinona/internal/adapter/httpauth"
 	"github.com/OXeu/shinona/internal/adapter/httpserver"
 	"github.com/OXeu/shinona/internal/adapter/preview"
@@ -156,6 +157,11 @@ func serveHTTP(ctx context.Context, logger *slog.Logger, environment environment
 		defer close(scheduleDone)
 		routesConfig.PinAgents.Schedules.Serve(lifetime)
 	}()
+	chatopsDone := make(chan struct{})
+	go func() {
+		defer close(chatopsDone)
+		routesConfig.PinAgents.ChatOps.Serve(lifetime)
+	}()
 	// Keep other routes' write deadline when workspace limits are lowered.
 	writeWindow := max(run.DefaultWorkspaceTimeouts().Lifecycle, max(workspace.Operation, workspace.Lifecycle)+workspace.Cleanup)
 	server := &http.Server{
@@ -181,6 +187,7 @@ func serveHTTP(ctx context.Context, logger *slog.Logger, environment environment
 		server: server, serverDone: serverDone, serving: serving, serveErr: serveErr,
 		workerDone: workerDone, webhookDone: webhookDone, a2a: routesConfig.PinAgents.A2A, workspace: workspace, service: service,
 		scheduleDone: scheduleDone, schedules: routesConfig.PinAgents.Schedules,
+		chatopsDone: chatopsDone, chatops: routesConfig.PinAgents.ChatOps,
 	})
 }
 
@@ -192,8 +199,10 @@ type shutdownTargets struct {
 	workerDone   chan struct{}
 	webhookDone  <-chan struct{}
 	scheduleDone <-chan struct{}
+	chatopsDone  <-chan struct{}
 	a2a          *a2a.Service
 	schedules    *schedule.Service
+	chatops      *chatops.Service
 	workspace    run.WorkspaceTimeouts
 	service      *run.Service
 }
@@ -221,6 +230,8 @@ func shutdownAll(ctx context.Context, logger *slog.Logger, targets shutdownTarge
 	<-targets.webhookDone
 	<-targets.scheduleDone
 	targets.schedules.Wait()
+	<-targets.chatopsDone
+	targets.chatops.Wait()
 	return errors.Join(ignoreServerClosed(serveErr), httpErr, terminalErr, workerErr)
 }
 
@@ -259,6 +270,9 @@ func newAPIRouter(ctx context.Context, service *run.Service, settings rest.Setti
 		}
 		if pins.Webhooks != nil {
 			pins.Webhooks.Routes(router)
+		}
+		if pins.ChatOps != nil {
+			pins.ChatOps.Routes(router)
 		}
 	}
 	if previews := routesConfig.Preview; previews != nil {

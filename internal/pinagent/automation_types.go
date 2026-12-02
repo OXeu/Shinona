@@ -49,7 +49,7 @@ type NotificationChannel struct {
 	ID         string     `json:"id"`
 	OwnerID    string     `json:"ownerId"`
 	Name       string     `json:"name"`
-	Kind       string     `json:"kind"` // "webhook", "feishu", "telegram", "slack", "discord". Reserved "email_smtp" and "email_resend".
+	Kind       string     `json:"kind"` // "webhook", "feishu", "telegram", "slack", "discord", "email_smtp", or "email_resend".
 	Endpoint   string     `json:"endpoint"`
 	Secret     string     `json:"-"`
 	HasSecret  bool       `json:"hasSecret"`

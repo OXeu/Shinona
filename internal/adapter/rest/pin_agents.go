@@ -11,6 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/OXeu/shinona/internal/adapter/a2a"
+	"github.com/OXeu/shinona/internal/adapter/chatops"
 	"github.com/OXeu/shinona/internal/adapter/notify"
 	"github.com/OXeu/shinona/internal/adapter/schedule"
 	"github.com/OXeu/shinona/internal/adapter/webhook"
@@ -25,6 +26,7 @@ type PinAgentServices struct {
 	Webhooks      *webhook.Service
 	Schedules     *schedule.Service
 	Notifications *notify.Service
+	ChatOps       *chatops.Service
 }
 
 func (r *handler) registerPinAgentRoutes(api *gin.RouterGroup) {

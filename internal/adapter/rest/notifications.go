@@ -20,6 +20,11 @@ func (r *handler) registerNotificationRoutes(api *gin.RouterGroup) {
 	api.POST("/notifications/channels/:channelId/test", endpoint(http.StatusOK, false, r.testNotificationChannel))
 	api.GET("/notifications/preferences", read(r.notificationPreferences))
 	api.PUT("/notifications/preferences", endpoint(http.StatusOK, true, r.saveNotificationPreferences))
+	api.GET("/notifications/web-push", read(r.webPushStatus))
+	api.POST("/notifications/web-push/subscriptions", endpoint(http.StatusCreated, true, r.subscribeWebPush))
+	api.POST("/notifications/web-push/unsubscribe", command(true, r.unsubscribeWebPush))
+	api.DELETE("/notifications/web-push/subscriptions/:subscriptionId", command(false, r.deleteWebPushSubscription))
+	api.POST("/notifications/web-push/test", command(false, r.testWebPush))
 	api.GET("/notifications", endpoint(http.StatusOK, false, r.listNotifications))
 	api.POST("/notifications/:notificationId/read", command(false, r.markNotificationRead))
 	api.POST("/notifications/read-all", command(false, r.markAllNotificationsRead))
@@ -116,6 +121,36 @@ func (r *handler) saveNotificationPreferences(ctx context.Context, args struct {
 		Timezone: args.Timezone, MinExternalSeverity: args.MinExternalSeverity,
 	})
 	return notificationPreferencesResponse{Preferences: prefs}, r.apiError(err)
+}
+
+type webPushSubscriptionResponse struct {
+	Subscription pinagent.WebPushSubscription `json:"subscription"`
+}
+
+func (r *handler) webPushStatus(ctx context.Context) (notify.WebPushStatus, error) {
+	status, err := r.pinAgents.Notifications.WebPushStatus(ctx, auth.CurrentUser(ctx).ID)
+	return status, r.apiError(err)
+}
+
+func (r *handler) subscribeWebPush(ctx context.Context, input notify.SubscribeWebPushInput) (webPushSubscriptionResponse, error) {
+	subscription, err := r.pinAgents.Notifications.SubscribeWebPush(ctx, auth.CurrentUser(ctx).ID, input)
+	return webPushSubscriptionResponse{Subscription: subscription}, r.apiError(err)
+}
+
+func (r *handler) unsubscribeWebPush(ctx context.Context, args struct {
+	Endpoint string `json:"endpoint"`
+}) error {
+	return r.apiError(r.pinAgents.Notifications.UnsubscribeWebPush(ctx, auth.CurrentUser(ctx).ID, args.Endpoint))
+}
+
+func (r *handler) deleteWebPushSubscription(ctx context.Context, args struct {
+	ID string `uri:"subscriptionId" json:"-"`
+}) error {
+	return r.apiError(r.pinAgents.Notifications.DeleteWebPushSubscription(ctx, auth.CurrentUser(ctx).ID, args.ID))
+}
+
+func (r *handler) testWebPush(ctx context.Context, _ struct{}) error {
+	return r.apiError(r.pinAgents.Notifications.TestWebPush(ctx, auth.CurrentUser(ctx).ID))
 }
 
 func (r *handler) listNotifications(ctx context.Context, args struct {

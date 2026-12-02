@@ -33,6 +33,7 @@ type pinAgentRESTFixture struct {
 	db     *sqlstore.Database
 	router *gin.Engine
 	a2a    *a2a.Service
+	pins   *PinAgentServices
 	tokens map[string]string
 }
 
@@ -73,7 +74,7 @@ func newPinAgentRESTFixture(t *testing.T) pinAgentRESTFixture {
 	config.PinAgents = &PinAgentServices{Agents: pinagent.Service{Store: store, NewID: newID}, A2A: agents, Webhooks: hooks}
 	addAutomationRESTServices(t, config.PinAgents, store, service, logger)
 	Register(router.Group(Prefix, authHandler.RequireGinUser), service, fixtureSettings(), logger, config)
-	return pinAgentRESTFixture{db: db, router: router, a2a: agents, tokens: tokens}
+	return pinAgentRESTFixture{db: db, router: router, a2a: agents, pins: config.PinAgents, tokens: tokens}
 }
 
 func (f pinAgentRESTFixture) request(

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/OXeu/shinona/internal/adapter/a2a"
+	"github.com/OXeu/shinona/internal/adapter/chatops"
 	"github.com/OXeu/shinona/internal/adapter/notify"
 	"github.com/OXeu/shinona/internal/adapter/pigo"
 	"github.com/OXeu/shinona/internal/adapter/rest"
@@ -84,7 +85,15 @@ func (r *runtime) pinAgentServices(ctx context.Context, store *sqlstore.PinAgent
 	hooks := &webhook.Service{
 		Agents: store, Webhooks: store, Submitter: runs, Origin: r.webhookOrigin.String, Logger: logger,
 	}
-	notifications := &notify.Service{Agents: store, Channels: store, Notifications: store, Origin: r.origin.String}
+	chat := &chatops.Service{
+		Agents: store, Channels: store, Runner: runs, Origin: r.webhookOrigin.String,
+		EnableLongPoll: r.pinSettings.enableLongPoll, Lifetime: ctx, Logger: logger,
+	}
+	notifications := &notify.Service{
+		Agents: store, Channels: store, Notifications: store, WebPush: store, Origin: r.origin.String,
+		VAPIDPublicKey: r.pinSettings.vapidPublicKey, VAPIDPrivateKey: r.pinSettings.vapidPrivateKey,
+		VAPIDSubject: r.pinSettings.vapidSubject,
+	}
 	schedules := &schedule.Service{
 		Agents: store, Schedules: store, Runs: store, Runner: runs, Artifacts: runs, Notifier: scheduleNotifier{notifications},
 		Lifetime: ctx, Logger: logger,
@@ -100,7 +109,7 @@ func (r *runtime) pinAgentServices(ctx context.Context, store *sqlstore.PinAgent
 	}
 	return &rest.PinAgentServices{
 		Agents: pinagent.Service{Store: store, NewID: newUUIDString}, A2A: agents, Webhooks: hooks,
-		Schedules: schedules, Notifications: notifications,
+		Schedules: schedules, Notifications: notifications, ChatOps: chat,
 	}
 }
 

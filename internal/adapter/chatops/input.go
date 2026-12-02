@@ -19,32 +19,32 @@ const (
 )
 
 type CreateInput struct {
-	Name               string
-	Provider           string
-	TransportMode      string
-	BotToken           string
-	SigningSecret      string
-	AppID              string
-	AllowedUsers       []string
-	AllowedChats       []string
-	AdminUsers         []string
-	PermissionOverride string
-	Enabled            *bool
+	Name               string   `json:"name"`
+	Provider           string   `json:"provider"`
+	TransportMode      string   `json:"transportMode"`
+	BotToken           string   `json:"botToken"`
+	SigningSecret      string   `json:"signingSecret"`
+	AppID              string   `json:"appId"`
+	AllowedUsers       []string `json:"allowedUsers"`
+	AllowedChats       []string `json:"allowedChats"`
+	AdminUsers         []string `json:"adminUsers"`
+	PermissionOverride string   `json:"permissionOverride"`
+	Enabled            *bool    `json:"enabled"`
 }
 
 type UpdateInput struct {
-	Name               *string
-	Provider           *string
-	TransportMode      *string
-	BotToken           *string
-	SigningSecret      *string
-	ClearSigningSecret bool
-	AppID              *string
-	AllowedUsers       *[]string
-	AllowedChats       *[]string
-	AdminUsers         *[]string
-	PermissionOverride *string
-	Enabled            *bool
+	Name               *string   `json:"name"`
+	Provider           *string   `json:"provider"`
+	TransportMode      *string   `json:"transportMode"`
+	BotToken           *string   `json:"botToken"`
+	SigningSecret      *string   `json:"signingSecret"`
+	ClearSigningSecret bool      `json:"clearSigningSecret"`
+	AppID              *string   `json:"appId"`
+	AllowedUsers       *[]string `json:"allowedUsers"`
+	AllowedChats       *[]string `json:"allowedChats"`
+	AdminUsers         *[]string `json:"adminUsers"`
+	PermissionOverride *string   `json:"permissionOverride"`
+	Enabled            *bool     `json:"enabled"`
 }
 
 type IssuedChannel struct {

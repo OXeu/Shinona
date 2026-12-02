@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/OXeu/shinona/internal/adapter/chatops"
 	"github.com/OXeu/shinona/internal/adapter/notify"
 	"github.com/OXeu/shinona/internal/adapter/schedule"
 	"github.com/OXeu/shinona/internal/adapter/sqlstore"
@@ -21,7 +22,12 @@ func addAutomationRESTServices(
 ) {
 	t.Helper()
 	pins.Schedules = &schedule.Service{Agents: store, Schedules: store, Runs: store, Runner: runs, Lifetime: t.Context(), Logger: logger}
-	pins.Notifications = &notify.Service{Agents: store, Channels: store, Notifications: store, AllowPrivateEndpoints: true}
+	pins.Notifications = &notify.Service{
+		Agents: store, Channels: store, Notifications: store, WebPush: store, AllowPrivateEndpoints: true,
+	}
+	pins.ChatOps = &chatops.Service{
+		Agents: store, Channels: store, Runner: runs, Origin: func() string { return pinWebhookOrigin }, Lifetime: t.Context(), Logger: logger,
+	}
 	t.Cleanup(pins.Schedules.Wait)
 }
 
