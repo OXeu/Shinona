@@ -7,6 +7,16 @@ import zhCN from '../src/shared/i18n/locales/zh_CN.json'
 import zhHK from '../src/shared/i18n/locales/zh_HK.json'
 
 const catalogs: Record<string, string>[] = [en, zhCN, zhHK]
+const forwardingKeys = [
+  'portPreview.heading',
+  'portPreview.detectedPorts',
+  'portPreview.manual',
+  'portPreview.copyUrl',
+  'portPreview.copiedUrl',
+  'portPreview.copyFailed',
+  'portPreview.mode.direct_proxy',
+]
+const removedKeys = ['portPreview.frame', 'portPreview.go', 'portPreview.reload', 'portPreview.mode.sandboxed_proxy']
 const errors = [
   ['INVALID_PREVIEW_PORT', 'portPreview.invalidPort'],
   ['PREVIEW_UNSUPPORTED', 'portPreview.unsupported'],
@@ -32,7 +42,10 @@ it('has matching preview and snapshot keys and placeholders in all three catalog
       expect(catalog[key]?.trim()).toBeTruthy()
       expect(placeholders(catalog[key])).toEqual(placeholders(catalogs[0]?.[key]))
     }
-    expect(placeholders(catalog['portPreview.frame'])).toEqual(['{port}'])
+    for (const key of forwardingKeys) expect(catalog[key]?.trim()).toBeTruthy()
+    for (const key of removedKeys) expect(catalog).not.toHaveProperty(key)
+    expect(placeholders(catalog['portPreview.forwardPort'])).toEqual(['{port}'])
+    expect(placeholders(catalog['portPreview.openPort'])).toEqual(['{port}'])
     expect(placeholders(catalog['snapshots.confirmApply'])).toEqual(['{name}'])
     expect(placeholders(catalog['snapshots.confirmDelete'])).toEqual(['{name}'])
   }

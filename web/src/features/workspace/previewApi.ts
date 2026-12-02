@@ -8,7 +8,7 @@ export interface ListeningPort {
 }
 
 export interface PreviewAccess {
-  mode: 'isolated_origin' | 'e2b_native' | 'sandboxed_proxy'
+  mode: 'isolated_origin' | 'e2b_native' | 'direct_proxy'
   url: string
   port: number
   expiresAt?: string

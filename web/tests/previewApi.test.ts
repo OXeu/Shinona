@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 
 import { listPreviewPorts, requestPreviewAccess } from '../src/features/workspace/previewApi'
+import type { PreviewAccess } from '../src/features/workspace/previewApi'
 import { HttpError } from '../src/shared/http'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -10,16 +11,16 @@ it('lists ports and requests access using the session preview contract', async (
   vi.stubGlobal('fetch', request)
   const { signal } = new AbortController()
   const ports = [{ port: 5173, address: '0.0.0.0', protocol: 'tcp', process: 'node' }]
-  const access = {
-    mode: 'isolated_origin', url: 'https://preview.example.test/', port: 5173, expiresAt: '2026-12-03T08:00:00Z',
+  const access: PreviewAccess = {
+    mode: 'direct_proxy', url: '/api/preview/v1/sessions/team%20session/ports/5173/', port: 5173,
   }
   request.mockResolvedValueOnce(Response.json({ ports })).mockResolvedValueOnce(Response.json({ access }))
 
-  await expect(listPreviewPorts('team/session', signal)).resolves.toEqual({ ports })
-  await expect(requestPreviewAccess('team/session', 5173, signal)).resolves.toEqual({ access })
+  await expect(listPreviewPorts('team session', signal)).resolves.toEqual({ ports })
+  await expect(requestPreviewAccess('team session', 5173, signal)).resolves.toEqual({ access })
   expect(request.mock.calls.map(([url, init]) => [url, init.method, init.body, init.signal])).toEqual([
-    ['/api/v1/sessions/team%2Fsession/preview/ports', 'GET', undefined, signal],
-    ['/api/v1/sessions/team%2Fsession/preview/access', 'POST', JSON.stringify({ port: 5173 }), signal],
+    ['/api/v1/sessions/team%20session/preview/ports', 'GET', undefined, signal],
+    ['/api/v1/sessions/team%20session/preview/access', 'POST', JSON.stringify({ port: 5173 }), signal],
   ])
 })
 

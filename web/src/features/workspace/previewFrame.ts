@@ -1,8 +1,8 @@
-import { decodeBase64, encodeBase64 } from '../../shared/base64'
 import type { PreviewAccess } from './previewApi'
 
-const strictSandbox = 'allow-scripts allow-forms allow-downloads allow-popups'
-const encodedSeparator = /%2f|%5c/i
+const proxyPrefix = '/api/preview/v1/'
+const invalidPathCharacter = /[\\\t\n\r]|%2f|%5c/i
+const absoluteHTTP = /^https?:\/\/[^/]/i
 
 function parseURL(input: string, base: string) {
   try {
@@ -13,25 +13,27 @@ function parseURL(input: string, base: string) {
 }
 
 function accessLocation(mode: PreviewAccess['mode'], accessUrl: string, appOrigin: string) {
-  if (!accessUrl) return
-  const url = parseURL(accessUrl, appOrigin)
-  if (!url || !['https:', 'http:'].includes(url.protocol) || url.username || url.password) return
+  const location = accessUrl.trim()
+  const absolute = absoluteHTTP.test(location)
+  const relative = mode === 'direct_proxy' && location.startsWith('/') && !location.startsWith('//')
+  if ((!absolute && !relative) || /[\\\t\n\r]/.test(location.split(/[?#]/, 1)[0] ?? '')) return
+  const url = parseURL(location, appOrigin)
+  if (!url || (url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password) return
 
-  if (mode === 'sandboxed_proxy') {
-    if (url.origin !== appOrigin || url.pathname.startsWith('/api/preview/v1/') && !encodedSeparator.test(url.pathname)) return url
+  if (mode === 'direct_proxy') {
+    if (url.origin === appOrigin && url.pathname.startsWith(proxyPrefix) && !invalidPathCharacter.test(url.pathname)) return url
   }
   if ((mode === 'isolated_origin' || mode === 'e2b_native') && url.origin !== appOrigin) return url
 }
 
-export function previewFrame(mode: PreviewAccess['mode'], accessUrl: string, input: string, appOrigin: string) {
+export function previewTargetUrl(mode: PreviewAccess['mode'], accessUrl: string, input: string, appOrigin: string): string | undefined {
   const url = accessLocation(mode, accessUrl, appOrigin)
   if (!url) return
-  const path = input.trim() || '/'
-  if (!path.startsWith('/') || path.startsWith('//')) return
-  const pathOnly = path.split(/[?#]/, 1)[0] ?? ''
-  if (pathOnly.includes('\\')) return
+  const suffix = input.trim()
+  const path = /^[?#]/.test(suffix) ? '/' + suffix : suffix || '/'
+  if (!path.startsWith('/') || path.startsWith('//') || invalidPathCharacter.test(path.split(/[?#]/, 1)[0] ?? '')) return
   const target = parseURL(path, appOrigin)
-  if (!target || target.origin !== appOrigin || encodedSeparator.test(target.pathname)) return
+  if (!target || target.origin !== appOrigin) return
 
   // Keep the access URL's path prefix and signed query parameters.
   if (target.pathname !== '/') url.pathname = url.pathname.replace(/\/$/, '') + target.pathname
@@ -41,22 +43,5 @@ export function previewFrame(mode: PreviewAccess['mode'], accessUrl: string, inp
   }
   if (target.hash) url.hash = target.hash
 
-  return {
-    url: url.href,
-    sandbox: mode === 'sandboxed_proxy' ? strictSandbox : strictSandbox + ' allow-same-origin',
-  }
-}
-
-export function previewTabFragment(url: string) {
-  // Keep the signed URL's percent escapes intact through router fragment decoding.
-  return '#' + encodeBase64(new TextEncoder().encode(url))
-}
-
-export function previewFrameFromFragment(fragment: string, appOrigin: string) {
-  try {
-    const url = new TextDecoder().decode(decodeBase64(fragment.slice(1)))
-    return previewFrame('sandboxed_proxy', url, '/', appOrigin)
-  } catch {
-    return undefined
-  }
+  return url.href
 }
