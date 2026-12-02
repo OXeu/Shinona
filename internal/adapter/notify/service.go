@@ -4,10 +4,13 @@ package notify
 import (
 	"cmp"
 	"context"
+	"crypto/x509"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 	"uuid"
 
@@ -32,6 +35,10 @@ type Service struct {
 	Channels              pinagent.NotificationChannelStore
 	Notifications         pinagent.NotificationStore
 	Agents                AgentLookup
+	WebPush               pinagent.WebPushStore
+	VAPIDPublicKey        string
+	VAPIDPrivateKey       string `json:"-"`
+	VAPIDSubject          string
 	AllowPrivateEndpoints bool
 	Origin                func() string
 	Now                   func() time.Time
@@ -39,6 +46,10 @@ type Service struct {
 	// OnSilence runs after the in-app audit entry is saved.
 	OnSilence func(ctx context.Context, notification pinagent.Notification) error
 
+	// SMTPDialContext optionally overrides the SMTP dialer when private endpoints are allowed.
+	SMTPDialContext func(ctx context.Context, network, address string) (net.Conn, error)
+
+	smtpTLSRoots   *x509.CertPool
 	channelChanges keylock.Locks[channelKey]
 }
 
@@ -111,8 +122,8 @@ func (s *Service) Dispatch(ctx context.Context, owner string, input DispatchInpu
 	if owner == "" || n.Title == "" || severityRank(n.Severity) < 0 {
 		return pinagent.Notification{}, fmt.Errorf("%w: owner, title, and valid severity are required", pinagent.ErrInvalid)
 	}
-	channels, planErr := s.planDelivery(ctx, &n, input)
-	if len(channels) == 0 {
+	plan, planErr := s.planDelivery(ctx, &n, input)
+	if plan.total() == 0 {
 		saved, err := s.Notifications.CreateNotification(ctx, n)
 		return saved, errors.Join(planErr, err)
 	}
@@ -121,7 +132,7 @@ func (s *Service) Dispatch(ctx context.Context, owner string, input DispatchInpu
 		Event: cmp.Or(input.Event, "notification"), Severity: n.Severity, Title: n.Title,
 		Body: n.Body, Source: n.Source, SessionURL: cmp.Or(input.SessionURL, s.sessionURL(n.SessionID)), CreatedAt: n.CreatedAt,
 	}
-	results := s.deliverAll(ctx, channels, &n, message)
+	results, pushes := s.deliverAll(ctx, plan, &n, message)
 	// Give bookkeeping a bounded opportunity to finish if the caller canceled during delivery.
 	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), deliveryWriteTimeout)
 	defer cancel()
@@ -130,39 +141,58 @@ func (s *Service) Dispatch(ctx context.Context, owner string, input DispatchInpu
 		_, writeErr := s.recordDelivery(writeCtx, result)
 		err = errors.Join(err, writeErr)
 	}
-	return saved, err
+	for _, result := range pushes {
+		err = errors.Join(err, s.recordWebPushDelivery(writeCtx, owner, result))
+	}
+	return saved, errors.Join(err, planErr)
 }
 
-func (s *Service) planDelivery(ctx context.Context, n *pinagent.Notification, input DispatchInput) ([]pinagent.NotificationChannel, error) {
+type deliveryPlan struct {
+	channels      []pinagent.NotificationChannel
+	subscriptions []pinagent.WebPushSubscription
+}
+
+func (plan deliveryPlan) total() int {
+	return len(plan.channels) + len(plan.subscriptions)
+}
+
+func (s *Service) planDelivery(ctx context.Context, n *pinagent.Notification, input DispatchInput) (deliveryPlan, error) {
+	var plan deliveryPlan
 	n.DeliveryStatus = statusInAppOnly
 	if n.Silenced {
 		n.DeliveryStatus = statusSilenced
-		return nil, nil
+		return plan, nil
 	}
 	if !input.External && len(input.ChannelNames) == 0 {
-		return nil, nil
+		return plan, nil
 	}
 	prefs, err := s.GetPreferences(ctx, n.OwnerID)
 	if err != nil {
 		n.DeliveryStatus = statusFailed
-		return nil, err
+		return plan, err
 	}
 	if IsQuiet(prefs, n.CreatedAt) && n.Severity != severityUrgent {
 		n.DeliveryStatus = statusQuietHours
-		return nil, nil
+		return plan, nil
 	}
 	if severityRank(n.Severity) < severityRank(prefs.MinExternalSeverity) {
-		return nil, nil
+		return plan, nil
 	}
-	channels, err := s.resolveChannels(ctx, n.OwnerID, input.ChannelNames)
+	plan.channels, err = s.resolveChannels(ctx, n.OwnerID, input.ChannelNames)
+	if err == nil && s.webPushEnabled() {
+		plan.subscriptions, err = s.WebPush.ListWebPushSubscriptions(ctx, n.OwnerID)
+	}
 	if err != nil {
 		n.DeliveryStatus = statusFailed
 	}
-	return channels, err
+	return plan, err
 }
 
 func (s *Service) resolveChannels(ctx context.Context, owner string, names []string) ([]pinagent.NotificationChannel, error) {
 	if len(names) == 0 {
+		if s.Channels == nil {
+			return nil, nil
+		}
 		all, err := s.Channels.ListNotificationChannels(ctx, owner)
 		if err != nil {
 			return nil, err
@@ -192,6 +222,9 @@ func (s *Service) resolveChannels(ctx context.Context, owner string, names []str
 }
 
 func (s *Service) resolveChannel(ctx context.Context, owner, name string) (pinagent.NotificationChannel, error) {
+	if s.Channels == nil {
+		return pinagent.NotificationChannel{}, pinagent.ErrNotFound
+	}
 	ch, err := s.Channels.GetNotificationChannel(ctx, owner, name)
 	if errors.Is(err, pinagent.ErrNotFound) {
 		ch, err = s.Channels.GetNotificationChannelByName(ctx, owner, name)
@@ -206,13 +239,20 @@ func (s *Service) resolveChannel(ctx context.Context, owner, name string) (pinag
 }
 
 func (s *Service) deliverAll(
-	ctx context.Context, channels []pinagent.NotificationChannel, n *pinagent.Notification, message deliveryMessage,
-) []deliveryResult {
+	ctx context.Context, plan deliveryPlan, n *pinagent.Notification, message deliveryMessage,
+) ([]deliveryResult, []webPushResult) {
 	ctx, cancel := context.WithTimeout(ctx, deliveryTimeout)
 	defer cancel()
-	results := make([]deliveryResult, 0, len(channels))
+	var pushes []webPushResult
+	var pushDelivery sync.WaitGroup
+	if len(plan.subscriptions) != 0 {
+		payload := webPushMessage{Title: n.Title, Body: n.Body, Severity: n.Severity, URL: message.SessionURL, NotificationID: n.ID}
+		pushDelivery.Go(func() { pushes = s.deliverWebPush(ctx, plan.subscriptions, payload) })
+	}
+
+	results := make([]deliveryResult, 0, len(plan.channels))
 	delivered := 0
-	for _, ch := range channels {
+	for _, ch := range plan.channels {
 		if ctx.Err() != nil {
 			break
 		}
@@ -223,15 +263,21 @@ func (s *Service) deliverAll(
 			delivered++
 		}
 	}
+	pushDelivery.Wait()
+	for _, result := range pushes {
+		if result.err == nil {
+			delivered++
+		}
+	}
 	switch delivered {
-	case len(channels):
+	case plan.total():
 		n.DeliveryStatus = statusSent
 	case 0:
 		n.DeliveryStatus = statusFailed
 	default:
 		n.DeliveryStatus = statusPartialFailure
 	}
-	return results
+	return results, pushes
 }
 
 func (s *Service) recordDelivery(ctx context.Context, result deliveryResult) (pinagent.NotificationChannel, error) {

@@ -19,6 +19,8 @@ const (
 	kindTelegram = "telegram"
 	kindSlack    = "slack"
 	kindDiscord  = "discord"
+	kindResend   = "email_resend"
+	kindSMTP     = "email_smtp"
 
 	telegramEndpoint = "https://api.telegram.org"
 )
@@ -136,6 +138,13 @@ func (s *Service) validateChannel(ch *pinagent.NotificationChannel) error {
 	ch.Kind = strings.TrimSpace(ch.Kind)
 	switch ch.Kind {
 	case kindWebhook, kindFeishu, kindTelegram, kindSlack, kindDiscord:
+	case kindResend, kindSMTP:
+		if _, err := emailTargetFor(ch.Kind, ch.Target); err != nil {
+			return err
+		}
+		if err := validateEmailSecret(ch.Kind, ch.Secret); err != nil {
+			return err
+		}
 	default:
 		return fmt.Errorf("%w: unknown notification channel kind", pinagent.ErrInvalid)
 	}
@@ -164,7 +173,14 @@ func (s *Service) endpointURL(kind, raw string) (*url.URL, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !s.AllowPrivateEndpoints {
+	if s.AllowPrivateEndpoints {
+		return target, nil
+	}
+	if kind == kindSMTP {
+		if err := httpclient.CheckHost(target.Hostname()); err != nil {
+			return nil, fmt.Errorf("%w: %w", pinagent.ErrInvalid, err)
+		}
+	} else {
 		if target.Scheme != "https" {
 			return nil, fmt.Errorf("%w: notification endpoint must use HTTPS", pinagent.ErrInvalid)
 		}
@@ -177,8 +193,17 @@ func (s *Service) endpointURL(kind, raw string) (*url.URL, error) {
 
 func canonicalEndpoint(kind, raw string) (*url.URL, error) {
 	raw = strings.TrimSpace(raw)
-	if kind == kindTelegram && raw == "" {
-		raw = telegramEndpoint
+	switch kind {
+	case kindTelegram:
+		if raw == "" {
+			raw = telegramEndpoint
+		}
+	case kindResend:
+		if raw == "" {
+			raw = resendEndpoint
+		}
+	case kindSMTP:
+		return canonicalSMTPEndpoint(raw)
 	}
 	target, err := url.Parse(raw)
 	if err != nil || target.Hostname() == "" || target.User != nil || strings.Contains(raw, "#") ||

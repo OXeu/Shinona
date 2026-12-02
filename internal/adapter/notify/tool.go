@@ -138,5 +138,7 @@ action. Specify channel names to target a subset. Without channel names, deliver
 subject to notification preferences.
 
 When a scheduled inspection finds nothing anomalous, call notify with action "silence" and a brief reason instead of sending
-a routine success message. Silence records the reason in the notification center without pushing it to external channels.`
+a routine success message. Silence records the reason in the notification center without pushing it to external channels.
+
+External notifications also reach the account's browser subscriptions when Web Push is enabled.`
 }

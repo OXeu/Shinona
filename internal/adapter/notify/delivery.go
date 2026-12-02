@@ -50,7 +50,12 @@ type deliveryResult struct {
 }
 
 func (s *Service) deliver(ctx context.Context, ch pinagent.NotificationChannel, message deliveryMessage) deliveryResult {
-	err := s.post(ctx, ch, message)
+	var err error
+	if ch.Kind == kindSMTP {
+		err = s.sendSMTP(ctx, ch, message)
+	} else {
+		err = s.post(ctx, ch, message)
+	}
 	return deliveryResult{channel: ch, sentAt: s.now(), err: err}
 }
 
@@ -59,11 +64,17 @@ func (s *Service) post(ctx context.Context, ch pinagent.NotificationChannel, mes
 	if err != nil {
 		return err
 	}
-	if ch.Kind == kindTelegram {
+	switch ch.Kind {
+	case kindTelegram:
 		if !validTelegramToken(ch.Secret) {
 			return fmt.Errorf("%w: invalid Telegram bot token", pinagent.ErrInvalid)
 		}
 		target = target.JoinPath("bot"+ch.Secret, "sendMessage")
+	case kindResend:
+		if err := validateEmailSecret(ch.Kind, ch.Secret); err != nil {
+			return err
+		}
+		target = target.JoinPath("emails")
 	}
 	timestamp := strconv.FormatInt(s.now().Unix(), 10)
 	body, err := notificationPayload(ch, message, timestamp)
@@ -75,15 +86,14 @@ func (s *Service) post(ctx context.Context, ch pinagent.NotificationChannel, mes
 		return errors.New("could not construct notification request")
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if ch.Kind == kindWebhook && ch.Secret != "" {
+	switch {
+	case ch.Kind == kindWebhook && ch.Secret != "":
 		signWebhook(req, ch.Secret, timestamp, body)
+	case ch.Kind == kindResend:
+		req.Header.Set("Authorization", "Bearer "+ch.Secret)
 	}
 
-	client := publicClient
-	if s.AllowPrivateEndpoints {
-		client = privateClient
-	}
-	response, err := client.Do(req)
+	response, err := s.deliveryHTTPClient().Do(req)
 	if err != nil {
 		return safeDeliveryError(ctx, err)
 	}
@@ -99,6 +109,13 @@ func (s *Service) post(ctx context.Context, ch pinagent.NotificationChannel, mes
 		return errors.New("notification response exceeds size limit")
 	}
 	return checkProviderResponse(ch.Kind, data)
+}
+
+func (s *Service) deliveryHTTPClient() *http.Client {
+	if s.AllowPrivateEndpoints {
+		return privateClient
+	}
+	return publicClient
 }
 
 func safeDeliveryError(ctx context.Context, err error) error {
@@ -126,6 +143,12 @@ func notificationPayload(ch pinagent.NotificationChannel, message deliveryMessag
 		payload = map[string]string{"text": text}
 	case kindDiscord:
 		payload = map[string]string{"content": text}
+	case kindResend:
+		var err error
+		payload, err = resendPayload(ch.Target, message.Title, text)
+		if err != nil {
+			return nil, err
+		}
 	default:
 		return nil, fmt.Errorf("%w: unknown notification channel kind", pinagent.ErrInvalid)
 	}
