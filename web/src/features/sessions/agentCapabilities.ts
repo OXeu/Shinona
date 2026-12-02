@@ -13,12 +13,16 @@ export const thinkingChoices = [
   { value: 'xhigh', label: 'composer.extraHigh' },
 ] as const
 
-export function useCapabilitySwitches(read: () => string[], write: (values: string[]) => void) {
-  function plugin(name: string) {
-    return computed({
-      get: () => read().includes(name),
-      set: (enabled: boolean) => write(setCapability(read(), name, enabled)),
-    })
-  }
-  return { arrowJs: plugin('arrow_js'), a2a: plugin('a2a'), webhook: plugin('webhook') }
+export const pinAgentPlugins = [
+  { name: 'a2a', label: 'composer.pluginA2A' },
+  { name: 'webhook', label: 'composer.pluginWebhook' },
+  { name: 'schedule', label: 'composer.pluginSchedule' },
+  { name: 'notify', label: 'composer.pluginNotify' },
+] as const
+
+export function useArrowJsSwitch(read: () => string[], write: (values: string[]) => void) {
+  return computed({
+    get: () => read().includes('arrow_js'),
+    set: (enabled: boolean) => write(setCapability(read(), 'arrow_js', enabled)),
+  })
 }

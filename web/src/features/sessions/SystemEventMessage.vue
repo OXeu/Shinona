@@ -30,12 +30,17 @@ const badges = {
   webhook: 'systemMessage.badgeWebhook',
   warning: 'systemMessage.badgeWebhookDestroyed',
   a2a: 'systemMessage.badgeA2A',
+  schedule: 'systemMessage.badgeSchedule',
   notice: 'systemMessage.badgeNotice',
 } satisfies Record<ReturnType<typeof systemMessageTone>, MessageKey>
 
 const tone = computed(() => systemMessageTone(props.system))
 const icon = computed(() => systemMessageIcon(props.system))
-const title = computed(() => props.system.title || props.system.webhookName || props.system.caller)
+const title = computed(() => {
+  const { kind, title, scheduleName, webhookName, caller } = props.system
+  if (kind === 'schedule' && scheduleName) return scheduleName
+  return title || webhookName || caller
+})
 const reason = computed(() => {
   switch (props.system.reason) {
     case 'expired': return t('systemMessage.reasonExpired')
@@ -146,6 +151,7 @@ const { copy } = useCopyFeedback({
 .system-event-card[data-tone='webhook'] { --event-accent: var(--success); }
 .system-event-card[data-tone='warning'] { --event-accent: var(--warning); }
 .system-event-card[data-tone='a2a'] { --event-accent: var(--link); }
+.system-event-card[data-tone='schedule'] { --event-accent: var(--accent); }
 
 .system-event-header,
 .system-event-heading,

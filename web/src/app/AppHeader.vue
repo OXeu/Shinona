@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import { useAuthStore } from '../features/auth/authStore'
+import NotificationCenterTrigger from '../features/notifications/NotificationCenterTrigger.vue'
 import { useWorkbench } from '../features/workbench/workbench'
 import { userInitials } from '../shared/formatters'
 import { t } from '../shared/i18n'
@@ -97,6 +98,7 @@ function signOut(close: () => void) {
         :aria-controls="workspaceId"
         @click="toggleWorkspace"
       />
+      <NotificationCenterTrigger v-if="auth.user" :account-id="auth.user.id" />
       <UiDropdown class="header-account" :label="t('common.account')" boundary=".app-shell">
         <template #trigger>
           <UiAvatar :src="auth.user?.avatarUrl" :initials="initials" />

@@ -12,7 +12,7 @@
     "lint": "node lint/check-source.js && eslint . --max-warnings 0",
     "lint:unused": "knip",
     "lint:structure": "eslint --config eslint.structure.config.js src && jscpd --no-colors",
-    "test": "node --experimental-strip-types --test lint/*.test.js"
+    "test": "node --experimental-strip-types --test lint/*.test.js && vitest run"
   },
   "dependencies": {
     "@arrow-js/sandbox": "1.0.6",
@@ -46,6 +46,7 @@
     "typescript-eslint": "8.74.0",
     "unplugin-icons": "24.0.0",
     "vite": "8.3.8",
+    "vitest": "4.1.12",
     "vue-eslint-parser": "10.4.2",
     "vue-tsc": "3.3.14"
   }

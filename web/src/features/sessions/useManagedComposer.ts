@@ -1,7 +1,7 @@
 import { computed } from 'vue'
 
 import type { ComposerRunOptions } from './sessionModels'
-import { useCapabilitySwitches } from './agentCapabilities'
+import { useArrowJsSwitch } from './agentCapabilities'
 
 export interface ManagedComposerSettings {
   model: string
@@ -18,10 +18,13 @@ export function useManagedComposer(
   agent: () => ManagedComposerSettings | null | undefined,
   patch: (settings: ManagedComposerPatch) => void,
 ) {
-  const { arrowJs, a2a, webhook } = useCapabilitySwitches(
-    () => agent()?.enabledPlugins ?? [],
-    (enabledPlugins) => patch({ enabledPlugins }),
-  )
+  const enabledPlugins = computed({
+    get: () => agent()?.enabledPlugins ?? [],
+    set: (plugins: string[]) => patch({ enabledPlugins: plugins }),
+  })
+  const arrowJs = useArrowJsSwitch(() => enabledPlugins.value, (plugins) => {
+    enabledPlugins.value = plugins
+  })
   const enabledTools = computed({
     get: () => agent()?.enabledTools ?? [],
     set: (tools: string[]) => patch({ enabledTools: tools }),
@@ -29,9 +32,11 @@ export function useManagedComposer(
   const options = computed<Partial<ComposerRunOptions>>(() => ({
     customTools: true,
     tools: enabledTools.value,
-    a2a: a2a.value,
-    webhook: webhook.value,
+    a2a: enabledPlugins.value.includes('a2a'),
+    webhook: enabledPlugins.value.includes('webhook'),
+    schedule: enabledPlugins.value.includes('schedule'),
+    notify: enabledPlugins.value.includes('notify'),
     systemPrompt: agent()?.systemPrompt,
   }))
-  return { enabledTools, arrowJs, a2a, webhook, options }
+  return { enabledTools, enabledPlugins, arrowJs, options }
 }

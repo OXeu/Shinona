@@ -4,7 +4,7 @@ import { computed } from 'vue'
 import { t } from '../../shared/i18n'
 import UiSwitch from '../../shared/ui/UiSwitch.vue'
 import { UiBox, UiInline } from '../../shared/ui/elements'
-import { setCapability } from './agentCapabilities'
+import { pinAgentPlugins, setCapability } from './agentCapabilities'
 
 const props = defineProps<{
   servers: string[]
@@ -16,8 +16,7 @@ const props = defineProps<{
 const selectedServers = defineModel<string[]>({ required: true })
 const arrowJs = defineModel<boolean>('arrowJs', { required: true })
 const tools = defineModel<string[]>('enabledTools', { default: () => [] })
-const a2a = defineModel<boolean>('a2a', { default: false })
-const webhook = defineModel<boolean>('webhook', { default: false })
+const enabledPlugins = defineModel<string[]>('enabledPlugins', { default: () => [] })
 
 const groups = computed(() => {
   const plugins = [{
@@ -35,10 +34,13 @@ const groups = computed(() => {
     })),
   }
   if (props.pinAgentMode) {
-    plugins.push(
-      { label: t('composer.pluginA2A'), enabled: a2a.value, change: (value) => { a2a.value = value } },
-      { label: t('composer.pluginWebhook'), enabled: webhook.value, change: (value) => { webhook.value = value } },
-    )
+    for (const { name, label } of pinAgentPlugins) {
+      plugins.push({
+        label: t(label),
+        enabled: enabledPlugins.value.includes(name),
+        change: (enabled: boolean) => { enabledPlugins.value = setCapability(enabledPlugins.value, name, enabled) },
+      })
+    }
   }
   return [
     ...(props.pinAgentMode ? [toolsGroup] : []),

@@ -8,6 +8,7 @@ export interface SystemMessageData {
   source?: string
   webhookId?: string
   webhookName?: string
+  scheduleName?: string
   caller?: string
   callerAgentId?: string
   taskId?: string
@@ -37,15 +38,17 @@ export function systemMessageIcon(msg: SystemMessageData): IconName {
     case 'webhook': return 'webhook-line'
     case 'warning': return 'alarm-warning-line'
     case 'a2a': return 'links-line'
+    case 'schedule': return 'time-line'
     case 'notice': return 'notification-3-line'
   }
 }
 
-export function systemMessageTone(msg: SystemMessageData): 'webhook' | 'warning' | 'a2a' | 'notice' {
+export function systemMessageTone(msg: SystemMessageData): 'webhook' | 'warning' | 'a2a' | 'schedule' | 'notice' {
   switch (msg.kind) {
     case 'webhook': return 'webhook'
     case 'webhook-destroyed': return 'warning'
     case 'a2a': return 'a2a'
+    case 'schedule': return 'schedule'
     default: return 'notice'
   }
 }

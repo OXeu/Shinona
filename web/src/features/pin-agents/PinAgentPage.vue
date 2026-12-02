@@ -1,3 +1,9 @@
+<script lang="ts">
+import { defineAsyncComponent } from 'vue'
+
+const PinAgentSchedulesDialog = defineAsyncComponent(() => import('./PinAgentSchedulesDialog.vue'))
+</script>
+
 <script setup lang="ts">
 import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -239,6 +245,11 @@ onScopeDispose(() => {
   />
   <PinAgentWebhooksDialog
     v-if="dialogAction === 'webhooks' && currentDialogAgent"
+    v-model="dialogOpen"
+    :agent="currentDialogAgent"
+  />
+  <PinAgentSchedulesDialog
+    v-if="dialogAction === 'schedules' && currentDialogAgent"
     v-model="dialogOpen"
     :agent="currentDialogAgent"
   />

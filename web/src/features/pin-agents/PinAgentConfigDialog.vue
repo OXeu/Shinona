@@ -12,7 +12,7 @@ import UiTextarea from '../../shared/ui/UiTextarea.vue'
 import { UiBox, UiButton, UiForm, UiInline, UiSubheading } from '../../shared/ui/elements'
 import type { ComposerOptions, Project } from '../sessions/sessionModels'
 import AgentCapabilitySwitches from '../sessions/AgentCapabilitySwitches.vue'
-import { thinkingChoices, useCapabilitySwitches } from '../sessions/agentCapabilities'
+import { thinkingChoices, useArrowJsSwitch } from '../sessions/agentCapabilities'
 import type { PinAgent } from './pinAgentApi'
 import { usePinAgentStore } from './pinAgentStore'
 import { useAsyncAction } from '../../shared/useAsyncAction'
@@ -50,7 +50,7 @@ const thinking = computed(() => [
   ...thinkingChoices.map(({ value, label }) => ({ value, label: t(label) })),
 ])
 
-const { arrowJs, a2a, webhook } = useCapabilitySwitches(
+const arrowJs = useArrowJsSwitch(
   () => draft.enabledPlugins,
   (enabledPlugins) => { draft.enabledPlugins = enabledPlugins },
 )
@@ -143,8 +143,7 @@ function save() {
         v-model="draft.mcpServers"
         v-model:enabled-tools="draft.enabledTools"
         v-model:arrow-js="arrowJs"
-        v-model:a2a="a2a"
-        v-model:webhook="webhook"
+        v-model:enabled-plugins="draft.enabledPlugins"
         :servers="catalog.mcpServers"
         :disabled="busy"
         compact

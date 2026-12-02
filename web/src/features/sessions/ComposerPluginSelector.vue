@@ -4,6 +4,7 @@ import { computed } from 'vue'
 import { t } from '../../shared/i18n'
 import UiDropdown from '../../shared/ui/UiDropdown.vue'
 import UiIcon from '../../shared/ui/UiIcon.vue'
+import { pinAgentPlugins } from './agentCapabilities'
 import AgentCapabilitySwitches from './AgentCapabilitySwitches.vue'
 import { UiBox } from '../../shared/ui/elements'
 
@@ -17,11 +18,11 @@ const props = defineProps<{
 const selected = defineModel<string[]>({ required: true })
 const arrowJs = defineModel<boolean>('arrowJs', { required: true })
 const enabledTools = defineModel<string[]>('enabledTools', { default: () => [] })
-const a2a = defineModel<boolean>('a2a', { default: false })
-const webhook = defineModel<boolean>('webhook', { default: false })
+const enabledPlugins = defineModel<string[]>('enabledPlugins', { default: () => [] })
+const pinPlugins = computed(() => pinAgentPlugins.filter(({ name }) => enabledPlugins.value.includes(name)).length)
 const count = computed(() => Number(arrowJs.value) +
   (props.mcpDisabled ? 0 : props.servers.filter(name => selected.value.includes(name)).length) +
-  (props.pinAgentMode ? enabledTools.value.length + Number(a2a.value) + Number(webhook.value) : 0))
+  (props.pinAgentMode ? enabledTools.value.length + pinPlugins.value : 0))
 const label = computed(() => {
   if (!count.value) return t('composer.plugins')
   return t(props.pinAgentMode ? 'pinAgents.capabilitiesSelected' : 'composer.pluginsSelected', { count: count.value })
@@ -47,8 +48,7 @@ const label = computed(() => {
       v-model="selected"
       v-model:arrow-js="arrowJs"
       v-model:enabled-tools="enabledTools"
-      v-model:a2a="a2a"
-      v-model:webhook="webhook"
+      v-model:enabled-plugins="enabledPlugins"
       :servers="servers"
       :pin-agent-mode="pinAgentMode"
       :mcp-disabled="mcpDisabled"

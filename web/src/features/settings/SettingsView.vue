@@ -10,12 +10,13 @@ import UiLanguagePicker from '../../shared/ui/UiLanguagePicker.vue'
 import { UiBox, UiButton, UiHeading, UiNav, UiSection } from '../../shared/ui/elements'
 import { runningAction, setRunningAction } from '../sessions/composerPreferences'
 import InstanceSettings from './InstanceSettings.vue'
+import NotificationSettingsSection from './NotificationSettingsSection.vue'
 import SSHServerSettings from './SSHServerSettings.vue'
 import type { McpSettings } from './mcpSettingsApi'
 import { settingsApi } from './settingsApi'
 import type { SettingField, SSHServer } from './settingsApi'
 
-type Section = 'preferences' | 'model' | 'sandbox' | 'ssh' | 'mcp' | 'oauth'
+type Section = 'preferences' | 'model' | 'sandbox' | 'ssh' | 'mcp' | 'oauth' | 'notifications'
 
 const { busy: savingInstance, signal, perform } = useAsyncAction('settings.saveFailed')
 const fields = ref<SettingField[]>([])
@@ -29,6 +30,7 @@ const sections = computed(() => {
   const administrator = fields.value.length > 0
   const entries: { id: Section; label: string; visible: boolean }[] = [
     { id: 'preferences', label: t('settings.preferences'), visible: true },
+    { id: 'notifications', label: t('notifications.title'), visible: true },
     { id: 'model', label: t('settings.model'), visible: modelFields.value.length > 0 },
     { id: 'sandbox', label: t('workspace.sandbox'), visible: administrator },
     { id: 'ssh', label: t('ssh.servers'), visible: true },
@@ -107,6 +109,7 @@ function saveInstance(changes: { key: string; value: string | null }[]) {
         @update:model-value="setRunningAction"
       />
     </UiSection>
+    <NotificationSettingsSection v-if="active === 'notifications'" />
     <SSHServerSettings v-model="sshServers" :active="active === 'ssh'" />
     <InstanceSettings
       :key="active === 'model' ? 'model' : 'instance'"

@@ -3,5 +3,5 @@
   "entry": ["lint/*.test.js", "bench/*.js"],
   // Selected through @pierre/diffs' preferredHighlighter option.
   "ignoreDependencies": ["@pierre/highlights"],
-  "project": ["*.{js,ts}", "src/**/*.{js,ts,vue,less}", "lint/*.js", "bench/*.js", "!src/features/sessions/wire/*_pb.ts"]
+  "project": ["*.{js,ts}", "src/**/*.{js,ts,vue,less}", "lint/*.js", "bench/*.js", "tests/**/*.ts", "!src/features/sessions/wire/*_pb.ts"]
 }

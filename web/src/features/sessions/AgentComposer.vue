@@ -49,7 +49,7 @@ const sessionId = computed(() => props.session?.id ?? null)
 const selection = computed(() => store.composerSelection(sessionId.value))
 const lastOptions = computed(() => props.session?.lastOptions)
 const pinned = useManagedComposer(() => props.pinAgent, (patch) => emit('updatePinAgent', patch))
-const { enabledTools, a2a, webhook } = pinned
+const { enabledTools, enabledPlugins } = pinned
 const mcp = computed({
   get: () => props.pinAgent ? props.pinAgent.mcpServers ?? [] : selection.value.mcpServers ?? lastOptions.value?.mcpServers ?? [],
   set: (mcpServers: string[]) => {
@@ -251,8 +251,7 @@ function chooseAction(action: ComposerAction | 'stop', close: (restoreFocus?: bo
           v-model="mcp"
           v-model:arrow-js="arrowJs"
           v-model:enabled-tools="enabledTools"
-          v-model:a2a="a2a"
-          v-model:webhook="webhook"
+          v-model:enabled-plugins="enabledPlugins"
           :servers="catalog.mcpServers"
           :pin-agent-mode="!!pinAgent"
           :saving="pinAgentSaving"
