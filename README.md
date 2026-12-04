@@ -31,7 +31,7 @@
 
 ## Quick Start
 
-Install Go 1.27.4 or later, Make, a C compiler for the default SQLite-enabled build, and Node.js 24 or later with npm. Node.js 22.13 or later in the 22.x series also works.
+Install Go 1.27.4 or later, Make, a C compiler for the default SQLite-enabled build, and Node.js 24.11 or later in the 24.x series with npm. Node.js 22.18+ in the 22.x series and Node.js 26+ also work.
 
 1. Register an OpenID Connect client with callback URL `http://127.0.0.1:5173/auth/oauth/callback`. Set `SHINONA_OAUTH_ISSUER`, `SHINONA_OAUTH_CLIENT_ID`, and `SHINONA_OAUTH_CLIENT_SECRET` in the checkout root’s `.env`, then start the API.
 
@@ -43,7 +43,7 @@ Install Go 1.27.4 or later, Make, a C compiler for the default SQLite-enabled bu
 2. In a second terminal, install the web dependencies and start the frontend.
 
    ```sh
-   npm --prefix web ci
+   make bootstrap
    npm --prefix web run dev
    ```
 

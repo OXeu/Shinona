@@ -6,11 +6,11 @@ Keep account workflows in `internal/auth`, session and turn orchestration in `in
 
 Compose PascalCase components in feature and app templates. `web/src/shared/ui/elements.ts` exposes native HTML primitives such as `UiBox`, `UiSection`, and `UiForm` alongside the accessible controls in `web/src/shared/ui`. The primitives render their HTML elements with forwarded attributes and default slot content. Vue slots and structural templates remain available for composition. ESLint rejects native HTML and SVG tags, dynamic `component` tags, and direct Vue render-helper imports outside the UI directory.
 
-Use `notify.success(message)` and `notify.error(message)` from `web/src/shared/notifications.ts` for transient app feedback. Keep field validation and persistent view states next to the affected content. Display conversation errors in the transcript through `ChatSystemMessage` and keep running and queued states in the composer and activity controls. The app mounts one Ding toaster. Use `UiChoiceDropdown` for form choices and `UiDialog` for confirmations or input. Native select, option, optgroup, alert, and dialog tags are banned in Vue templates. The shared `UiDialog` alone may render the native dialog to provide modal focus and Escape behavior.
+Use `notify.success(message)` and `notify.error(message)` from `web/src/shared/notifications.ts` for transient app feedback. Keep field validation and persistent view states next to the affected content. Display conversation errors in the transcript through `ChatSystemMessage` and keep running and queued states in the composer and activity controls. The app mounts one shared `ToastViewport`. Use `UiChoiceDropdown` for form choices, `UiSideDrawer` for configuration, and `UiConfirmDialog` for confirmations. Preview overlays may use `UiDialog` for a custom header or layout. These components share the native modal focus and toast host behavior from center-common.
 
-Use `v-if` for conditional rendering and `v-show` when content should stay mounted while hidden. ESLint reserves inline announcements such as `aria-live`, feedback roles, and `output` for the app toaster. Direct Ding imports outside the facade, browser dialogs, and raw HTML bindings are errors. HTTP requests use the shared HTTP client. The main Web lint check treats ESLint warnings as failures and disables inline ESLint configuration. The feedback rule checks syntax. Review new text and interpolations for transient feedback that belongs in a toast.
+Use `v-if` for conditional rendering and `v-show` when content should stay mounted while hidden. ESLint reserves inline announcements such as `aria-live`, feedback roles, and `output` for the app toaster. Import the toast state through the notification facade. Browser dialogs and raw HTML bindings are errors. HTTP requests use the shared HTTP client. The main web lint treats Vite+ and ESLint warnings as failures. The feedback rule checks syntax. Review new text and interpolations for transient feedback that belongs in a toast.
 
-The style lint rejects `outline-offset` in CSS and Vue styles and checks JavaScript and TypeScript style properties such as `outlineOffset`. The shared toaster renders Ding's state through Vue and uses the app's styles.
+The shared style policy checks CSS, Less, Vue, and TypeScript. Use Less and the semantic tokens from `@oxeu/center-common/ui/theme.less` for controls and surfaces. Shinona overrides the shared primary colors in `web/src/app/styles/theme.less`.
 
 Declare `defineAsyncComponent` wrappers at module scope so all instances share the same loader state. Pass the session action dialog's abort signal through the session API to HTTP requests for pinning, renaming, and archiving so unmounting cancels them.
 
@@ -67,21 +67,22 @@ MySQL and PostgreSQL providers register when their respective test DSNs are conf
 
 ## Checks
 
-Run `make bootstrap` from the project root to load the common revision from `common.lock.json` and install the web dependencies. To develop against a sibling checkout, run `make common-local COMMON_DIR=../center-common` before bootstrapping. Use `CI=true make check` to check the locked revision with the repository's Go and web tooling. The bootstrap loader accepts `COMMON_REPO_TOKEN` or `COMMON_REPO_SSH_KEY` when the checkout needs Git credentials.
+Run `make bootstrap` from the project root to load the common revision from `common.lock.json` and install the shared and Shinona web dependencies. To develop against a sibling checkout, run `make common-local COMMON_DIR=../center-common` before bootstrapping. Use `CI=true make check` to check the locked revision with the repository's Go and web tooling. The bootstrap loader accepts `COMMON_REPO_TOKEN` or `COMMON_REPO_SSH_KEY` when the checkout needs Git credentials.
 
 Use `.js` and `.ts` for JavaScript and TypeScript source files. The lint command checks filenames across the repository and skips Git metadata, installed dependencies, temporary files in `.tmp/`, and generated output in `bin/` and `web/dist/`. Vue components use `.vue`.
 
 Run from the project root.
 
 ```sh
+make bootstrap
 golangci-lint run ./cmd/... ./internal/... ./web
 go run golang.org/x/tools/cmd/deadcode@v0.50.0 -test ./cmd/... ./internal/...
 bash .github/scripts/report-go-structure.sh
 go test -race ./...
-npm --prefix web ci
 npm --prefix web run lint
 npm --prefix web run lint:unused
 npm --prefix web run lint:structure
+npm --prefix web run typecheck
 npm --prefix web test
 npm --prefix web run build
 ```
@@ -165,8 +166,8 @@ The opt-in idle WAL benchmark reports ten seconds of process CPU time and contex
 The web benchmarks measure the entry point and statically imported JavaScript and CSS, plus the three emitted Arrow frame assets. The raw total includes the precompressed Wasm file as emitted. The gzip total uses its existing size and gzips the JS and HTML separately, matching the production limit of 480 KiB. The Node cases time decoding a 200-turn Protobuf response and grouping message parts from the decoded turns.
 
 ```sh
+make bootstrap
 cd web
-npm ci
 npm run build -- --manifest
 node bench/bundle-sizes.js
 node --experimental-transform-types bench/session-paths.js
