@@ -1,7 +1,7 @@
 import ts from 'typescript-eslint'
 import vueParser from 'vue-eslint-parser'
 
-import { singleEventStatement } from './lint/template-policy.js'
+import { singleEventStatement } from './lint/template-policy.ts'
 
 export default [
   { ignores: ['src/features/sessions/wire/*_pb.ts'] },

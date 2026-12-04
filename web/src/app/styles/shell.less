@@ -1,139 +1,71 @@
 .app-shell {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
+  --page-gutter: clamp(0.75rem, 2vw, 1.5rem);
+  --page-spacing: 1rem;
+  height: 100dvh;
 }
 
-.app-main {
-  flex: 1 1 0;
-  min-width: 0;
-  min-height: 0;
-  overflow: auto;
-}
-
-.app-header {
-  position: relative;
-  z-index: 5;
-  display: grid;
-  flex: 0 0 var(--header-height);
-  grid-template-columns: minmax(max-content, 1fr) minmax(0, 2fr) minmax(max-content, 1fr);
-  align-items: center;
-  gap: 12px;
-  padding-inline: 12px;
-  border-bottom: 1px solid var(--border);
-  background: var(--background);
-}
-
-.app-header-start,
-.app-header-center,
-.app-header-end {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 6px;
-}
-
-.app-header-center { justify-content: center; }
-.app-header-end { justify-content: end; }
-
-.app-brand {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  border-radius: var(--radius-sm);
+.app-shell .workspace-brand-link {
+  min-height: 36px;
+  padding-inline: 3px;
+  border-radius: var(--radius-md);
   color: var(--foreground);
-  font-size: 0.875rem;
-  font-weight: 650;
-  text-decoration: none;
 }
 
 .app-brand img {
-  display: block;
   flex: none;
   border-radius: var(--radius-md);
-  object-fit: cover;
-  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
-.app-brand:hover img {
-  transform: translateY(-1.5px) rotate(-4deg);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .app-brand img { transition: none; }
-  .app-brand:hover img { transform: none; }
-}
-
-.app-header-title {
-  min-width: 0;
-  overflow: hidden;
-  font-size: 0.875rem;
-  font-weight: 600;
-  letter-spacing: normal;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.app-header .icon-button { flex: none; }
-
-.header-account > .dropdown-trigger {
-  display: flex;
-  border-radius: var(--radius-full);
-}
-
-.header-account[open] > .dropdown-trigger,
-.header-account > .dropdown-trigger:hover {
-  box-shadow: 0 0 0 3px var(--selection-bg);
-}
+.app-shell .workspace-sidebar-footer .workspace-utilities { gap: 4px; }
+.app-settings-link[aria-current='page'] { background: var(--selection-bg); }
+.app-account .dropdown-panel { min-width: min(13rem, calc(100vw - 1rem)); }
 
 .account-description {
   display: block;
-  max-width: 15rem;
   overflow: hidden;
   padding: 7px 9px;
   color: var(--muted);
+  font-size: 0.8125rem;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 0.82rem;
 }
 
-@media (max-width: 36rem) {
-  .app-header {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    gap: 4px;
-    padding-inline: 6px;
+.app-shell--workbench > .workspace-content {
+  min-height: 0;
+  overflow: hidden;
+  padding: 8px 8px 8px 0;
+}
+
+.app-shell--workbench .workspace-body {
+  height: 100%;
+  max-width: none;
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.workspace-shell[data-mode='auth'] .workspace-auth-stage {
+  display: grid;
+  place-items: safe center;
+}
+
+.workspace-auth-utilities .dropdown-menu { z-index: 6; }
+
+@media (min-width: 768px) {
+  .app-shell[data-sidebar-collapsed='true'] {
+    .workspace-sidebar-header { flex-direction: column; }
+    .workspace-brand { display: block; }
+    .app-brand-name { display: none; }
+  }
+}
+
+@media (width < 768px) {
+  .app-shell {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
   }
 
-  .app-header-start,
-  .app-header-center,
-  .app-header-end { gap: 2px; }
-
-  .app-header-center { justify-content: start; }
-  .app-brand { gap: 4px; }
-  .app-brand-name { display: none; }
-}
-
-.app-workbench-link {
-  display: inline-flex;
-  min-height: 32px;
-  align-items: center;
-  padding-inline: 8px;
-  border-radius: var(--radius-sm);
-  color: var(--muted);
-  font-size: 0.8125rem;
-  font-weight: 600;
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-.app-workbench-link:is(:hover, [data-active='true']) {
-  color: var(--foreground);
-  background: var(--selection-bg);
-}
-
-@media (max-width: 36rem) {
-  .app-workbench-link {
-    padding-inline: 5px;
-    font-size: 0.75rem;
-  }
+  .app-shell > .workspace-content { overflow: auto; }
+  .app-shell--workbench > .workspace-content { overflow: hidden; padding: 0; }
+  .app-shell .workspace-nav { padding-block: 0 4px; }
+  .app-shell .workspace-nav-link { min-height: 36px; }
+  .app-shell .app-settings-link { display: none; }
 }

@@ -1,7 +1,3 @@
-.pin-navigation .session-nav-tools .search-field {
-  background: var(--surface);
-}
-
 .pin-agent-list,
 .pin-records {
   margin: 0;
@@ -97,8 +93,6 @@
   align-self: center;
   width: auto;
 }
-
-.ui-dialog.pin-dialog { width: min(38rem, calc(100% - 2rem)); }
 
 .pin-dialog-body,
 .pin-dialog-section,
@@ -218,30 +212,6 @@
 }
 
 .pin-record > .more-menu { flex: none; }
-
-.ui-dialog.pin-scroll-dialog[open] {
-  display: flex;
-  flex-direction: column;
-  max-block-size: calc(100dvh - 2rem);
-  overflow: hidden;
-}
-
-.ui-dialog.schedule-dialog { width: min(45rem, calc(100% - 2rem)); }
-
-.pin-scroll-dialog :is(.dialog-header, .dialog-footer) { flex: none; }
-.pin-scroll-dialog .dialog-header > h2 { overflow-wrap: anywhere; }
-
-.pin-scroll-dialog .dialog-scroll {
-  min-block-size: 0;
-  padding: 3px;
-  overscroll-behavior: contain;
-}
-
-.pin-scroll-dialog > .pin-dialog-action {
-  flex: none;
-  align-self: flex-start;
-  margin-block-end: 10px;
-}
 
 .pin-dialog-form {
   display: flex;

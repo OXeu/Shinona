@@ -187,9 +187,9 @@ test('running sweep waves keep full text intact and preserve monotonic alpha acr
   stepFrames(pacer, 100, 100 + RUNNING_PACE_MS / 2)
   let projected = pacer.project(poll1)
   assert.equal(projected.session.turns[0].parts[0].text, chunk1)
-  let reveal1 = projected.reveals.get('turn-1')
+  const reveal1 = projected.reveals.get('turn-1')
   assert.equal(reveal1.revealing, true)
-  let textReveal = reveal1.parts.get(0)
+  const textReveal = reveal1.parts.get(0)
   assert.ok(textReveal && textReveal.waves.length === 1)
   const wave = textReveal.waves[0]
   assert.ok(wave.edge > 20 && wave.edge < wave.to)

@@ -28,9 +28,10 @@ common-local: | scratch
 	node --experimental-strip-types tools/common.ts --local "$(COMMON_DIR)"
 
 bootstrap: common
+	npm --prefix .tmp/common ci
 	npm --prefix web ci
 
-assets: | scratch
+assets: common
 	npm --prefix web run build
 
 build: common assets
@@ -47,10 +48,11 @@ go-lint: common
 go-test: common
 	go test -race ./...
 
-web-check: | scratch
+web-check: common
 	npm --prefix web run lint
 	npm --prefix web run lint:unused
 	npm --prefix web run lint:structure
+	npm --prefix web run typecheck
 	npm --prefix web test
 
 lint: go-lint

@@ -8,7 +8,7 @@ import UiIcon from './UiIcon.vue'
 
 const props = defineProps<{
   label: string
-  options: { value: string; label: string; lang?: string }[]
+  options: readonly { value: string; label: string; lang?: string }[]
   disabled?: boolean
   placeholder?: string
   side?: 'top' | 'bottom'
@@ -73,9 +73,8 @@ function choose(option: string, close: (restoreFocus?: boolean) => void) {
   gap: 8px;
   min-width: 0;
   padding: 8px 10px;
-  border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: var(--surface);
+  background: var(--surface-2);
 }
 .choice-trigger > :first-child {
   min-width: 0;
@@ -84,7 +83,7 @@ function choose(option: string, close: (restoreFocus?: boolean) => void) {
   white-space: nowrap;
 }
 .choice-trigger > .ui-icon { flex: none; }
-.choice-dropdown:hover .choice-trigger { border-color: var(--border-hover); }
+.choice-dropdown:hover .choice-trigger { background: var(--selection-bg); }
 .choice-text .choice-dropdown { display: inline-block; }
 .choice-text .choice-trigger {
   gap: 4px;

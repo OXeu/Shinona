@@ -114,7 +114,7 @@ async function saveProfile() {
 
 <style scoped lang="less">
 .account-page { display: grid; gap: 20px; }
-.account-section { display: grid; gap: 12px; }
+.account-section { display: grid; gap: 12px; padding: 16px; border-radius: var(--radius-card); background: var(--surface); }
 .account-avatar-controls { display: flex; align-items: center; gap: 8px; }
 .account-avatar-controls :deep(.ui-avatar) { width: 56px; height: 56px; font-size: 1rem; }
 .account-hint { display: block; color: var(--muted); font-size: 0.875rem; margin-top: 4px; overflow-wrap: anywhere; }

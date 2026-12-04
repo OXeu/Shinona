@@ -5,7 +5,7 @@ import { t } from '../../shared/i18n'
 import { notify } from '../../shared/notifications'
 import { formatTime } from '../../shared/time'
 import UiConfirmDialog from '../../shared/ui/UiConfirmDialog.vue'
-import UiDialog from '../../shared/ui/UiDialog.vue'
+import UiSideDrawer from '../../shared/ui/UiSideDrawer.vue'
 import UiIcon from '../../shared/ui/UiIcon.vue'
 import UiMoreMenu from '../../shared/ui/UiMoreMenu.vue'
 import UiSpinner from '../../shared/ui/UiSpinner.vue'
@@ -16,7 +16,6 @@ import { useAsyncAction } from '../../shared/useAsyncAction'
 import { channelKindLabels } from '../notifications/presentation'
 import PinAgentChatOpsFormDialog from './PinAgentChatOpsFormDialog.vue'
 import PinAgentCredential from './PinAgentCredential.vue'
-import PinAgentDialogHeader from './PinAgentDialogHeader.vue'
 import { pinAgentChatOpsApi } from './pinAgentChatOpsApi'
 import type { ChatOpsChannel, IssuedChatOps } from './pinAgentChatOpsApi'
 import { chatOpsPermissionLabels, chatOpsTransportLabels } from './presentation'
@@ -103,17 +102,15 @@ onMounted(load)
 </script>
 
 <template>
-  <UiDialog
+  <UiSideDrawer
     v-model="open"
-    class="pin-dialog pin-scroll-dialog"
-    :label="t('pinAgents.chatops.title')"
+    :title="t('pinAgents.chatops.title')"
     :busy="busy || formOpen || confirmOpen"
   >
-    <PinAgentDialogHeader :title="t('pinAgents.chatops.title')" :busy="busy" @close="open = false" />
     <UiButton class="outline-button pin-dialog-action" :disabled="busy || !channels" @click="add">
       <UiIcon name="add-line" /> {{ t('pinAgents.chatops.create') }}
     </UiButton>
-    <UiBox class="dialog-scroll pin-dialog-body">
+    <UiBox class="pin-dialog-body">
       <UiTip v-if="issued" tone="warning" icon="information-line">
         <UiInline>{{ t('pinAgents.chatops.credentialsOnce', { name: issued.channel.name }) }}</UiInline>
         <PinAgentCredential
@@ -173,7 +170,7 @@ onMounted(load)
     <UiBox class="dialog-footer">
       <UiButton class="outline-button" :disabled="busy" @click="open = false">{{ t('common.close') }}</UiButton>
     </UiBox>
-  </UiDialog>
+  </UiSideDrawer>
   <PinAgentChatOpsFormDialog
     v-if="formOpen"
     v-model="formOpen"

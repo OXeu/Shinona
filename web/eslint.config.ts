@@ -3,8 +3,7 @@ import vue from 'eslint-plugin-vue'
 import ts from 'typescript-eslint'
 import vueParser from 'vue-eslint-parser'
 
-import { componentTemplates, nativeControls, notificationGateway, toastOnly } from './lint/policy.js'
-import { noOutlineOffset } from './lint/style-policy.js'
+import { componentTemplates, nativeControls, notificationGateway, toastOnly } from './lint/policy.ts'
 
 const local = {
   rules: {
@@ -12,7 +11,6 @@ const local = {
     'notification-gateway': notificationGateway,
     'component-templates': componentTemplates,
     'native-controls': nativeControls,
-    'no-outline-offset': noOutlineOffset,
   },
 }
 
@@ -23,11 +21,7 @@ export default [
   { rules: { 'no-alert': 'error' } },
   ...ts.configs.recommended,
   ...vue.configs['flat/recommended'],
-  {
-    files: ['**/*.{js,ts,vue}'],
-    plugins: { shinona: local },
-    rules: { 'shinona/no-outline-offset': 'error' },
-  },
+  { files: ['**/*.{js,ts,vue}'], plugins: { shinona: local } },
   {
     files: ['src/**/*.{ts,vue}'],
     languageOptions: {
@@ -96,9 +90,5 @@ export default [
   {
     files: ['src/shared/notifications.ts'],
     rules: { 'shinona/notification-gateway': 'off' },
-  },
-  {
-    files: ['src/shared/ui/UiToaster.vue'],
-    rules: { 'shinona/toast-only': 'off' },
   },
 ]

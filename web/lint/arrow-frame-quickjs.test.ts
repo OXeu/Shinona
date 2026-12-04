@@ -13,14 +13,13 @@ test('ArrowJS bounds guest evaluation, callbacks and batches of pending jobs', a
   const engine = await newQuickJSAsyncWASMModule()
   const runtime = engine.newRuntime()
   const context = runtime.newContext()
-  let callback
+  const loop = 'let total = 0; for (let i = 0; i < 1_000_000; i++) total += i;'
+  const callback = context.unwrapResult(context.evalCode('(function() { ' + loop + ' })'))
   t.after(() => {
     if (callback?.alive) callback.dispose()
     context.dispose()
     runtime.dispose()
   })
-  const loop = 'let total = 0; for (let i = 0; i < 1_000_000; i++) total += i;'
-  callback = context.unwrapResult(context.evalCode('(function() { ' + loop + ' })'))
 
   let now = 0
   let step = 400

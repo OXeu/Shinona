@@ -7,14 +7,13 @@ import { t } from '../../shared/i18n'
 import { notify } from '../../shared/notifications'
 import UiCheckbox from '../../shared/ui/UiCheckbox.vue'
 import UiChoiceDropdown from '../../shared/ui/UiChoiceDropdown.vue'
-import UiDialog from '../../shared/ui/UiDialog.vue'
+import UiSideDrawer from '../../shared/ui/UiSideDrawer.vue'
 import UiInput from '../../shared/ui/UiInput.vue'
 import UiTextarea from '../../shared/ui/UiTextarea.vue'
 import { UiBox, UiButton, UiForm, UiInline } from '../../shared/ui/elements'
 import { useAsyncAction } from '../../shared/useAsyncAction'
 import { isTimeZone } from '../../shared/timezone'
 import { setCapability } from '../sessions/agentCapabilities'
-import PinAgentDialogHeader from './PinAgentDialogHeader.vue'
 import { pinAgentScheduleApi } from './pinAgentScheduleApi'
 import type { PinAgentSchedule } from './pinAgentScheduleApi'
 import { cronPresets, futureRunAt, isScheduleInteger, scheduleDraft, scheduleInput } from './scheduleForm'
@@ -110,15 +109,13 @@ onMounted(loadChannels)
 </script>
 
 <template>
-  <UiDialog
+  <UiSideDrawer
     v-model="open"
-    class="pin-dialog pin-scroll-dialog"
-    :label="title"
+    :title="title"
     :busy="busy"
   >
-    <PinAgentDialogHeader :title="title" :busy="busy" @close="open = false" />
     <UiForm class="ui-form--custom pin-dialog-form" @submit.prevent="save">
-      <UiBox class="dialog-scroll pin-dialog-body">
+      <UiBox class="pin-dialog-body">
         <UiBox class="pin-dialog-body">
           <UiInput
             :id="field + '-name'"
@@ -304,5 +301,5 @@ onMounted(loadChannels)
         </UiBox>
       </UiBox>
     </UiForm>
-  </UiDialog>
+  </UiSideDrawer>
 </template>

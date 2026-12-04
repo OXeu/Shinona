@@ -24,4 +24,4 @@ export const storage = {
       return false
     }
   },
-}
+} as const

@@ -274,13 +274,12 @@ onScopeDispose(() => controller.abort())
   align-items: center;
   gap: 8px;
   padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-card);
+  background: var(--surface-2);
 }
 
 .forward-port--active {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  background: var(--selection-bg);
 }
 
 .forward-port-details {
@@ -356,14 +355,12 @@ onScopeDispose(() => controller.abort())
 .forward-endpoint {
   gap: 10px;
   padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface);
+  border-radius: var(--radius-card);
+  background: var(--surface-2);
 }
 
 .forward-url {
   padding: 7px 8px;
-  border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--sidebar-bg);
   font-size: 0.75rem;

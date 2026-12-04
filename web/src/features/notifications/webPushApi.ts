@@ -37,4 +37,4 @@ export const webPushApi = {
     apiJSON<void>(subscriptions + '/' + encodeURIComponent(id), 'DELETE', signal),
   test: (signal: AbortSignal) =>
     apiJSON<void>(base + '/test', 'POST', signal),
-}
+} as const

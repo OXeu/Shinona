@@ -92,10 +92,9 @@ const descriptionId = useId()
   flex: 0 0 2.75rem;
   height: 1.5rem;
   padding-inline: 2px;
-  border: 1px solid var(--border);
   border-radius: var(--radius-full);
-  background: var(--sidebar-bg);
-  transition: background-color 180ms ease, border-color 180ms ease;
+  background: var(--selection-bg);
+  transition: background-color 180ms ease;
 }
 
 .ui-switch-thumb {
@@ -105,7 +104,7 @@ const descriptionId = useId()
   height: 1.125rem;
   border-radius: var(--radius-full);
   color: var(--muted);
-  background: var(--background);
+  background: var(--surface);
   font-size: 0.75rem;
   box-shadow: 0 1px 2px var(--border);
   transform: translateX(var(--thumb-offset, 0)) scale(var(--thumb-scale, 1));
@@ -115,7 +114,6 @@ const descriptionId = useId()
 .ui-switch:active:not(:disabled) .ui-switch-thumb { --thumb-scale: 0.92; }
 
 .ui-switch[aria-checked='true'] .ui-switch-track {
-  border-color: var(--primary);
   background: var(--primary);
 }
 

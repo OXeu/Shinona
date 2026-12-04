@@ -69,7 +69,7 @@ function terminalEmpty() {
       </UiBox>
     </UiBox>
 
-    <UiBox v-if="!sessionId" class="workspace-content">
+    <UiBox v-if="!sessionId" class="workspace-pane-content">
       <UiBox class="workspace-card workspace-empty-card">
         <UiBox class="workspace-empty-state">{{ t('repository.selectSession') }}</UiBox>
       </UiBox>

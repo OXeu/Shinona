@@ -38,4 +38,4 @@ export const settingsApi = {
     apiPeekJSON<void>('/settings/ssh/connection-test', 'POST', signal, input),
   removeSSHServer: (id: string, signal: AbortSignal) =>
     apiJSON<void>('/settings/ssh/servers/' + encodeURIComponent(id), 'DELETE', signal),
-}
+} as const

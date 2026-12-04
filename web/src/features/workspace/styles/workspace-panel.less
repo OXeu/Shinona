@@ -3,7 +3,7 @@
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  background: var(--background);
+  background: var(--surface);
 }
 
 .workspace-switcher,
@@ -62,7 +62,7 @@
 
 .workspace-tab[aria-pressed='true'] { font-weight: 600; }
 
-.workspace-content,
+.workspace-pane-content,
 .right-panel > .workspace-terminal {
   display: flex;
   flex: 1 1 0;
@@ -84,7 +84,6 @@
   min-height: 0;
   height: 100%;
   overflow: hidden;
-  border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface);
 }

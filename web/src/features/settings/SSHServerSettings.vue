@@ -7,9 +7,10 @@ import { useAsyncAction } from '../../shared/useAsyncAction'
 import UiConfirmDialog from '../../shared/ui/UiConfirmDialog.vue'
 import UiFilePicker from '../../shared/ui/UiFilePicker.vue'
 import UiInput from '../../shared/ui/UiInput.vue'
+import UiSideDrawer from '../../shared/ui/UiSideDrawer.vue'
 import UiSecretPaste from '../../shared/ui/UiSecretPaste.vue'
 import UiTooltip from '../../shared/ui/UiTooltip.vue'
-import { UiBox, UiButton, UiForm, UiInline, UiList, UiListItem, UiSection, UiSubheading } from '../../shared/ui/elements'
+import { UiBox, UiButton, UiForm, UiInline, UiList, UiListItem, UiSection } from '../../shared/ui/elements'
 import { settingsApi } from './settingsApi'
 import type { SSHServer, SSHServerInput } from './settingsApi'
 
@@ -26,6 +27,10 @@ const maxKeyBytes = 64 << 10
 const hostFingerprintCommand = 'ssh-keygen -l -E sha256 -f /etc/ssh/ssh_host_ed25519_key.pub'
 const canTest = computed(() => !!draft.value?.address.trim() &&
   !!draft.value.user.trim() && !!draft.value.hostFingerprint.trim() && (!!draft.value.id || !!draft.value.privateKey.trim()))
+const drawerOpen = computed({
+  get: () => !!draft.value,
+  set: (open) => { if (!open) draft.value = undefined },
+})
 const canSave = computed(() => canTest.value && !!draft.value?.name.trim())
 
 function edit(server?: SSHServer) {
@@ -104,7 +109,7 @@ watch(() => props.active, (active) => {
 </script>
 
 <template>
-  <UiSection v-show="active" :aria-label="t('ssh.servers')">
+  <UiSection v-show="active" class="settings-card" :aria-label="t('ssh.servers')">
     <UiList v-show="servers.length" class="servers">
       <UiListItem v-for="server in servers" :key="server.id" class="server">
         <UiBox>
@@ -123,11 +128,14 @@ watch(() => props.active, (active) => {
       </UiListItem>
     </UiList>
     <UiButton v-show="!draft" :disabled="busy" @click="edit()">{{ t('ssh.add') }}</UiButton>
-    <UiForm
-      v-if="draft"
-      @submit.prevent="save"
-    >
-      <UiSubheading>{{ t(draft.id ? 'ssh.edit' : 'ssh.add') }}</UiSubheading>
+  </UiSection>
+  <UiSideDrawer
+    v-if="draft"
+    v-model="drawerOpen"
+    :title="t(draft.id ? 'ssh.edit' : 'ssh.add')"
+    :busy="busy || readingKey"
+  >
+    <UiForm @submit.prevent="save">
       <UiInput
         :id="`${prefix}-name`"
         v-model="draft.name"
@@ -201,7 +209,7 @@ watch(() => props.active, (active) => {
         </UiButton>
       </UiBox>
     </UiForm>
-  </UiSection>
+  </UiSideDrawer>
   <UiConfirmDialog
     v-model="removeOpen"
     :title="t('ssh.remove')"

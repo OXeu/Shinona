@@ -1,15 +1,11 @@
-import { computed, inject, onScopeDispose, provide, ref, shallowRef, useId, watch } from 'vue'
-import type { InjectionKey, Ref } from 'vue'
+import { computed, inject, provide, ref, useId, watch } from 'vue'
+import type { InjectionKey } from 'vue'
 
 import breakpoints from '../../shared/ui/styles/breakpoints.module.less'
 import { useMediaQuery } from '../../shared/ui/useMediaQuery'
 
 import type { RepositoryView } from '../workspace/workspaceApi'
 export type WorkspaceView = RepositoryView | 'terminal'
-
-interface HeaderContext {
-  title: Readonly<Ref<string>>
-}
 
 function createWorkbench(active: () => boolean, sessionId: () => string | undefined) {
   const compact = useMediaQuery(breakpoints.session)
@@ -18,7 +14,6 @@ function createWorkbench(active: () => boolean, sessionId: () => string | undefi
   const compactPane = ref<'sessions' | 'workspace' | null>(null)
   const view = ref<WorkspaceView>('changes')
   const repositoryView = ref<RepositoryView>('changes')
-  const sessionHeader = shallowRef<HeaderContext>()
   const sessionsId = useId()
   const workspaceId = useId()
 
@@ -58,16 +53,9 @@ function createWorkbench(active: () => boolean, sessionId: () => string | undefi
     if (view.value === 'terminal') selectView(repositoryView.value)
   }
 
-  function setHeader(header: HeaderContext) {
-    sessionHeader.value = header
-    onScopeDispose(() => {
-      if (sessionHeader.value === header) sessionHeader.value = undefined
-    })
-  }
-
   return {
-    compact, sessionsId, workspaceId, sessionsOpen, workspaceOpen, terminalOpen, view, repositoryView, sessionHeader,
-    toggleSessions, sessionSelected, toggleWorkspace, selectView, leaveTerminal, setHeader,
+    compact, sessionsId, workspaceId, sessionsOpen, workspaceOpen, terminalOpen, view, repositoryView,
+    toggleSessions, sessionSelected, toggleWorkspace, selectView, leaveTerminal,
   }
 }
 

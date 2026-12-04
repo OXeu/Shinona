@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from '../i18n'
-import UiDialog from './UiDialog.vue'
-import { UiBox, UiButton, UiForm, UiSubheading } from './elements'
+import ModalDialog from '@oxeu/center-common/ui/ModalDialog.vue'
+import { UiBox, UiButton, UiForm } from './elements'
 
 defineProps<{
   title: string
@@ -20,8 +20,14 @@ const open = defineModel<boolean>({ required: true })
 </script>
 
 <template>
-  <UiDialog v-model="open" :label="title" :busy="busy && !dismissWhileBusy">
-    <UiSubheading>{{ title }}</UiSubheading>
+  <ModalDialog
+    :open="open"
+    :title="title"
+    :close-label="t('common.close')"
+    :busy="busy && !dismissWhileBusy"
+    max-width-class="confirmation-modal"
+    @close="open = false"
+  >
     <UiForm
       :class="{ 'ui-form--custom ui-confirm-form': spacing !== 'form' }"
       @submit.prevent="emit('confirm')"
@@ -44,7 +50,7 @@ const open = defineModel<boolean>({ required: true })
         </UiButton>
       </UiBox>
     </UiForm>
-  </UiDialog>
+  </ModalDialog>
 </template>
 
 <style lang="less" scoped>

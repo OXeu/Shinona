@@ -3,11 +3,11 @@ import { RouterLink } from 'vue-router'
 
 import { t } from '../../shared/i18n'
 import { formatTime } from '../../shared/time'
-import UiDialog from '../../shared/ui/UiDialog.vue'
+import UiSideDrawer from '../../shared/ui/UiSideDrawer.vue'
 import UiIcon from '../../shared/ui/UiIcon.vue'
 import UiIconButton from '../../shared/ui/UiIconButton.vue'
 import UiSpinner from '../../shared/ui/UiSpinner.vue'
-import { UiBox, UiButton, UiInline, UiList, UiListItem, UiSubheading, UiTime } from '../../shared/ui/elements'
+import { UiBox, UiButton, UiInline, UiList, UiListItem, UiTime } from '../../shared/ui/elements'
 import { useAsyncAction } from '../../shared/useAsyncAction'
 import { useNotificationStore } from './notificationStore'
 import type { AppNotification } from './notificationsApi'
@@ -37,11 +37,7 @@ function openDestination(entry: AppNotification) {
 </script>
 
 <template>
-  <UiDialog v-model="open" class="notification-center" :label="t('notifications.title')">
-    <UiBox class="dialog-header">
-      <UiSubheading>{{ t('notifications.title') }}</UiSubheading>
-      <UiIconButton icon="close-line" :label="t('common.close')" @click="open = false" />
-    </UiBox>
+  <UiSideDrawer v-model="open" :title="t('notifications.title')">
     <UiBox class="inbox-toolbar">
       <UiBox class="segmented-control" role="group" :aria-label="t('notifications.filter')">
         <UiButton
@@ -66,7 +62,7 @@ function openDestination(entry: AppNotification) {
       </UiButton>
     </UiBox>
 
-    <UiBox class="dialog-scroll inbox-scroll">
+    <UiBox class="inbox-scroll">
       <UiBox v-if="store.loadFailed" class="inbox-toolbar inbox-state">
         <UiInline>{{ t('notifications.inboxLoadFailed') }}</UiInline>
         <UiButton class="outline-button compact-button" :disabled="store.loading" @click="store.refresh">
@@ -132,15 +128,10 @@ function openDestination(entry: AppNotification) {
         <UiInline>{{ t(store.unreadOnly ? 'notifications.noUnread' : 'notifications.empty') }}</UiInline>
       </UiBox>
     </UiBox>
-  </UiDialog>
+  </UiSideDrawer>
 </template>
 
 <style lang="less" scoped>
-.notification-center {
-  width: min(42rem, calc(100% - 2rem));
-  max-block-size: calc(100dvh - 2rem);
-}
-.notification-center[open] { display: flex; flex-direction: column; }
 .inbox-toolbar, .inbox-meta, .inbox-actions, .inbox-links {
   display: flex;
   flex-wrap: wrap;
@@ -159,14 +150,11 @@ function openDestination(entry: AppNotification) {
   align-items: start;
   gap: 6px;
   padding: 10px;
-  border: 1px solid var(--border);
-  border-inline-start: 3px solid transparent;
   border-radius: var(--radius-md);
-  background: var(--surface);
+  background: var(--surface-2);
 }
 .inbox-entry[data-unread='true'] {
-  border-inline-start-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 5%, var(--surface));
+  background: var(--selection-bg);
 }
 .inbox-details { display: grid; flex: 1; min-width: 0; gap: 4px; overflow-wrap: anywhere; }
 .inbox-title { font-weight: 650; }

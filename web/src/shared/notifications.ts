@@ -1,43 +1,57 @@
-import { toast } from '@yusufceng1z/ding'
-import { readonly, shallowRef } from 'vue'
+import { useToastNotifications } from '@oxeu/center-common/ui/toast-state.ts'
 
-const SUCCESS_DURATION_MS = 4000
-const ERROR_DURATION_MS = 6000
+const durations = { success: 4_000, error: 6_000 } as const
 
-const host = shallowRef<HTMLElement>()
-const dialogs: HTMLElement[] = []
-export const notificationHost = readonly(host)
+function createNotifications() {
+  const state = useToastNotifications()
+  const lifetimes = new Map<string, { remaining: number; deadline: number; timer?: ReturnType<typeof setTimeout> }>()
+  let paused = false
 
-function setNotificationHost(element: HTMLElement | undefined) {
-  if (host.value === element) return
-  host.value = element
-  toast.resume()
-}
-
-export function useDialogNotificationHost(element: HTMLElement) {
-  dialogs.push(element)
-  setNotificationHost(element)
-  return () => {
-    const index = dialogs.lastIndexOf(element)
-    if (index < 0) return
-    dialogs.splice(index, 1)
-    setNotificationHost(dialogs.at(-1))
+  function schedule(id: string, lifetime: NonNullable<ReturnType<typeof lifetimes.get>>) {
+    clearTimeout(lifetime.timer)
+    lifetime.timer = undefined
+    if (paused) return
+    lifetime.deadline = Date.now() + lifetime.remaining
+    lifetime.timer = setTimeout(() => state.dismiss(id), lifetime.remaining)
   }
+
+  state.$onAction(({ name, args }) => {
+    if (name === 'dismiss') {
+      const lifetime = lifetimes.get(args[0])
+      clearTimeout(lifetime?.timer)
+      lifetimes.delete(args[0])
+    }
+    if (name !== 'setPaused' || paused === args[0]) return
+    paused = args[0]
+    for (const [id, lifetime] of lifetimes) {
+      if (paused) lifetime.remaining = Math.max(0, lifetime.deadline - Date.now())
+      schedule(id, lifetime)
+    }
+  }, true)
+
+  function show(type: keyof typeof durations, message: string) {
+    const id = state.show(type, message)
+    clearTimeout(lifetimes.get(id)?.timer)
+    const lifetime = { remaining: durations[type], deadline: 0 }
+    lifetimes.set(id, lifetime)
+    schedule(id, lifetime)
+  }
+
+  return { state, show }
 }
 
-export const notificationView = {
-  state: toast.getState,
-  subscribe: toast.subscribe,
-  pause: toast.pause,
-  resume: toast.resume,
-  dismiss: toast.dismiss,
+// Keep Shinona's transient lifetimes while the shared viewport owns rendering,
+// announcements, grouping, focus, and which dialog receives the toast.
+let channel: ReturnType<typeof createNotifications> | undefined
+function notifications() {
+  return channel ??= createNotifications()
+}
+
+export function setNotificationLabels(region: string, dismiss: string) {
+  notifications().state.labels = { region, dismiss }
 }
 
 export const notify = {
-  success(message: string) {
-    toast.success(message, { duration: SUCCESS_DURATION_MS })
-  },
-  error(message: string) {
-    toast.error(message, { duration: ERROR_DURATION_MS })
-  },
-}
+  success(message: string) { notifications().show('success', message) },
+  error(message: string) { notifications().show('error', message) },
+} as const

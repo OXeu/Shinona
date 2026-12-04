@@ -3,7 +3,7 @@ import { computed, ref, useId, watch } from 'vue'
 
 import { t } from '../../shared/i18n'
 import UiChoiceDropdown from '../../shared/ui/UiChoiceDropdown.vue'
-import UiDialog from '../../shared/ui/UiDialog.vue'
+import UiSideDrawer from '../../shared/ui/UiSideDrawer.vue'
 import UiInput from '../../shared/ui/UiInput.vue'
 import UiSwitch from '../../shared/ui/UiSwitch.vue'
 import UiTextarea from '../../shared/ui/UiTextarea.vue'
@@ -11,7 +11,6 @@ import { UiBox, UiButton, UiForm, UiInline, UiSection, UiSubheading } from '../.
 import { useAsyncAction } from '../../shared/useAsyncAction'
 import { channelKindLabels } from '../notifications/presentation'
 import { parseChatOpsIds } from './chatOpsForm'
-import PinAgentDialogHeader from './PinAgentDialogHeader.vue'
 import { pinAgentChatOpsApi } from './pinAgentChatOpsApi'
 import type { ChatOpsChannel } from './pinAgentChatOpsApi'
 import { chatOpsPermissionLabels, chatOpsTransportLabels } from './presentation'
@@ -104,15 +103,13 @@ function save() {
 </script>
 
 <template>
-  <UiDialog
+  <UiSideDrawer
     v-model="open"
-    class="pin-dialog pin-scroll-dialog"
-    :label="title"
+    :title="title"
     :busy="busy"
   >
-    <PinAgentDialogHeader :title="title" :busy="busy" @close="open = false" />
     <UiForm class="ui-form--custom pin-dialog-form" @submit.prevent="save">
-      <UiBox class="dialog-scroll pin-dialog-body">
+      <UiBox class="pin-dialog-body">
         <UiInput
           :id="field + '-name'"
           v-model="draft.name"
@@ -216,5 +213,5 @@ function save() {
         </UiBox>
       </UiBox>
     </UiForm>
-  </UiDialog>
+  </UiSideDrawer>
 </template>

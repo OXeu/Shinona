@@ -3,27 +3,28 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": "^22.13.0 || >=24"
+    "node": "^22.18.0 || ^24.11.0 || >=26"
   },
   "scripts": {
-    "dev": "vite",
-    "build": "vue-tsc --noEmit && vite build",
+    "dev": "vp dev",
+    "build": "npm run typecheck && vp build",
     "postbuild": "node --experimental-strip-types ../tools/compress-web.ts",
-    "preview": "vite preview",
-    "lint": "node lint/check-source.js && eslint . --max-warnings 0",
+    "preview": "vp preview",
+    "lint": "node lint/check-source.ts && vp lint --deny-warnings && eslint . --max-warnings 0",
     "lint:unused": "knip",
-    "lint:structure": "eslint --config eslint.structure.config.js src && jscpd --no-colors",
-    "test": "node --experimental-strip-types --test lint/*.test.js && vitest run"
+    "lint:structure": "eslint --config eslint.structure.config.ts src && jscpd --no-colors",
+    "test": "node --test lint/*.test.ts && vp test run",
+    "typecheck": "vue-tsc --noEmit"
   },
   "dependencies": {
     "@arrow-js/sandbox": "1.0.6",
     "@bufbuild/protobuf": "2.17.0",
+    "@oxeu/center-common": "file:../.tmp/common",
     "@pierre/diffs": "1.7.2",
     "@pierre/highlights": "0.6.0",
     "@tanstack/vue-virtual": "3.13.54",
     "@xterm/addon-fit": "0.11.0",
     "@xterm/xterm": "6.0.0",
-    "@yusufceng1z/ding": "0.0.9",
     "markdown-it": "15.0.3",
     "pinia": "4.1.0",
     "vue": "3.5.46",
@@ -33,22 +34,22 @@
     "@eslint/js": "10.0.1",
     "@iconify-json/ri": "1.2.10",
     "@jitl/quickjs-wasmfile-release-asyncify": "0.32.0",
-    "@vitejs/plugin-vue": "6.0.11",
     "esbuild": "0.28.2",
     "eslint": "10.15.0",
     "eslint-plugin-vue": "10.12.1",
     "jscpd": "5.4.3",
     "knip": "6.48.0",
     "less": "4.9.1",
-    "postcss": "8.5.33",
-    "postcss-less": "7.1.1",
     "quickjs-emscripten": "0.32.0",
     "typescript": "5.9.3",
     "typescript-eslint": "8.74.0",
     "unplugin-icons": "24.0.0",
-    "vite": "8.3.8",
-    "vitest": "4.1.12",
+    "vite-plus": "1.6.0",
     "vue-eslint-parser": "10.4.2",
     "vue-tsc": "3.3.14"
+  },
+  "overrides": {
+    "vite": "npm:@voidzero-dev/vite-plus-core@1.6.0",
+    "vitest": "5.1.0"
   }
 }

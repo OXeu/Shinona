@@ -100,7 +100,7 @@ function saveInstance(changes: { key: string; value: string | null }[]) {
         {{ section.label }}
       </UiButton>
     </UiNav>
-    <UiSection v-show="active === 'preferences'" class="form-fields" :aria-label="t('settings.preferences')">
+    <UiSection v-show="active === 'preferences'" class="settings-card" :aria-label="t('settings.preferences')">
       <UiLanguagePicker />
       <UiChoiceDropdown
         :label="t('composer.runningDefault')"
@@ -130,7 +130,6 @@ function saveInstance(changes: { key: string; value: string | null }[]) {
   gap: 4px;
   padding-bottom: 8px;
   margin-bottom: 16px;
-  border-bottom: 1px solid var(--border);
 }
 .settings-tab {
   padding: 6px 10px;

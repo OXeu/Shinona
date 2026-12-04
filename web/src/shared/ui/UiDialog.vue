@@ -1,50 +1,25 @@
 <script setup lang="ts">
-import { onBeforeUnmount, useTemplateRef, watch } from 'vue'
-
-import { useDialogNotificationHost } from '../notifications'
+import { useModalDialog } from '@oxeu/center-common/ui/modal-dialog.ts'
+import { useTemplateRef } from 'vue'
 
 const props = defineProps<{ label: string; busy?: boolean }>()
 const open = defineModel<boolean>({ required: true })
-const dialog = useTemplateRef('dialog')
-let releaseHost: (() => void) | undefined
-
-watch([open, dialog], ([value, element]) => {
-  if (!element) return
-  if (value && !element.open) {
-    element.showModal()
-    releaseHost = useDialogNotificationHost(element)
-  } else if (!value && element.open) {
-    releaseHost?.()
-    releaseHost = undefined
-    element.close()
-  }
-}, { flush: 'post' })
-
-function cancel(event: Event) {
-  if (event.target !== dialog.value) return
-  event.stopPropagation()
-  if (props.busy) event.preventDefault()
-}
-
-function closed(event: Event) {
-  if (event.target !== dialog.value) return
-  event.stopPropagation()
-  if (dialog.value?.open) return
-  releaseHost?.()
-  releaseHost = undefined
-  open.value = false
-}
-
-onBeforeUnmount(() => releaseHost?.())
+const dialog = useTemplateRef<HTMLDialogElement>('dialog')
+const { requestClose, onNativeClose } = useModalDialog(
+  dialog,
+  () => open.value,
+  () => !!props.busy,
+  () => { open.value = false },
+)
 </script>
 
 <template>
   <dialog
     ref="dialog"
-    class="ui-dialog"
+    class="dialog-panel ui-dialog"
     :aria-label="label"
-    @cancel="cancel"
-    @close="closed"
+    @cancel.self.prevent="requestClose"
+    @close="onNativeClose"
   >
     <slot />
   </dialog>

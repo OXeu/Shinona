@@ -48,8 +48,7 @@ function shinonaTheme(type: 'light' | 'dark'): DiffsTheme {
   return theme
 }
 
-// Register light and dark variants so Diffs follows the preferred color scheme
-// instead of forcing the single theme type that CSS-variable themes default to.
+// Both variants inherit Shinona's semantic colors in the renderer's shadow DOM.
 registerCustomTheme('shinona-dark', () => Promise.resolve(shinonaTheme('dark')), 'diffs')
 registerCustomTheme('shinona-light', () => Promise.resolve(shinonaTheme('light')), 'diffs')
 

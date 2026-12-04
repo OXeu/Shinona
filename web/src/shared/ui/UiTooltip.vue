@@ -107,8 +107,7 @@ function focusTrigger() {
 .tooltip-text {
   display: block;
   padding: 6px 9px;
-  border: 1px solid var(--border-hover);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-lg);
   color: var(--foreground);
   background: var(--elevated);
   box-shadow: var(--shadow-md);

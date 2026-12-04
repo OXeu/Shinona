@@ -37,7 +37,7 @@ export interface DraftProjectState {
 export const emptyDraftProjectState: DraftProjectState = {
   lastAction: null,
   lastSessionProject: null,
-}
+} as const
 
 export function resolveDraftProject(state: DraftProjectState): ProjectTarget {
   if (state.lastAction?.kind === 'session') return state.lastAction.project

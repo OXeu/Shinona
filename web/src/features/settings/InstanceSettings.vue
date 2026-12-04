@@ -211,7 +211,6 @@ function save() {
 <style lang="less" scoped>
 .provider-fields { border-top: 1px solid var(--border); padding-block-start: var(--form-field-gap); }
 :deep(.settings-input-actions) { display: flex; flex-wrap: wrap; gap: 4px; }
-:deep(.settings-input-actions > .secondary-button) { border: 1px solid var(--border-hover); }
 :deep(.settings-field .settings-input-actions > .secondary-button) { margin-block-start: 6px; }
 .connection-details :deep(summary) { display: flex; align-items: center; gap: 4px; color: var(--muted); padding-block: 6px; }
 .connection-details[open] :deep(summary .ui-icon) { transform: rotate(90deg); }

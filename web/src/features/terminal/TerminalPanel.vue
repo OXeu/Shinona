@@ -130,8 +130,7 @@ function move(event: KeyboardEvent, index: number) {
   flex-direction: column;
   min-height: 0;
   overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-card);
   background: var(--terminal-background);
 }
 

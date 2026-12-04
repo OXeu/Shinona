@@ -3,12 +3,16 @@
     "target": "ES2023",
     "module": "ESNext",
     "moduleResolution": "Bundler",
+    "allowImportingTsExtensions": true,
     "paths": {
+      "vue": ["./node_modules/vue"],
+      "vue-router": ["./node_modules/vue-router"],
+      "pinia": ["./node_modules/pinia"],
       "virtual:arrow-protocol": ["./node_modules/@arrow-js/sandbox/src/shared/protocol.ts"]
     },
     "resolveJsonModule": true,
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
-    "types": ["vite/client", "unplugin-icons/types/vue"],
+    "types": ["vite-plus/client", "unplugin-icons/types/vue"],
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "noUnusedLocals": true,

@@ -148,7 +148,7 @@ const canSaveSnapshot = computed(() => !!snapshot.value?.sandboxId &&
 <style lang="less" scoped>
 .back-link { display: inline-flex; gap: 5px; align-items: center; margin: 0 0 12px -8px; padding: 4px 8px; }
 .project-name { margin-top: 4px; color: var(--muted); }
-.sandbox-section { margin-top: 20px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.sandbox-section { margin-top: 20px; padding: 16px; border-radius: var(--radius-lg); background: var(--surface); }
 .status-header, .status-body, .sandbox-actions {
   display: flex;
   align-items: center;
@@ -160,6 +160,5 @@ const canSaveSnapshot = computed(() => !!snapshot.value?.sandboxId &&
 .sandbox-hint, .status-body { color: var(--muted); }
 .state { padding: 3px 8px; border-radius: var(--radius-full); background: var(--selection-bg); color: var(--foreground); }
 .sandbox-id { font-family: monospace; overflow-wrap: anywhere; }
-.sandbox-actions button { border: 1px solid var(--border); }
 .sandbox-actions .danger { color: var(--danger); }
 </style>

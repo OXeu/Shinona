@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest'
+import { expect, it } from 'vite-plus/test'
 
 import type { PinAgentSchedule } from '../src/features/pin-agents/pinAgentScheduleApi'
 import { cronPresets, localDateTime, scheduleDraft, scheduleInput } from '../src/features/pin-agents/scheduleForm'

@@ -34,4 +34,4 @@ export const mcpSettingsApi = {
     apiJSON<McpSettings>('/settings/mcp/servers?' + new URLSearchParams({ name }), 'DELETE', signal),
   reset: (signal: AbortSignal) =>
     apiJSON<McpSettings>('/settings/mcp', 'DELETE', signal),
-}
+} as const

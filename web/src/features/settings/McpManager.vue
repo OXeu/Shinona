@@ -3,9 +3,9 @@ import { t } from '../../shared/i18n'
 import UiCheckbox from '../../shared/ui/UiCheckbox.vue'
 import UiChoiceDropdown from '../../shared/ui/UiChoiceDropdown.vue'
 import UiConfirmDialog from '../../shared/ui/UiConfirmDialog.vue'
-import UiDialog from '../../shared/ui/UiDialog.vue'
+import UiSideDrawer from '../../shared/ui/UiSideDrawer.vue'
 import UiInput from '../../shared/ui/UiInput.vue'
-import { UiBox, UiButton, UiForm, UiInline, UiList, UiListItem, UiSection, UiSubheading } from '../../shared/ui/elements'
+import { UiBox, UiButton, UiForm, UiInline, UiList, UiListItem, UiSection } from '../../shared/ui/elements'
 import type { McpSettings } from './mcpSettingsApi'
 import { useMcpSettings } from './useMcpSettings'
 
@@ -73,8 +73,12 @@ const {
       </UiListItem>
     </UiList>
 
-    <UiDialog v-if="action === 'edit'" v-model="open" :label="dialogTitle">
-      <UiSubheading>{{ dialogTitle }}</UiSubheading>
+    <UiSideDrawer
+      v-if="action === 'edit'"
+      v-model="open"
+      :title="dialogTitle"
+      :busy="busy"
+    >
       <UiForm @submit.prevent="save">
         <UiInput
           id="mcp-server-name"
@@ -137,7 +141,7 @@ const {
           <UiButton type="submit" :disabled="disabled || busy">{{ t('mcp.save') }}</UiButton>
         </UiBox>
       </UiForm>
-    </UiDialog>
+    </UiSideDrawer>
     <UiConfirmDialog
       v-else
       v-model="open"

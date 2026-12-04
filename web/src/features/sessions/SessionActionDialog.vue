@@ -4,9 +4,10 @@ import { computed, onUnmounted, ref, useId } from 'vue'
 import { messageFor } from '../../shared/errors'
 import { t } from '../../shared/i18n'
 import { notify } from '../../shared/notifications'
-import UiDialog from '../../shared/ui/UiDialog.vue'
+import UiConfirmDialog from '../../shared/ui/UiConfirmDialog.vue'
+import UiSideDrawer from '../../shared/ui/UiSideDrawer.vue'
 import UiInput from '../../shared/ui/UiInput.vue'
-import { UiBox, UiButton, UiForm, UiSubheading } from '../../shared/ui/elements'
+import { UiBox, UiButton, UiForm } from '../../shared/ui/elements'
 import { sessionTitle } from './presentation'
 import type { SessionAction } from './presentation'
 import { sessionApi } from './sessionApi'
@@ -86,26 +87,33 @@ onUnmounted(() => request.abort())
 </script>
 
 <template>
-  <UiDialog v-model="dialogOpen" :label="dialogTitle">
-    <UiSubheading>{{ dialogTitle }}</UiSubheading>
+  <UiSideDrawer
+    v-if="dialogAction === 'rename'"
+    v-model="dialogOpen"
+    :title="dialogTitle"
+    :busy="saving"
+  >
     <UiForm @submit.prevent="save">
-      <UiBox v-show="dialogAction === 'rename'">
-        <UiInput
-          :id="inputId"
-          v-model="title"
-          :label="t('sessions.title')"
-          maxlength="80"
-        />
-      </UiBox>
-      <UiBox v-show="dialogAction === 'remove'" class="dialog-message">
-        {{ t('sessions.archiveConfirm', { title: target ? sessionTitle(target) : '' }) }}
-      </UiBox>
+      <UiInput
+        :id="inputId"
+        v-model="title"
+        :label="t('sessions.title')"
+        :disabled="saving"
+        maxlength="80"
+        autofocus
+      />
       <UiBox class="form-actions">
         <UiButton class="secondary-button" :disabled="saving" @click="dialogOpen = false">{{ t('common.cancel') }}</UiButton>
-        <UiButton type="submit" :disabled="saving">
-          {{ t(dialogAction === 'rename' ? 'sessions.saveTitle' : 'sessions.removeTitle') }}
-        </UiButton>
+        <UiButton type="submit" :disabled="saving">{{ t('sessions.saveTitle') }}</UiButton>
       </UiBox>
     </UiForm>
-  </UiDialog>
+  </UiSideDrawer>
+  <UiConfirmDialog
+    v-else
+    v-model="dialogOpen"
+    :title="dialogTitle"
+    :message="t('sessions.archiveConfirm', { title: target ? sessionTitle(target) : '' })"
+    :busy="saving"
+    @confirm="save"
+  />
 </template>

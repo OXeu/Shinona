@@ -75,7 +75,7 @@ defineExpose({ inspection, closeInspection, confirmInspectionLeave, refresh: res
 </script>
 
 <template>
-  <UiBox class="workspace-content">
+  <UiBox class="workspace-pane-content">
     <WorkspaceInspectionPanel
       v-if="inspection"
       ref="inspectionPanel"

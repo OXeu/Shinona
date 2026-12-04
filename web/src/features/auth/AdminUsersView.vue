@@ -137,7 +137,7 @@ onUnmounted(() => request?.abort())
         <UiInline v-show="user.disabled" class="admin-user-description">{{ t('adminUsers.disabled') }}</UiInline>
         <UiInline class="admin-user-description">{{ t(user.admin ? 'adminUsers.admin' : 'adminUsers.member') }}</UiInline>
         <UiBox v-show="user.id !== auth.user?.id">
-          <UiMoreMenu :label="t('adminUsers.access')" boundary=".app-main" :disabled="busy || loading">
+          <UiMoreMenu :label="t('adminUsers.access')" boundary=".workspace-content" :disabled="busy || loading">
             <template #default="{ close }">
               <UiButton class="menu-item" @click="chooseAction(user, 'admin', close)">{{ t(accessLabel(user, 'admin')) }}</UiButton>
               <UiButton class="menu-item" @click="chooseAction(user, 'disabled', close)">{{ t(accessLabel(user, 'disabled')) }}</UiButton>
@@ -179,8 +179,9 @@ onUnmounted(() => request?.abort())
 .admin-users { display: grid; gap: 16px; }
 .admin-users-header, .admin-user-search { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .admin-user-search :deep(.search-field) { flex: 1; }
-.admin-user-list { margin: 0; padding: 0; list-style: none; }
+.admin-user-list { padding: 8px 16px; border-radius: var(--radius-card); background: var(--surface); }
 .admin-user-row { display: flex; align-items: center; gap: 10px; padding-block: 8px; border-bottom: 1px solid var(--border); }
+.admin-user-row:last-child { border-bottom: 0; }
 .admin-user-identity { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .admin-user-identity > span { display: block; }
 .admin-user-description { color: var(--muted); font-size: 0.875rem; }

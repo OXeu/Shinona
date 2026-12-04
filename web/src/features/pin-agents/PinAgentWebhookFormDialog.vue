@@ -3,9 +3,9 @@ import { computed, ref, useId, watch } from 'vue'
 
 import { t } from '../../shared/i18n'
 import UiChoiceDropdown from '../../shared/ui/UiChoiceDropdown.vue'
-import UiDialog from '../../shared/ui/UiDialog.vue'
+import UiSideDrawer from '../../shared/ui/UiSideDrawer.vue'
 import UiInput from '../../shared/ui/UiInput.vue'
-import { UiBox, UiButton, UiForm, UiInline, UiSubheading } from '../../shared/ui/elements'
+import { UiBox, UiButton, UiForm, UiInline } from '../../shared/ui/elements'
 import { pinAgentApi } from './pinAgentApi'
 import type { PinWebhook } from './pinAgentApi'
 import { webhookSecretLabels } from './presentation'
@@ -62,13 +62,11 @@ function save() {
 </script>
 
 <template>
-  <UiDialog
+  <UiSideDrawer
     v-model="open"
-    class="pin-dialog"
-    :label="title"
+    :title="title"
     :busy="busy"
   >
-    <UiSubheading>{{ title }}</UiSubheading>
     <UiForm @submit.prevent="save">
       <UiInput
         :id="field + '-name'"
@@ -117,5 +115,5 @@ function save() {
         </UiButton>
       </UiBox>
     </UiForm>
-  </UiDialog>
+  </UiSideDrawer>
 </template>

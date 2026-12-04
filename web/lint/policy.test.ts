@@ -4,7 +4,7 @@ import test from 'node:test'
 import { Linter } from 'eslint'
 import vueParser from 'vue-eslint-parser'
 
-import { componentTemplates, nativeControls, notificationGateway, toastOnly } from './policy.js'
+import { componentTemplates, nativeControls, notificationGateway, toastOnly } from './policy.ts'
 
 const linter = new Linter()
 const localRules = {
@@ -46,11 +46,11 @@ test('run state can be displayed as ordinary data', () => {
   assert.deepEqual(errors, [])
 })
 
-test('Ding imports and re-exports go through the notification facade', () => {
+test('Shared toast imports and re-exports go through the notification facade', () => {
   const errors = linter.verify(`
-    import { toast } from '@yusufceng1z/ding-vue'
-    export * from '@yusufceng1z/ding'
-    const other = import('@yusufceng1z/ding-react')
+    import { toast } from '@oxeu/center-common/ui/toast.ts'
+    export * from '@oxeu/center-common/ui/toast-state.ts'
+    const other = import('@oxeu/center-common/ui/toast-state')
     import { notify } from './notifications.ts'
   `, [{ plugins: localRules, rules: { 'shinona/notification-gateway': 'error' } }])
   assert.deepEqual(errors.map((error) => error.messageId), ['gateway', 'gateway', 'gateway'])

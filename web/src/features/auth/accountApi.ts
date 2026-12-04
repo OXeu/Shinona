@@ -24,4 +24,4 @@ export const accountApi = {
   updateAccess: (id: string, change: AccessChange) =>
     requestJSON<User>('/auth/admin/users/' + encodeURIComponent(id) + '/access', change),
   deleteUser: (id: string) => requestJSON<void>('/auth/admin/users/' + encodeURIComponent(id) + '/delete', {}),
-}
+} as const

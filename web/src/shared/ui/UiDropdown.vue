@@ -12,7 +12,7 @@ const props = withDefaults(defineProps<{
   floating?: boolean
 }>(), { align: 'end', boundary: '', side: 'bottom' })
 
-const emit = defineEmits<{ 'open-change': [open: boolean] }>()
+const emit = defineEmits<{ 'open-change': [expanded: boolean] }>()
 
 const root = useTemplateRef('root')
 const summary = useTemplateRef('summary')
@@ -145,11 +145,38 @@ function closeOutside(event: PointerEvent) {
   if (event.target instanceof Node && !root.value?.contains(event.target)) close()
 }
 
-function escape(event: KeyboardEvent) {
-  if (!root.value?.open) return
+function navigateMenu(event: KeyboardEvent) {
+  if (event.defaultPrevented || event.isComposing || props.disabled || !(event.target instanceof HTMLElement)) return
+  const key = event.key
+  if (key === 'Escape' && root.value?.open) {
+    event.preventDefault()
+    event.stopPropagation()
+    close(true)
+    return
+  }
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(key)) return
+  if (event.target.closest('input, textarea, [contenteditable]')) return
+  const trigger = summary.value
+  if (!trigger) return
+
+  if (!root.value?.open) openMenu(trigger)
+  moveMenuFocus(event, key)
+}
+
+function moveMenuFocus(event: KeyboardEvent, key: string) {
+  const actions = [...(menu.value?.querySelectorAll<HTMLElement>('button:enabled, a[href]') ?? [])]
+    .filter(action => action.getClientRects().length && !action.matches('[aria-disabled="true"], [tabindex="-1"]'))
+  if (!actions.length) return
   event.preventDefault()
   event.stopPropagation()
-  close(true)
+
+  const index = actions.indexOf(event.target as HTMLElement)
+  if (key === 'Home') actions[0]?.focus()
+  else if (key === 'End' || (key === 'ArrowUp' && index < 0)) actions.at(-1)?.focus()
+  else {
+    const step = key === 'ArrowUp' ? -1 : 1
+    actions[(index + step + actions.length) % actions.length]?.focus()
+  }
 }
 
 watch(() => props.disabled, (disabled) => {
@@ -180,7 +207,7 @@ onUnmounted(() => {
     ref="root"
     class="ui-dropdown"
     @toggle="syncPositioning"
-    @keydown.esc="escape"
+    @keydown="navigateMenu"
   >
     <summary
       ref="summary"
@@ -218,7 +245,6 @@ onUnmounted(() => {
   max-width: min(18rem, var(--dropdown-available-width, 100vw));
   overflow-wrap: anywhere;
   padding: 4px;
-  border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--elevated);
   box-shadow: var(--shadow-md);

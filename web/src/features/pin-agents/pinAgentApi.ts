@@ -130,4 +130,4 @@ export const pinAgentApi = {
     apiJSON<IssuedWebhook>(webhook(id, hookId) + '/rotate', 'POST', signal).then(normalizeWebhookResult),
   removeWebhook: (id: string, hookId: string, signal: AbortSignal) =>
     apiJSON<void>(webhook(id, hookId), 'DELETE', signal),
-}
+} as const

@@ -116,8 +116,7 @@ onMounted(load)
   display: grid;
   gap: 6px;
   padding: 4px 0 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-card);
   background: var(--sidebar-bg);
 }
 .quiet-time-fields {

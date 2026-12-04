@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import { build } from 'esbuild'
-import type { Plugin } from 'vite'
+import type { Plugin } from 'vite-plus'
 import { arrowFrameGzipBudget } from './arrow-frame-budget.ts'
 
 const id = 'virtual:arrow-frame'

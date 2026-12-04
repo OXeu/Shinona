@@ -1,0 +1,7 @@
+{
+  "documentNavigation": {
+    "src/features/settings/mcpOAuth.ts": [
+      { "reason": "Authorize the MCP server via its provider", "serverRedirect": true }
+    ]
+  }
+}

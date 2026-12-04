@@ -1,17 +1,18 @@
 <script setup lang="ts">
-import UiIcon from './UiIcon.vue'
+import Button from '@oxeu/center-common/ui/Button.vue'
 import type { IconName } from './icons'
 
 defineProps<{ icon: IconName; label: string }>()
 </script>
 
 <template>
-  <button
-    type="button"
+  <Button
     class="icon-button"
+    size="sm"
+    variant="ghost"
+    content="icon"
+    :icon="icon"
     :aria-label="label"
     :title="label"
-  >
-    <UiIcon :name="icon" />
-  </button>
+  />
 </template>

@@ -45,4 +45,4 @@ export const pinAgentChatOpsApi = {
     apiJSON<IssuedChatOps>(channel(id, channelId) + '/rotate', 'POST', signal),
   remove: (id: string, channelId: string, signal: AbortSignal) =>
     apiJSON<void>(channel(id, channelId), 'DELETE', signal),
-}
+} as const

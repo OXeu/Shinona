@@ -10,7 +10,9 @@ import { HttpError } from '../../shared/http'
 import { t } from '../../shared/i18n'
 import { notify } from '../../shared/notifications'
 import { UiBox } from '../../shared/ui/elements'
+import { useColorScheme } from '../../shared/ui/useColorScheme'
 import { terminalApi } from './terminalApi'
+import { terminalThemes } from './terminalTheme'
 import { createTerminalInputQueue, createTerminalPoller } from './terminalStream'
 
 const props = defineProps<{ sessionId: string; terminalId: string; active: boolean }>()
@@ -19,6 +21,7 @@ const surface = shallowRef<HTMLElement | null>(null)
 const reconnectable = ref(false)
 const pageVisible = ref(document.visibilityState !== 'hidden')
 const active = computed(() => props.active && pageVisible.value)
+const scheme = useColorScheme()
 const fit = new FitAddon()
 const encoder = new TextEncoder()
 const terminalHistoryBytes = 256 * 1024
@@ -50,6 +53,10 @@ const inputQueue = createTerminalInputQueue({
 function updateVisibility() {
   pageVisible.value = document.visibilityState !== 'hidden'
 }
+
+watch(scheme, value => {
+  if (terminal) terminal.options.theme = terminalThemes[value]
+})
 
 watch(active, value => {
   if (!resettingScreen) poller?.setActive(value)
@@ -191,14 +198,11 @@ onMounted(() => {
   updateVisibility()
   const element = surface.value
   if (!element) return
-  const styles = getComputedStyle(element)
-  const background = styles.getPropertyValue('--terminal-background').trim()
-  const foreground = styles.getPropertyValue('--terminal-foreground').trim()
   terminal = new Terminal({
     cursorBlink: true,
     fontSize: 13,
     fontFamily: 'ui-monospace, SFMono-Regular, Consolas, monospace',
-    theme: { background, foreground, cursor: foreground },
+    theme: terminalThemes[scheme.value],
   })
   terminal.loadAddon(fit)
   terminal.open(element)

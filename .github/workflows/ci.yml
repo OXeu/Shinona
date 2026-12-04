@@ -148,9 +148,19 @@ jobs:
         run: |
           make scratch
           printf '%s=%s\n' TMPDIR "$PWD/.tmp" TMP "$PWD/.tmp" TEMP "$PWD/.tmp" >> "$GITHUB_ENV"
+      - name: Bootstrap center-common
+        working-directory: .
+        env:
+          COMMON_REPO_TOKEN: ${{ secrets.COMMON_REPO_TOKEN }}
+          COMMON_REPO_SSH_KEY: ${{ secrets.COMMON_REPO_SSH_KEY }}
+        run: |
+          node tools/common.ts --locked
+          cmp tools/common.ts .tmp/common/tools/bootstrap.ts
+          npm --prefix .tmp/common ci
       - run: npm ci
       - run: npm run lint
       - run: npm run lint:unused
       - run: npm run lint:structure
+      - run: npm run typecheck
       - run: npm test
       - run: npm run build

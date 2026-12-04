@@ -39,7 +39,7 @@ onUnmounted(() => observer?.disconnect())
   position: relative;
   height: 100%;
   min-height: 0;
-  background: var(--background);
+  background: var(--surface);
 }
 
 .composer-overlay {
@@ -47,7 +47,7 @@ onUnmounted(() => observer?.disconnect())
   z-index: 1;
   inset: auto 0 0;
   padding: 10px 16px max(16px, env(safe-area-inset-bottom));
-  background: linear-gradient(transparent, var(--background) 28%);
+  background: linear-gradient(transparent, var(--surface) 28%);
 }
 
 @media (max-width: @session-compact) {

@@ -8,13 +8,14 @@ const props = withDefaults(defineProps<{
   startCollapsed?: boolean
   endCollapsed?: boolean
   label: string
+  bento?: boolean
 }>(), {
   direction: 'row',
   startMin: 0,
   endMin: 0,
 })
 
-const dividerSize = 5
+const dividerSize = () => props.bento ? 8 : 5
 const slideDuration = 220
 
 const size = defineModel<number>({ required: true })
@@ -43,7 +44,7 @@ function stopAnimation() {
 
 function openStartLength(total: number) {
   const min = Math.min(props.startMin, total * 0.5)
-  const max = Math.max(total * 0.5, total - props.endMin - dividerSize)
+  const max = Math.max(total * 0.5, total - props.endMin - dividerSize())
   return Math.max(min, Math.min(max, total * size.value / 100))
 }
 
@@ -57,7 +58,7 @@ watch(
     const total = root.value ? length(root.value.getBoundingClientRect()) : 0
     if (total > 0) {
       const openStart = openStartLength(total)
-      const openEnd = Math.max(0, total - openStart - dividerSize)
+      const openEnd = Math.max(0, total - openStart - dividerSize())
       startPaneSize.value = nextStart !== prevStart
         ? (nextEnd || prevEnd ? total : openStart) + 'px'
         : undefined
@@ -118,7 +119,7 @@ onUnmounted(stopAnimation)
   <div
     ref="root"
     class="split-panel"
-    :class="'split-panel--' + direction"
+    :class="['split-panel--' + direction, { 'split-panel--bento': bento }]"
     :data-animating="animating || undefined"
     :style="{
       '--split-size': size + '%',
@@ -188,6 +189,9 @@ onUnmounted(stopAnimation)
   min-height: 0;
   overflow: hidden;
 }
+
+.split-panel--bento { --divider-size: 8px; }
+.split-panel--bento > .split-divider:not(:hover, :active, :focus-visible)::after { background: transparent; }
 
 .split-panel--column { flex-direction: column; }
 

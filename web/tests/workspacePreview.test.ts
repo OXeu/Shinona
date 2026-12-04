@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest'
+import { expect, it } from 'vite-plus/test'
 
 import { parseCsvPreview } from '../src/features/workspace/csvPreview'
 import { filePreviewKind, readPreviewPdf, readPreviewText } from '../src/features/workspace/filePreview'

@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vite-plus/test'
 
 import { listPreviewPorts, requestPreviewAccess } from '../src/features/workspace/previewApi'
 import type { PreviewAccess } from '../src/features/workspace/previewApi'

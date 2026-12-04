@@ -47,4 +47,4 @@ export const projectSandboxApi = {
     apiPeekJSON<void>(sandboxPath(project) + selectionQuery(selection), 'DELETE', signal),
   recreate: (project: ProjectTarget, selection: SandboxSelection, signal: AbortSignal) =>
     apiPeekJSON<void>(sandboxPath(project) + '/recreate' + selectionQuery(selection), 'POST', signal),
-}
+} as const

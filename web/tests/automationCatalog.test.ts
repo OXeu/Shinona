@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest'
+import { expect, it } from 'vite-plus/test'
 
 import en from '../src/shared/i18n/locales/en_US.json'
 import zhCN from '../src/shared/i18n/locales/zh_CN.json'

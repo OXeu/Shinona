@@ -66,4 +66,4 @@ export const pinAgentScheduleApi = {
     apiJSON<{ runs: PinAgentScheduleRun[] }>(schedule(id, scheduleId) + '/runs?limit=50', 'GET', signal),
   remove: (id: string, scheduleId: string, signal: AbortSignal) =>
     apiJSON<void>(schedule(id, scheduleId), 'DELETE', signal),
-}
+} as const

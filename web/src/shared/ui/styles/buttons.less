@@ -1,4 +1,4 @@
-button,
+button:where(:not(.btn)),
 .ghost-button {
   border: 0;
   border-radius: var(--radius-sm);
@@ -11,7 +11,7 @@ button,
   transition: background-color var(--duration-fast), color var(--duration-fast);
 }
 
-button:where(:hover:not(:disabled)) {
+button:where(:not(.btn)):where(:hover:not(:disabled)) {
   background: var(--primary-hover);
 }
 
@@ -26,7 +26,7 @@ button:where(:hover:not(:disabled)) {
   background: var(--selection-bg);
 }
 
-button:disabled {
+button:where(:not(.btn)):disabled {
   opacity: 0.55;
   cursor: default;
 }
@@ -38,7 +38,6 @@ button:disabled {
   align-items: center;
   justify-content: center;
   padding: 5px;
-  border: 1px solid transparent;
   border-radius: var(--radius-sm);
   color: var(--muted);
   background: transparent;
@@ -46,6 +45,7 @@ button:disabled {
 }
 
 .icon-button { color: var(--muted-icon); }
+.icon-button .btn-symbol { font-size: inherit; }
 
 .icon-button:is(:hover, :focus-visible):not(:disabled) {
   color: var(--foreground);
@@ -62,7 +62,7 @@ button:disabled {
 .secondary-button {
   padding: 5px 8px;
   color: var(--foreground-soft);
-  background: transparent;
+  background: var(--surface-2);
   font-size: 0.83rem;
 }
 
@@ -83,9 +83,8 @@ button:disabled {
   gap: 6px;
   min-height: 32px;
   padding: 5px 11px;
-  border: 1px solid var(--border-hover);
   border-radius: var(--radius-sm);
-  background: var(--surface);
+  background: var(--surface-2);
   color: var(--foreground);
   font: inherit;
   font-size: 0.8125rem;
@@ -96,25 +95,21 @@ button:disabled {
   transition: background-color var(--duration-fast), border-color var(--duration-fast), color var(--duration-fast);
 
   &:hover:where(:not(:disabled)) {
-    border-color: var(--muted);
     background: var(--sidebar-bg);
     color: var(--foreground);
   }
 
   &.danger {
     color: var(--danger);
-    border-color: color-mix(in srgb, var(--danger) 36%, var(--border));
 
     &:hover:where(:not(:disabled, [aria-pressed='true'])) {
       color: color-mix(in srgb, var(--danger) 90%, var(--foreground));
       background: color-mix(in srgb, var(--danger) 10%, var(--surface));
-      border-color: var(--danger);
     }
   }
 
   &[aria-pressed='true'] {
-    border-color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+    background: var(--selection-bg);
     color: var(--foreground);
   }
 }
@@ -134,9 +129,8 @@ button:disabled {
   align-items: center;
   gap: 2px;
   padding: 2px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--sidebar-bg);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
 }
 
 .segmented-option {
@@ -159,8 +153,7 @@ button:disabled {
   }
 
   &[aria-pressed='true'] {
-    background: var(--elevated);
+    background: var(--selection-bg);
     color: var(--foreground);
-    box-shadow: 0 1px 2px fade(black, 10%), inset 0 0 0 1px var(--accent);
   }
 }

@@ -1,45 +1,15 @@
-:root {
-  color: var(--foreground);
-  background: var(--background);
-  font: 1rem/1.5 ui-sans-serif, system-ui, sans-serif;
-  scrollbar-color: var(--scrollbar-thumb) transparent;
-}
+:root { scrollbar-color: var(--scrollbar-thumb) transparent; }
+#app { min-height: 100dvh; }
 
-* {
-  box-sizing: border-box;
-}
-
-[hidden] {
-  display: none !important;
-}
-
-body {
-  margin: 0;
-  font-size: 0.875rem;
-}
-
-#app {
-  height: 100dvh;
-}
-
-a {
+:where(.workspace-body, .conversation, .drawer-content, .ui-dialog) a:not([class]) {
   color: var(--link);
 }
 
-:where(a, button, input, textarea, summary):focus-visible {
-  outline: 2px solid var(--accent);
-}
+h1 { font-size: clamp(1.5rem, 3vw, 2rem); font-weight: 650; letter-spacing: -0.025em; }
+h2 { font-size: 1.0625rem; font-weight: 600; }
 
-h1,
-h2 {
-  margin: 0;
-}
-
-h1 {
-  font-size: clamp(1.65rem, 4vw, 2.2rem);
-  letter-spacing: -0.035em;
-}
-
-h2 {
-  font-size: 1.0625rem;
-}
+.ui-markdown > * + * { margin-block-start: 0.8em; }
+.ui-markdown :is(ol, ul) { padding-inline-start: 1.45em; }
+.ui-markdown ol { list-style: decimal; }
+.ui-markdown ul { list-style: disc; }
+.ui-markdown a { color: var(--link); text-decoration: underline; }

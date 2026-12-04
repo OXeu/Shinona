@@ -18,7 +18,7 @@ const surfacePath = fileURLToPath(new URL('../src/features/terminal/TerminalSurf
 const surfaceStubs = {
   '@xterm/xterm': `export class Terminal {
     static current
-    constructor() { Terminal.current = this }
+    constructor(options) { this.options = options; Terminal.current = this }
     writes = []
     text = ''
     resets = 0
@@ -96,9 +96,20 @@ function mountTerminalSurface(t) {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const document = new globalThis.EventTarget()
   document.visibilityState = 'visible'
+  document.documentElement = { dataset: {} }
+  const window = new EventTarget()
+  const media = new EventTarget() as EventTarget & { matches: boolean }
+  media.matches = false
+  Object.defineProperty(window, 'matchMedia', { value: () => media })
+  let observeTheme: (() => void) | undefined
   const browser = {
     document,
-    getComputedStyle: () => ({ getPropertyValue: () => '' }),
+    window,
+    MutationObserver: class {
+      constructor(callback: () => void) { observeTheme = callback }
+      observe() {}
+      disconnect() { observeTheme = undefined }
+    },
     ResizeObserver: class {
       observe() {}
       disconnect() {}
@@ -148,8 +159,33 @@ function mountTerminalSurface(t) {
     await setImmediate()
   }
 
-  return { connect, isDisconnected: () => disconnected, inputs, polls, respond, screen: Terminal.current, setVisible }
+  function setDarkMode(dark: boolean) {
+    media.matches = dark
+    media.dispatchEvent(new Event('change'))
+    return setImmediate()
+  }
+
+  function setTheme(theme?: 'light' | 'dark') {
+    document.documentElement.dataset.theme = theme
+    observeTheme?.()
+    return setImmediate()
+  }
+
+  return { connect, isDisconnected: () => disconnected, inputs, polls, respond, screen: Terminal.current, setVisible, setDarkMode, setTheme }
 }
+
+test('the mounted terminal updates its ANSI palette when the system or root theme changes', async t => {
+  const { screen, setDarkMode, setTheme } = mountTerminalSurface(t)
+  const light = screen.options.theme
+  assert.equal(light.background, '#ffffff')
+  await setDarkMode(true)
+  assert.equal(screen.options.theme.background, '#09090b')
+  assert.notEqual(screen.options.theme.blue, light.blue)
+  await setTheme('light')
+  assert.deepEqual(screen.options.theme, light)
+  await setTheme()
+  assert.equal(screen.options.theme.background, '#09090b')
+})
 
 test('manual reconnect resets after queued writes and before polling from offset zero', async t => {
   const { connect, isDisconnected, polls, respond, screen, setVisible } = mountTerminalSurface(t)

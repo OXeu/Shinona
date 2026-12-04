@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
-import { expect, it, vi } from 'vitest'
+import { expect, it, vi } from 'vite-plus/test'
 
 const origin = 'https://app.example.test'
 const worker = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8')

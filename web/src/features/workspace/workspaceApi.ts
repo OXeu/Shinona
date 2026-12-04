@@ -102,4 +102,4 @@ export const workspaceApi = {
   },
   commit: (sessionId: string, message: string, paths: string[], selection: WorkspaceSelection, signal: AbortSignal) =>
     apiPeekJSON<string>(workspacePath(sessionId) + '/commits', 'POST', signal, { message, paths, selection }),
-}
+} as const

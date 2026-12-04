@@ -9,11 +9,10 @@ import { t } from '../../shared/i18n'
 import type { MessageKey } from '../../shared/i18n'
 import { notify } from '../../shared/notifications'
 import UiChoiceDropdown from '../../shared/ui/UiChoiceDropdown.vue'
-import UiDialog from '../../shared/ui/UiDialog.vue'
-import UiIconButton from '../../shared/ui/UiIconButton.vue'
+import UiSideDrawer from '../../shared/ui/UiSideDrawer.vue'
 import UiInput from '../../shared/ui/UiInput.vue'
 import UiSwitch from '../../shared/ui/UiSwitch.vue'
-import { UiBox, UiButton, UiForm, UiInline, UiSubheading } from '../../shared/ui/elements'
+import { UiBox, UiButton, UiForm, UiInline } from '../../shared/ui/elements'
 import { useAsyncAction } from '../../shared/useAsyncAction'
 
 const props = defineProps<{ channel?: NotificationChannel }>()
@@ -126,23 +125,13 @@ function save() {
 </script>
 
 <template>
-  <UiDialog
+  <UiSideDrawer
     v-model="open"
-    class="channel-dialog"
-    :label="title"
+    :title="title"
     :busy="busy"
   >
-    <UiBox class="dialog-header">
-      <UiSubheading>{{ title }}</UiSubheading>
-      <UiIconButton
-        icon="close-line"
-        :label="t('common.close')"
-        :disabled="busy"
-        @click="open = false"
-      />
-    </UiBox>
     <UiForm class="ui-form--custom channel-form" @submit.prevent="save">
-      <UiBox class="dialog-scroll form-fields channel-fields">
+      <UiBox class="form-fields channel-fields">
         <UiInput
           :id="field + '-name'"
           v-model="draft.name"
@@ -242,16 +231,10 @@ function save() {
         </UiBox>
       </UiBox>
     </UiForm>
-  </UiDialog>
+  </UiSideDrawer>
 </template>
 
 <style lang="less" scoped>
-.channel-dialog {
-  width: min(32rem, calc(100% - 2rem));
-  max-block-size: calc(100dvh - 2rem);
-}
-.channel-dialog[open], .channel-form { display: flex; flex-direction: column; }
-.channel-form { min-block-size: 0; }
 .channel-fields { padding: 2px; overscroll-behavior: contain; }
 .dialog-footer > .form-actions { margin-block-start: 0; }
 </style>

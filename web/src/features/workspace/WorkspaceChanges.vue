@@ -245,16 +245,14 @@ defineExpose({
 
 .change-commit-body .change-commit-input {
   padding: 7px 9px;
-  border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--sidebar-bg);
   color: var(--foreground);
   font: 0.78rem/1.5 ui-monospace, monospace;
-  transition: border-color var(--duration-fast), background-color var(--duration-fast);
+  transition: background-color var(--duration-fast);
 
   &:focus {
-    border-color: var(--border-hover);
-    background: var(--surface);
+    outline: 2px solid var(--focus-ring);
   }
 }
 

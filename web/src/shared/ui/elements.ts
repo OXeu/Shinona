@@ -32,7 +32,6 @@ function element(tag: keyof HTMLElementTagNameMap, defaults: Record<string, stri
 }
 
 export const UiBox = element('div')
-export const UiMain = element('main')
 export const UiHeader = element('header')
 export const UiNav = element('nav')
 export const UiSection = element('section')

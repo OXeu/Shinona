@@ -307,7 +307,6 @@ function dropFiles(event: DragEvent) {
   white-space: nowrap;
 }
 
-.files-root-action { border: 1px solid var(--border-hover); }
 
 .files-root-badge {
   display: inline-flex;

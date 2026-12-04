@@ -33,7 +33,7 @@ const { outputFiles } = await build({
     setup(plugin) {
       plugin.onResolve({ filter: /\.module\.less$/ }, ({ path }) => ({ path, namespace: 'less-module-stub' }))
       plugin.onLoad({ filter: /.*/, namespace: 'less-module-stub' }, () => ({
-        contents: 'export default { session: "(max-width: 52rem)", composer: "(max-width: 767px)" }',
+        contents: 'export default { session: "(max-width: 767px)", composer: "(max-width: 767px)" }',
       }))
       plugin.onResolve({ filter: /\.less$/ }, ({ path }) => ({ path, namespace: 'less-stub' }))
       plugin.onLoad({ filter: /.*/, namespace: 'less-stub' }, () => ({ contents: '' }))
@@ -74,7 +74,7 @@ function mockBrowser(t, compactMatches) {
   const window = new globalThis.EventTarget()
   const listeners = new Set()
   const media = {
-    media: '(max-width: 52rem)',
+    media: '(max-width: 767px)',
     matches: compactMatches,
     addEventListener: (_, listener) => listeners.add(listener),
     removeEventListener: (_, listener) => listeners.delete(listener),
@@ -135,7 +135,7 @@ function mountWorkbenchPanel(t, compactMatches) {
 
   const app = renderer.createApp({
     setup() {
-      initialMediaMatch = useMediaQuery('(max-width: 52rem)').value
+      initialMediaMatch = useMediaQuery('(max-width: 767px)').value
       provideWorkbench(() => true, () => sessionId.value)
       const instance = getCurrentInstance()
       const [key] = Object.getOwnPropertySymbols(instance.provides)

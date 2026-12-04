@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest'
+import { expect, it } from 'vite-plus/test'
 
 import { messageChunks } from '../src/features/sessions/agentMessageParts'
 import { artifactDownloadUrl, isArtifactExpired, parseArtifactPart } from '../src/features/sessions/artifactPart'

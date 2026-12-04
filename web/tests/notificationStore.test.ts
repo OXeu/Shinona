@@ -1,5 +1,5 @@
 import { createPinia, setActivePinia } from 'pinia'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
 
 import { useNotificationStore } from '../src/features/notifications/notificationStore'
 import { notificationsApi } from '../src/features/notifications/notificationsApi'

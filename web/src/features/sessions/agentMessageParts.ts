@@ -9,7 +9,7 @@ type Chunk =
   | { kind: 'artifact'; part: Part }
   | { kind: 'process'; index: number; parts: Part[] }
 
-export const activityIcons: Record<ToolCategory, IconName> = {
+export const activityIcons: Readonly<Record<ToolCategory, IconName>> = {
   command: 'terminal-line',
   read: 'file-text-line',
   change: 'file-edit-line',

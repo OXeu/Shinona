@@ -2,11 +2,10 @@
 import { ref, useId, watch } from 'vue'
 
 import { t } from '../../shared/i18n'
-import UiDialog from '../../shared/ui/UiDialog.vue'
-import UiIconButton from '../../shared/ui/UiIconButton.vue'
+import UiSideDrawer from '../../shared/ui/UiSideDrawer.vue'
 import UiInput from '../../shared/ui/UiInput.vue'
 import UiTextarea from '../../shared/ui/UiTextarea.vue'
-import { UiBox, UiButton, UiForm, UiSubheading } from '../../shared/ui/elements'
+import { UiBox, UiButton, UiForm } from '../../shared/ui/elements'
 
 defineProps<{ busy: boolean }>()
 const emit = defineEmits<{ save: [input: { name: string; description?: string }] }>()
@@ -29,16 +28,7 @@ function submit() {
 </script>
 
 <template>
-  <UiDialog v-model="open" :label="t('snapshots.save')" :busy="busy">
-    <UiBox class="dialog-header">
-      <UiSubheading>{{ t('snapshots.save') }}</UiSubheading>
-      <UiIconButton
-        icon="close-line"
-        :label="t('common.close')"
-        :disabled="busy"
-        @click="open = false"
-      />
-    </UiBox>
+  <UiSideDrawer v-model="open" :title="t('snapshots.save')" :busy="busy">
     <UiForm @submit.prevent="submit">
       <UiInput
         :id="nameId"
@@ -60,5 +50,5 @@ function submit() {
         <UiButton type="submit" :disabled="busy || !name.trim()">{{ t(busy ? 'settings.saving' : 'snapshots.save') }}</UiButton>
       </UiBox>
     </UiForm>
-  </UiDialog>
+  </UiSideDrawer>
 </template>

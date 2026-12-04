@@ -1,16 +1,15 @@
 .ui-dialog {
   width: min(26rem, calc(100% - 2rem));
   padding: 19px;
-  border: 1px solid var(--border);
+
   border-radius: var(--radius-lg);
   color: var(--foreground);
   background: var(--elevated);
   box-shadow: var(--shadow-lg);
 }
 
-.ui-dialog::backdrop {
-  background: var(--overlay);
-}
+.confirmation-modal { max-width: 28rem; }
+.drawer-content :where(.form-actions) { padding-block-end: 1rem; }
 
 .ui-dialog h2 {
   margin-bottom: 12px;

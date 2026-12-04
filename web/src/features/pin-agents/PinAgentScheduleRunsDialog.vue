@@ -4,13 +4,12 @@ import { RouterLink } from 'vue-router'
 
 import { t } from '../../shared/i18n'
 import { formatTime } from '../../shared/time'
-import UiDialog from '../../shared/ui/UiDialog.vue'
+import UiSideDrawer from '../../shared/ui/UiSideDrawer.vue'
 import UiIcon from '../../shared/ui/UiIcon.vue'
 import UiIconButton from '../../shared/ui/UiIconButton.vue'
 import UiSpinner from '../../shared/ui/UiSpinner.vue'
 import { UiAnchor, UiBox, UiButton, UiInline, UiList, UiListItem, UiTime } from '../../shared/ui/elements'
 import { useAsyncAction } from '../../shared/useAsyncAction'
-import PinAgentDialogHeader from './PinAgentDialogHeader.vue'
 import { pinAgentScheduleApi } from './pinAgentScheduleApi'
 import type { PinAgentSchedule, PinAgentScheduleRun } from './pinAgentScheduleApi'
 import { scheduleStatus, scheduleStatusTone } from './schedulePresentation'
@@ -43,16 +42,16 @@ onMounted(load)
 </script>
 
 <template>
-  <UiDialog v-model="open" class="pin-dialog pin-scroll-dialog" :label="title">
-    <PinAgentDialogHeader :title="title" @close="open = false">
+  <UiSideDrawer v-model="open" :title="title">
+    <template #header>
       <UiIconButton
         icon="refresh-line"
         :label="t('schedules.refreshHistory')"
         :disabled="busy"
         @click="load"
       />
-    </PinAgentDialogHeader>
-    <UiBox class="dialog-scroll">
+    </template>
+    <UiBox>
       <UiList v-if="runs?.length" class="pin-records">
         <UiListItem v-for="run in runs" :key="run.id" class="pin-record pin-record-body schedule-run-record">
           <UiBox class="pin-record-row">
@@ -83,5 +82,5 @@ onMounted(load)
     <UiBox class="dialog-footer">
       <UiButton class="outline-button" @click="open = false">{{ t('common.close') }}</UiButton>
     </UiBox>
-  </UiDialog>
+  </UiSideDrawer>
 </template>

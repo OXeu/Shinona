@@ -6,7 +6,7 @@ import { t } from '../../shared/i18n'
 import { notify } from '../../shared/notifications'
 import { formatTime } from '../../shared/time'
 import UiConfirmDialog from '../../shared/ui/UiConfirmDialog.vue'
-import UiDialog from '../../shared/ui/UiDialog.vue'
+import UiSideDrawer from '../../shared/ui/UiSideDrawer.vue'
 import UiIcon from '../../shared/ui/UiIcon.vue'
 import UiIconButton from '../../shared/ui/UiIconButton.vue'
 import UiMoreMenu from '../../shared/ui/UiMoreMenu.vue'
@@ -18,7 +18,6 @@ import { useAsyncAction } from '../../shared/useAsyncAction'
 import type { PinAgent } from './pinAgentApi'
 import { pinAgentScheduleApi } from './pinAgentScheduleApi'
 import type { PinAgentSchedule } from './pinAgentScheduleApi'
-import PinAgentDialogHeader from './PinAgentDialogHeader.vue'
 import PinAgentScheduleFormDialog from './PinAgentScheduleFormDialog.vue'
 import PinAgentScheduleRunsDialog from './PinAgentScheduleRunsDialog.vue'
 import { scheduleStatus, scheduleStatusTone, scheduleSummary } from './schedulePresentation'
@@ -103,24 +102,24 @@ onMounted(load)
 </script>
 
 <template>
-  <UiDialog
+  <UiSideDrawer
     v-model="open"
-    class="pin-dialog pin-scroll-dialog schedule-dialog"
-    :label="t('schedules.title')"
+    size="wide"
+    :title="t('schedules.title')"
     :busy="busy"
   >
-    <PinAgentDialogHeader :title="t('schedules.title')" :busy="busy" @close="open = false">
+    <template #header>
       <UiIconButton
         icon="refresh-line"
         :label="t('schedules.refresh')"
         :disabled="busy"
         @click="load"
       />
-    </PinAgentDialogHeader>
+    </template>
     <UiButton class="outline-button pin-dialog-action" :disabled="busy || !schedules" @click="edit()">
       <UiIcon name="add-line" /> {{ t('schedules.create') }}
     </UiButton>
-    <UiBox class="dialog-scroll pin-dialog-body">
+    <UiBox class="pin-dialog-body">
       <UiTip v-if="!enabled" tone="info" icon="information-line">{{ t('schedules.enableHint') }}</UiTip>
       <UiList v-if="schedules?.length" class="pin-records">
         <UiListItem v-for="entry in schedules" :key="entry.id" class="pin-record schedule-record">
@@ -179,7 +178,7 @@ onMounted(load)
     <UiBox class="dialog-footer">
       <UiButton class="outline-button" :disabled="busy" @click="open = false">{{ t('common.close') }}</UiButton>
     </UiBox>
-  </UiDialog>
+  </UiSideDrawer>
   <PinAgentScheduleFormDialog
     v-if="formOpen"
     v-model="formOpen"

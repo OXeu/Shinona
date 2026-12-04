@@ -6,7 +6,6 @@
   gap: 4px;
   min-height: 20px;
   padding: 1px 8px;
-  border: 1px solid var(--border);
   border-radius: var(--radius-full);
   background: var(--sidebar-bg);
   color: var(--foreground-soft);
@@ -22,7 +21,6 @@
   &[data-tone='danger'] { --badge-color: var(--danger); }
 
   &:is([data-tone='accent'], [data-tone='info'], [data-tone='success'], [data-tone='warning'], [data-tone='danger']) {
-    border-color: color-mix(in srgb, var(--badge-color) 32%, var(--border));
     background: color-mix(in srgb, var(--badge-color) 12%, var(--surface));
     color: color-mix(in srgb, var(--badge-color) 85%, var(--foreground));
   }
@@ -30,7 +28,6 @@
   &[data-tone='muted'] {
     color: var(--muted);
     background: var(--sidebar-bg);
-    border-color: var(--border);
   }
 }
 

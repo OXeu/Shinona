@@ -54,6 +54,7 @@ jobs:
         run: |
           node tools/common.ts --locked
           cmp tools/common.ts .tmp/common/tools/bootstrap.ts
+          npm --prefix .tmp/common ci
       - name: Build the frontend
         working-directory: web
         run: |

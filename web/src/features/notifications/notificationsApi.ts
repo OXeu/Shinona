@@ -85,4 +85,4 @@ export const notificationsApi = {
     apiJSON<void>(base + '/read-all', 'POST', signal),
   remove: (id: string, signal: AbortSignal) =>
     apiJSON<void>(notification(id), 'DELETE', signal),
-}
+} as const

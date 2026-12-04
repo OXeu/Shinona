@@ -10,6 +10,7 @@ import type { ManagedComposerSettings, ManagedComposerPatch } from '../sessions/
 import ChattingPanel from '../sessions/ChattingPanel.vue'
 import RevertMessageDialog from '../sessions/RevertMessageDialog.vue'
 import RightSidePanel from './RightSidePanel.vue'
+import WorkbenchToolbar from './WorkbenchToolbar.vue'
 import SessionActionDialog from '../sessions/SessionActionDialog.vue'
 import SessionNavPanel from '../sessions/SessionNavPanel.vue'
 import { sessionTitle } from '../sessions/presentation'
@@ -38,7 +39,7 @@ const store = useSessionStore()
 const sessionActions = useTemplateRef('sessionActions')
 const router = useRouter()
 const route = useRoute()
-const { compact, sessionsId, sessionsOpen, sessionSelected, workspaceOpen, setHeader } = useWorkbench()
+const { compact, sessionsId, sessionsOpen, sessionSelected, workspaceOpen } = useWorkbench()
 
 type ChatErrorSource = TurnActionError | 'load' | 'copy' | 'attachment'
 const chatErrors = ref<Partial<Record<ChatErrorSource, string>>>({})
@@ -85,7 +86,7 @@ const title = computed(() => {
   return entry ? sessionTitle(entry) : t('nav.agent')
 })
 
-setHeader({ title })
+const showingCompactPane = computed(() => compact.value && (sessionsOpen.value || workspaceOpen.value))
 
 const sessionQuery = ref('')
 const matchingSessions = computed(() => {
@@ -157,88 +158,108 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <UiSplitPanel
-    v-model="sessionSize"
-    :start-min="216"
-    :end-min="workspaceOpen ? 570 : 302"
-    :start-collapsed="!sessionsOpen"
-    :end-collapsed="compact && sessionsOpen"
-    :label="t(pinAgentMode ? 'pinAgents.resize' : 'sessions.resize')"
-  >
-    <template #start>
-      <slot :id="sessionsId" name="navigation" :session="session">
-        <SessionNavPanel
-          :id="sessionsId"
-          v-model="sessionQuery"
-          :selected-id="id"
-          :sessions="matchingSessions"
-          :now="now"
-          @select="sessionSelected"
-          @new-session="startNewSession"
-          @action="(action, entry) => sessionActions?.perform(action, entry)"
-        />
-      </slot>
-    </template>
-    <template #end>
-      <UiSplitPanel
-        v-model="chatSize"
-        :start-min="302"
-        :end-min="250"
-        :start-collapsed="compact && workspaceOpen"
-        :end-collapsed="!workspaceOpen"
-        :label="t('workspace.resizePanel')"
-      >
-        <template #start>
-          <UiBox class="workbench-conversation">
-            <slot name="toolbar" :session="session" :catalog="catalog" />
-            <slot v-if="pinAgentMode && !pinAgent" name="empty" />
-            <ChattingPanel
-              v-else
-              v-model="prompt"
-              v-model:images="images"
-              :session="displayedSession"
-              :turn-reveals="turnReveals"
-              :has-older="hasOlder"
-              :loading-older="loadingOlder"
-              :refresh-paused="refreshPaused"
-              :recent-sessions="pinAgentMode ? [] : matchingSessions"
+  <UiBox class="workbench-frame">
+    <WorkbenchToolbar
+      v-if="showingCompactPane"
+      :title="title"
+      :pin-agent="pinAgentMode"
+      :has-session="!!id"
+    />
+    <UiSplitPanel
+      v-model="sessionSize"
+      bento
+      :start-min="216"
+      :end-min="workspaceOpen ? 570 : 302"
+      :start-collapsed="!sessionsOpen"
+      :end-collapsed="compact && sessionsOpen"
+      :label="t(pinAgentMode ? 'pinAgents.resize' : 'sessions.resize')"
+    >
+      <template #start>
+        <UiBox class="workbench-card">
+          <slot :id="sessionsId" name="navigation" :session="session">
+            <SessionNavPanel
+              :id="sessionsId"
+              v-model="sessionQuery"
+              :selected-id="id"
+              :sessions="matchingSessions"
               :now="now"
-              :has-selection="!!id"
-              :busy="submitting || reverting || !!pinAgentSaving"
-              :reverting="reverting"
-              :catalog="catalog"
-              :saving-defaults="savingDefaults"
-              :errors="chatErrors"
-              :pin-agent="pinAgent"
-              :pin-agent-saving="pinAgentSaving"
-              @update-pin-agent="emit('updatePinAgent', $event)"
-              @load-older="loadOlder"
-              @refresh="resumeSession"
-              @submit="submit"
-              @stop="stop"
-              @pending="changePending"
-              @revert="askRevert"
-              @retry="retryTurn"
-              @save-defaults="saveComposerDefaults"
-              @error="setChatError"
+              @select="sessionSelected"
+              @new-session="startNewSession"
               @action="(action, entry) => sessionActions?.perform(action, entry)"
             />
-          </UiBox>
-        </template>
-        <template #end>
-          <RightSidePanel
-            :key="id"
-            :session-id="id"
-            :account-id="store.account"
-            :project-id="activeSessionProjectId"
-            :active="!!pinAgent?.active || (session?.active ?? summary?.active ?? false)"
-            :running-turn-id="runningTurnId"
-            @unauthorized="returnToLogin"
-          />
-        </template>
-      </UiSplitPanel>
-    </template>
-  </UiSplitPanel>
+          </slot>
+        </UiBox>
+      </template>
+      <template #end>
+        <UiSplitPanel
+          v-model="chatSize"
+          bento
+          :start-min="302"
+          :end-min="250"
+          :start-collapsed="compact && workspaceOpen"
+          :end-collapsed="!workspaceOpen"
+          :label="t('workspace.resizePanel')"
+        >
+          <template #start>
+            <UiBox class="workbench-card workbench-conversation">
+              <WorkbenchToolbar
+                v-if="!showingCompactPane"
+                :title="title"
+                :pin-agent="pinAgentMode"
+                :has-session="!!id"
+              />
+              <slot name="toolbar" :session="session" :catalog="catalog" />
+              <slot v-if="pinAgentMode && !pinAgent" name="empty" />
+              <ChattingPanel
+                v-else
+                v-model="prompt"
+                v-model:images="images"
+                :session="displayedSession"
+                :turn-reveals="turnReveals"
+                :has-older="hasOlder"
+                :loading-older="loadingOlder"
+                :refresh-paused="refreshPaused"
+                :recent-sessions="pinAgentMode ? [] : matchingSessions"
+                :now="now"
+                :has-selection="!!id"
+                :busy="submitting || reverting || !!pinAgentSaving"
+                :reverting="reverting"
+                :catalog="catalog"
+                :saving-defaults="savingDefaults"
+                :errors="chatErrors"
+                :pin-agent="pinAgent"
+                :pin-agent-saving="pinAgentSaving"
+                @update-pin-agent="emit('updatePinAgent', $event)"
+                @load-older="loadOlder"
+                @refresh="resumeSession"
+                @submit="submit"
+                @stop="stop"
+                @pending="changePending"
+                @revert="askRevert"
+                @retry="retryTurn"
+                @save-defaults="saveComposerDefaults"
+                @error="setChatError"
+                @action="(action, entry) => sessionActions?.perform(action, entry)"
+              />
+            </UiBox>
+          </template>
+          <template #end>
+            <UiBox class="workbench-card">
+              <RightSidePanel
+                :key="id"
+                :session-id="id"
+                :account-id="store.account"
+                :project-id="activeSessionProjectId"
+                :active="!!pinAgent?.active || (session?.active ?? summary?.active ?? false)"
+                :running-turn-id="runningTurnId"
+                @unauthorized="returnToLogin"
+              />
+            </UiBox>
+          </template>
+        </UiSplitPanel>
+      </template>
+    </UiSplitPanel>
+  </UiBox>
   <SessionActionDialog
     v-if="!pinAgentMode"
     ref="sessionActions"
@@ -249,10 +270,29 @@ onUnmounted(() => {
 </template>
 
 <style lang="less" scoped>
+.workbench-frame {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.workbench-card {
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+@media (width < 768px) {
+  .workbench-card { border-radius: 0; }
+}
+
 .workbench-conversation {
   display: flex;
   flex-direction: column;
-  height: 100%;
 }
 
 .workbench-conversation > :deep(.conversation) { flex: 1 1 0; }

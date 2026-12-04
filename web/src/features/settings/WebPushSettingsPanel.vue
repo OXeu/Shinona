@@ -208,8 +208,8 @@ onMounted(load)
 .push-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .push-row {
   padding: 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-card);
+  background: var(--surface-2);
 }
 .push-device { display: grid; flex: 1 1 12rem; min-width: 0; gap: 4px; overflow-wrap: anywhere; }
 .push-device-name { font-weight: 600; }

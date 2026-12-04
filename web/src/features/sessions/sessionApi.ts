@@ -68,7 +68,7 @@ export const sessionApi = {
       turnPath(sessionId, message.id) + '/queue', 'DELETE', signal),
   stop: (sessionId: string, runId: string, signal: AbortSignal) =>
     apiJSON<void>(turnPath(sessionId, runId) + '/stop', 'POST', signal),
-}
+} as const
 
 export function attachmentURL(sessionId: string, turnId: string, index: number) {
   return '/api/v1' + turnPath(sessionId, turnId) + '/attachments/' + index

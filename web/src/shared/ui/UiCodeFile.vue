@@ -4,12 +4,16 @@ import type { FileContents, FileOptions } from '@pierre/diffs'
 
 import { codeViewOptions } from './diffsTheme'
 import { useDiffsView } from './useDiffsView'
+import { useColorScheme } from './useColorScheme'
 
 const props = defineProps<{ name: string; contents: string; plain?: boolean; wrap?: boolean }>()
+
+const scheme = useColorScheme()
 
 function options(): FileOptions<undefined, undefined> {
   return {
     ...codeViewOptions,
+    themeType: scheme.value,
     disableFileHeader: true,
     overflow: props.wrap ? 'wrap' : 'scroll',
   }
@@ -31,7 +35,7 @@ const host = useDiffsView(
       forceRender,
     })
   },
-  [() => props.name, () => props.contents, () => props.plain, () => props.wrap],
+  [() => scheme.value, () => props.name, () => props.contents, () => props.plain, () => props.wrap],
 )
 </script>
 

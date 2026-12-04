@@ -6,12 +6,12 @@ import { t } from '../../shared/i18n'
 import { notify } from '../../shared/notifications'
 import { useAsyncAction } from '../../shared/useAsyncAction'
 import UiConfirmDialog from '../../shared/ui/UiConfirmDialog.vue'
-import UiDialog from '../../shared/ui/UiDialog.vue'
+import UiSideDrawer from '../../shared/ui/UiSideDrawer.vue'
 import UiDropdown from '../../shared/ui/UiDropdown.vue'
 import UiIcon from '../../shared/ui/UiIcon.vue'
 import UiInput from '../../shared/ui/UiInput.vue'
 import UiMoreMenu from '../../shared/ui/UiMoreMenu.vue'
-import { UiBox, UiButton, UiForm, UiInline, UiSubheading } from '../../shared/ui/elements'
+import { UiBox, UiButton, UiForm, UiInline } from '../../shared/ui/elements'
 import type { IconName } from '../../shared/ui/icons'
 import { allProjects, defaultProject, projectScopeKey, projectTargetId } from './projectScope'
 import type { ProjectScope } from './projectScope'
@@ -172,8 +172,12 @@ function addProject(close: (restoreFocus?: boolean) => void) {
     </template>
   </UiDropdown>
 
-  <UiDialog v-if="action !== 'remove'" v-model="dialogOpen" :label="dialogTitle">
-    <UiSubheading>{{ dialogTitle }}</UiSubheading>
+  <UiSideDrawer
+    v-if="action !== 'remove'"
+    v-model="dialogOpen"
+    :title="dialogTitle"
+    :busy="saving"
+  >
     <UiForm @submit.prevent="save">
       <UiInput
         :id="inputId"
@@ -186,7 +190,7 @@ function addProject(close: (restoreFocus?: boolean) => void) {
         <UiButton type="submit" :disabled="saving">{{ action === 'rename' ? t('projects.saveName') : dialogTitle }}</UiButton>
       </UiBox>
     </UiForm>
-  </UiDialog>
+  </UiSideDrawer>
   <UiConfirmDialog
     v-else
     v-model="dialogOpen"
@@ -201,7 +205,7 @@ function addProject(close: (restoreFocus?: boolean) => void) {
 
 <style lang="less" scoped>
 .project-dropdown { flex-shrink: 0; }
-.project-dropdown :deep(.dropdown-trigger) { border-radius: var(--radius-full); }
+.project-dropdown :deep(.dropdown-trigger) { border-radius: var(--radius-card); }
 .project-dropdown :deep(.dropdown-content) { text-align: start; }
 
 .project-trigger {
@@ -211,10 +215,9 @@ function addProject(close: (restoreFocus?: boolean) => void) {
   align-items: center;
   gap: 4px;
   padding-inline: 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-card);
   color: var(--muted);
-  background: var(--background);
+  background: var(--surface-2);
   font-size: 0.875rem;
 }
 

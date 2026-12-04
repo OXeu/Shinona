@@ -32,4 +32,4 @@ export const terminalApi = {
     requestJSON<TerminalPollResponse>(path + '/input', { session, terminal, data, offset }, signal),
   resize: (session: string, terminal: string, cols: number, rows: number, signal: AbortSignal) =>
     requestJSON<void>(path + '/resize', { session, terminal, cols, rows }, signal),
-}
+} as const

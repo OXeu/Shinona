@@ -2,9 +2,9 @@
 import { ref, useId, watch } from 'vue'
 
 import { t } from '../../shared/i18n'
-import UiDialog from '../../shared/ui/UiDialog.vue'
+import UiSideDrawer from '../../shared/ui/UiSideDrawer.vue'
 import UiInput from '../../shared/ui/UiInput.vue'
-import { UiBox, UiButton, UiForm, UiInline, UiSubheading } from '../../shared/ui/elements'
+import { UiBox, UiButton, UiForm, UiInline } from '../../shared/ui/elements'
 import { pinAgentApi } from './pinAgentApi'
 import type { A2APeer } from './pinAgentApi'
 import { useAsyncAction } from '../../shared/useAsyncAction'
@@ -32,13 +32,11 @@ function addPeer() {
 </script>
 
 <template>
-  <UiDialog
+  <UiSideDrawer
     v-model="open"
-    class="pin-dialog"
-    :label="t('pinAgents.a2a.addPeer')"
+    :title="t('pinAgents.a2a.addPeer')"
     :busy="busy"
   >
-    <UiSubheading>{{ t('pinAgents.a2a.addPeer') }}</UiSubheading>
     <UiForm @submit.prevent="addPeer">
       <UiInput
         :id="field + '-url'"
@@ -63,5 +61,5 @@ function addPeer() {
         <UiButton type="submit" :disabled="busy || !cardUrl.trim()">{{ t('pinAgents.a2a.addPeer') }}</UiButton>
       </UiBox>
     </UiForm>
-  </UiDialog>
+  </UiSideDrawer>
 </template>

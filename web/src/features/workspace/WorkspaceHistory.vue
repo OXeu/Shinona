@@ -71,8 +71,8 @@ function copyHash(hash: string) {
             <UiSearchField v-model="filter" compact :label="t('repository.searchHistory')" />
           </UiBox>
           <UiBox class="workspace-scroll history-list-body">
-            <UiInline v-if="history?.truncated" class="workspace-note">{{ t('repository.truncated') }}</UiInline>
-            <UiBox v-if="history && !visibleCommits.length" class="workspace-empty-state">
+            <UiInline v-if="props.history?.truncated" class="workspace-note">{{ t('repository.truncated') }}</UiInline>
+            <UiBox v-if="props.history && !visibleCommits.length" class="workspace-empty-state">
               <UiIcon name="git-commit-line" />
               <UiInline>{{ t(filter.trim() ? 'repository.noMatches' : 'repository.noCommits') }}</UiInline>
             </UiBox>

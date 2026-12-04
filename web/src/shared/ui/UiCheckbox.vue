@@ -47,14 +47,12 @@ const value = defineModel<boolean>({ required: true })
   justify-content: center;
   width: 16px;
   height: 16px;
-  border: 1px solid var(--border-hover);
   border-radius: 4px;
-  background: var(--background);
+  background: var(--selection-bg);
   font-size: 11px;
 }
 
 .ui-checkbox:has(input:is(:checked, :indeterminate)) .ui-checkbox-indicator {
-  border-color: var(--primary);
   color: var(--on-primary);
   background: var(--primary);
 }

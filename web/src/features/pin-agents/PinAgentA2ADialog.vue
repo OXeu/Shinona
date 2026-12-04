@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 
 import { t } from '../../shared/i18n'
 import UiConfirmDialog from '../../shared/ui/UiConfirmDialog.vue'
-import UiDialog from '../../shared/ui/UiDialog.vue'
+import UiSideDrawer from '../../shared/ui/UiSideDrawer.vue'
 import UiIcon from '../../shared/ui/UiIcon.vue'
 import UiMoreMenu from '../../shared/ui/UiMoreMenu.vue'
 import UiSwitch from '../../shared/ui/UiSwitch.vue'
@@ -104,13 +104,11 @@ function refreshPeer(id: string, close: (restoreFocus?: boolean) => void) {
 </script>
 
 <template>
-  <UiDialog
+  <UiSideDrawer
     v-model="open"
-    class="pin-dialog"
-    :label="t('pinAgents.a2a.title')"
+    :title="t('pinAgents.a2a.title')"
     :busy="busy || peerFormOpen || rotateOpen"
   >
-    <UiSubheading>{{ t('pinAgents.a2a.title') }}</UiSubheading>
     <UiBox class="pin-dialog-body">
       <UiTip v-if="!enabled" tone="info" icon="information-line">{{ t('pinAgents.a2a.enableHint') }}</UiTip>
       <UiBox class="pin-access">
@@ -232,7 +230,7 @@ function refreshPeer(id: string, close: (restoreFocus?: boolean) => void) {
         <UiButton class="secondary-button" :disabled="busy" @click="open = false">{{ t('common.close') }}</UiButton>
       </UiBox>
     </UiBox>
-  </UiDialog>
+  </UiSideDrawer>
   <PinAgentPeerFormDialog v-model="peerFormOpen" @added="peerAdded" />
   <UiConfirmDialog
     v-model="rotateOpen"

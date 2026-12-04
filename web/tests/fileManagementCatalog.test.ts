@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest'
+import { expect, it } from 'vite-plus/test'
 
 import { messageFor } from '../src/shared/errors'
 import { HttpError } from '../src/shared/http'

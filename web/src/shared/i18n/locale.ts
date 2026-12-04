@@ -8,7 +8,7 @@ export type Locale = keyof typeof languageTags
 
 export const defaultLocale: Locale = 'en_US'
 
-export const localeOptions: { value: Locale; label: string; lang: string }[] = [
+export const localeOptions: readonly { value: Locale; label: string; lang: string }[] = [
   { value: 'en_US', lang: languageTags.en_US, label: 'English (US)' },
   { value: 'zh_CN', lang: languageTags.zh_CN, label: '简体中文（中国）' },
   { value: 'zh_HK', lang: languageTags.zh_HK, label: '繁體中文（香港）' },

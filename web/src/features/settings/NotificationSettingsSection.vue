@@ -177,8 +177,8 @@ onMounted(load)
   justify-content: space-between;
   gap: 8px;
   padding: 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-card);
+  background: var(--surface-2);
   transition: border-color var(--duration-fast);
 }
 .channel-row:hover { border-color: var(--border-hover); }

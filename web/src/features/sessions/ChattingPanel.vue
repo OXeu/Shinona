@@ -341,7 +341,6 @@ const messages = computed(() => {
 .conversation {
   --composer-max-width: 42rem;
   --composer-padding-inline: 12px;
-  --composer-border-width: 1px;
 }
 
 .conversation-history {

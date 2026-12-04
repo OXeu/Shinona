@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vite-plus/test'
 
 import { parseChatOpsIds } from '../src/features/pin-agents/chatOpsForm'
 import { pinAgentChatOpsApi } from '../src/features/pin-agents/pinAgentChatOpsApi'

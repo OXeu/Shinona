@@ -230,8 +230,8 @@ defineExpose({ refresh, confirmLeave, busy: computed(() => loading.value || savi
   width: auto;
   margin: 8px;
   padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-card);
+  background: var(--surface-2);
   resize: vertical;
   font: 0.8rem/1.55 ui-monospace, monospace;
 }

@@ -2,16 +2,12 @@
   width: min(100%, var(--composer-max-width));
   margin-inline: auto;
   padding: 10px var(--composer-padding-inline);
-  border: var(--composer-border-width) solid var(--border);
   border-radius: var(--radius-xl);
   background: var(--composer-bg);
-  backdrop-filter: blur(12px);
-  box-shadow: var(--shadow-composer);
 }
 
 .chat-composer:focus-within {
-  border-color: var(--border-hover);
-  box-shadow: var(--shadow-composer-focus);
+  outline: 2px solid var(--focus-ring);
 }
 
 .chat-composer label[for="agent-prompt"] {

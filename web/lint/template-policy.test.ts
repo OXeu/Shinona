@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { Linter } from 'eslint'
 import vueParser from 'vue-eslint-parser'
 
-import { singleEventStatement } from './template-policy.js'
+import { singleEventStatement } from './template-policy.ts'
 
 test('Vue event handlers allow one operation and report inline statement lists', () => {
   const source = `<template>

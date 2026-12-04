@@ -1,5 +1,5 @@
 const feedbackRoles = new Set(['alert', 'alertdialog', 'status', 'log'])
-const dingPackage = /^@yusufceng1z\/ding(?:-|\/|$)/u
+const toastModule = /^@oxeu\/center-common\/ui\/toast(?:-state)?(?:\.ts)?$/u
 
 export const toastOnly = {
   meta: {
@@ -33,7 +33,7 @@ export const notificationGateway = {
   },
   create(context) {
     function check(node) {
-      if (typeof node?.value === 'string' && dingPackage.test(node.value)) {
+      if (typeof node?.value === 'string' && toastModule.test(node.value)) {
         context.report({ node, messageId: 'gateway' })
       }
     }

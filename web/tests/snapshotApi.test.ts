@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vite-plus/test'
 
 import { applySnapshotToProject, createProjectSnapshot, deleteSnapshot, listSnapshots } from '../src/features/settings/snapshotApi'
 import { HttpError } from '../src/shared/http'

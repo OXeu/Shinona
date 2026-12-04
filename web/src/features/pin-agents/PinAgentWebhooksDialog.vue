@@ -4,11 +4,11 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { t } from '../../shared/i18n'
 import { formatTime } from '../../shared/time'
 import UiConfirmDialog from '../../shared/ui/UiConfirmDialog.vue'
-import UiDialog from '../../shared/ui/UiDialog.vue'
+import UiSideDrawer from '../../shared/ui/UiSideDrawer.vue'
 import UiIcon from '../../shared/ui/UiIcon.vue'
 import UiMoreMenu from '../../shared/ui/UiMoreMenu.vue'
 import UiTip from '../../shared/ui/UiTip.vue'
-import { UiBox, UiButton, UiInline, UiList, UiListItem, UiSubheading } from '../../shared/ui/elements'
+import { UiBox, UiButton, UiInline, UiList, UiListItem } from '../../shared/ui/elements'
 import PinAgentCredential from './PinAgentCredential.vue'
 import PinAgentWebhookFormDialog from './PinAgentWebhookFormDialog.vue'
 import { pinAgentApi } from './pinAgentApi'
@@ -104,13 +104,11 @@ function chooseWebhookAction(
 </script>
 
 <template>
-  <UiDialog
+  <UiSideDrawer
     v-model="open"
-    class="pin-dialog"
-    :label="t('pinAgents.webhooks.title')"
+    :title="t('pinAgents.webhooks.title')"
     :busy="busy || formOpen || confirmOpen"
   >
-    <UiSubheading>{{ t('pinAgents.webhooks.title') }}</UiSubheading>
     <UiBox class="pin-dialog-body">
       <UiTip v-if="!enabled" tone="info" icon="information-line">{{ t('pinAgents.webhooks.enableHint') }}</UiTip>
       <UiTip v-if="issued" tone="warning" icon="information-line">
@@ -192,7 +190,7 @@ function chooseWebhookAction(
         <UiButton class="secondary-button" :disabled="busy" @click="open = false">{{ t('common.close') }}</UiButton>
       </UiBox>
     </UiBox>
-  </UiDialog>
+  </UiSideDrawer>
   <PinAgentWebhookFormDialog
     v-model="formOpen"
     :agent-id="agent.id"

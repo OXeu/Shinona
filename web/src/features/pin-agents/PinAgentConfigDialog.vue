@@ -4,12 +4,12 @@ import { computed, reactive, useId } from 'vue'
 import { t } from '../../shared/i18n'
 import { notify } from '../../shared/notifications'
 import UiChoiceDropdown from '../../shared/ui/UiChoiceDropdown.vue'
-import UiDialog from '../../shared/ui/UiDialog.vue'
+import UiSideDrawer from '../../shared/ui/UiSideDrawer.vue'
 import UiDisclosure from '../../shared/ui/UiDisclosure.vue'
 import UiIcon from '../../shared/ui/UiIcon.vue'
 import UiInput from '../../shared/ui/UiInput.vue'
 import UiTextarea from '../../shared/ui/UiTextarea.vue'
-import { UiBox, UiButton, UiForm, UiInline, UiSubheading } from '../../shared/ui/elements'
+import { UiBox, UiButton, UiForm, UiInline } from '../../shared/ui/elements'
 import type { ComposerOptions, Project } from '../sessions/sessionModels'
 import AgentCapabilitySwitches from '../sessions/AgentCapabilitySwitches.vue'
 import { thinkingChoices, useArrowJsSwitch } from '../sessions/agentCapabilities'
@@ -75,13 +75,11 @@ function save() {
 </script>
 
 <template>
-  <UiDialog
+  <UiSideDrawer
     v-model="open"
-    class="pin-dialog"
-    :label="title"
+    :title="title"
     :busy="busy"
   >
-    <UiSubheading>{{ title }}</UiSubheading>
     <UiForm @submit.prevent="save">
       <UiInput
         :id="field + '-name'"
@@ -156,5 +154,5 @@ function save() {
         </UiButton>
       </UiBox>
     </UiForm>
-  </UiDialog>
+  </UiSideDrawer>
 </template>
