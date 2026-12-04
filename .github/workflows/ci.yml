@@ -156,7 +156,7 @@ jobs:
         run: |
           node tools/common.ts --locked
           cmp tools/common.ts .tmp/common/tools/bootstrap.ts
-          npm --prefix .tmp/common ci
+          cd .tmp/common && npm ci
       - run: npm ci
       - run: npm run lint
       - run: npm run lint:unused

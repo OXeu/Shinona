@@ -27,8 +27,9 @@ common: | scratch
 common-local: | scratch
 	node --experimental-strip-types tools/common.ts --local "$(COMMON_DIR)"
 
+# npm ci needs the real checkout as its working directory.
 bootstrap: common
-	npm --prefix .tmp/common ci
+	cd .tmp/common && npm ci
 	npm --prefix web ci
 
 assets: common
