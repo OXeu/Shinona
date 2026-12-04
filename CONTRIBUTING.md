@@ -104,6 +104,18 @@ Coordinate HTTP route and response changes with the clients under `web/src/featu
 
 Editable instance setting keys are registered in `internal/settings`. Protect credential fields with server-side redaction, and keep address and database configuration in startup wiring.
 
+### Session search layout
+
+Run the desktop and mobile search layout checks with a Chromium executable.
+
+```sh
+make scratch
+export TMPDIR="$PWD/.tmp" TMP="$PWD/.tmp" TEMP="$PWD/.tmp"
+CHROMIUM_BIN=/path/to/chromium node --test web/lint/session-search-layout.test.ts
+```
+
+In the session sidebar, open search with the pointer and with the keyboard. Confirm the ring follows all four rounded corners, then hover the close button and check that its highlight stays inside the field. Move the pointer away and verify the resting button background is transparent. Press Tab to check the close button's keyboard focus, then press Escape and confirm focus returns to the search trigger. Repeat in a narrow viewport and in dark mode.
+
 ## Performance benchmarks
 
 The [Benchmarks workflow](.github/workflows/benchmarks.yml) runs on a `self-hosted` runner to execute the core API, compression, load, SSH/Docker, and web benchmarks on pushes to `main` and manual runs. The `go-bench` artifact contains Go benchmark output, web measurements, and the combined Bencher Metric Format (BMF) JSON. Go benchmarks report `ns/op`, `B/op`, and `allocs/op`. The loopback HTTP benchmarks include response reads and client decoding where indicated. Account setup, fixture creation, and state resets run outside the timer.
