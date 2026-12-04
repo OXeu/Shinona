@@ -217,3 +217,56 @@ func TestSPAServesNonReadSeekerFS(t *testing.T) {
 		t.Fatalf("non-seeker GET /assets/app-123.js = %d %q", resp.Code, resp.Body.String())
 	}
 }
+
+func TestSPANegotiatesPrecompressedAssets(t *testing.T) {
+	const asset = "assets/app-123.js"
+	assets := testSPAFS()
+	assets[asset+".br"] = &fstest.MapFile{Data: []byte("brotli bytes")}
+	assets[asset+".gz"] = &fstest.MapFile{Data: []byte("gzip bytes")}
+	assets["index.html.br"] = &fstest.MapFile{Data: []byte("brotli index")}
+	router := newTestSPARouter(t, assets)
+
+	target := "/" + asset
+	identity := performSPARequest(router, http.MethodGet, target)
+	br := performSPARequest(router, http.MethodGet, target, [2]string{"Accept-Encoding", "gzip, br"})
+	gzip := performSPARequest(router, http.MethodGet, target, [2]string{"Accept-Encoding", "gzip;q=0.8, br;q=0.1"})
+	for _, test := range []struct {
+		response *httptest.ResponseRecorder
+		encoding string
+		body     string
+	}{
+		{br, "br", "brotli bytes"},
+		{gzip, "gzip", "gzip bytes"},
+		{identity, "", "console.log('shinona');"},
+	} {
+		header := test.response.Header()
+		if test.response.Code != http.StatusOK || header.Get("Content-Encoding") != test.encoding ||
+			header.Get("Vary") != "Accept-Encoding" || test.response.Body.String() != test.body {
+			t.Fatalf("%q response = %d %v %q", test.encoding, test.response.Code, header, test.response.Body.String())
+		}
+		etag := header.Get("ETag")
+		if !strings.HasPrefix(etag, `"`) || !strings.HasSuffix(etag, `"`) {
+			t.Fatalf("%q ETag = %q, want a strong validator", test.encoding, etag)
+		}
+	}
+	if br.Header().Get("ETag") == gzip.Header().Get("ETag") || br.Header().Get("ETag") == identity.Header().Get("ETag") ||
+		gzip.Header().Get("ETag") == identity.Header().Get("ETag") {
+		t.Fatal("different representations share an ETag")
+	}
+	response := performSPARequest(router, http.MethodGet, target, [2]string{"Accept-Encoding", "br"},
+		[2]string{"If-None-Match", br.Header().Get("ETag")})
+	if response.Code != http.StatusNotModified || response.Body.Len() != 0 {
+		t.Fatalf("Brotli conditional response = %d %q", response.Code, response.Body.String())
+	}
+	response = performSPARequest(router, http.MethodGet, target, [2]string{"Accept-Encoding", "gzip, br"},
+		[2]string{"Range", "bytes=0-6"}, [2]string{"If-Range", identity.Header().Get("ETag")})
+	if response.Code != http.StatusPartialContent || response.Header().Get("Content-Encoding") != "" ||
+		response.Header().Get("Content-Range") != "bytes 0-6/23" || response.Body.String() != "console" {
+		t.Fatalf("range returned %d %v %q", response.Code, response.Header(), response.Body.String())
+	}
+	response = performSPARequest(router, http.MethodGet, "/login", [2]string{"Accept-Encoding", "br"})
+	if response.Code != http.StatusOK || response.Header().Get("Content-Encoding") != "br" ||
+		response.Header().Get("Cache-Control") != indexCacheControl || response.Body.String() != "brotli index" {
+		t.Fatalf("Brotli history fallback returned %d %v %q", response.Code, response.Header(), response.Body.String())
+	}
+}

@@ -16,8 +16,18 @@ jobs:
           go-version-file: go.mod
       - name: Prepare workspace temporary directory
         run: |
-          mkdir -p .tmp
+          make scratch
           printf '%s=%s\n' TMPDIR "$PWD/.tmp" TMP "$PWD/.tmp" TEMP "$PWD/.tmp" GOTMPDIR "$PWD/.tmp" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Bootstrap center-common
+        env:
+          COMMON_REPO_TOKEN: ${{ secrets.COMMON_REPO_TOKEN }}
+          COMMON_REPO_SSH_KEY: ${{ secrets.COMMON_REPO_SSH_KEY }}
+        run: |
+          node tools/common.ts --locked
+          cmp tools/common.ts .tmp/common/tools/bootstrap.ts
       - uses: golangci/golangci-lint-action@v9
         with:
           version: v2.15.0
@@ -66,8 +76,18 @@ jobs:
           go-version-file: go.mod
       - name: Prepare workspace temporary directory
         run: |
-          mkdir -p .tmp
+          make scratch
           printf '%s=%s\n' TMPDIR "$PWD/.tmp" TMP "$PWD/.tmp" TEMP "$PWD/.tmp" GOTMPDIR "$PWD/.tmp" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Bootstrap center-common
+        env:
+          COMMON_REPO_TOKEN: ${{ secrets.COMMON_REPO_TOKEN }}
+          COMMON_REPO_SSH_KEY: ${{ secrets.COMMON_REPO_SSH_KEY }}
+        run: |
+          node tools/common.ts --locked
+          cmp tools/common.ts .tmp/common/tools/bootstrap.ts
       - run: go test ./cmd/... ./internal/...
 
   go-postgres:
@@ -97,8 +117,18 @@ jobs:
           go-version-file: go.mod
       - name: Prepare workspace temporary directory
         run: |
-          mkdir -p .tmp
+          make scratch
           printf '%s=%s\n' TMPDIR "$PWD/.tmp" TMP "$PWD/.tmp" TEMP "$PWD/.tmp" GOTMPDIR "$PWD/.tmp" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Bootstrap center-common
+        env:
+          COMMON_REPO_TOKEN: ${{ secrets.COMMON_REPO_TOKEN }}
+          COMMON_REPO_SSH_KEY: ${{ secrets.COMMON_REPO_SSH_KEY }}
+        run: |
+          node tools/common.ts --locked
+          cmp tools/common.ts .tmp/common/tools/bootstrap.ts
       - run: go test ./cmd/... ./internal/...
 
   web:
@@ -116,7 +146,7 @@ jobs:
       - name: Prepare workspace temporary directory
         working-directory: .
         run: |
-          mkdir -p .tmp
+          make scratch
           printf '%s=%s\n' TMPDIR "$PWD/.tmp" TMP "$PWD/.tmp" TEMP "$PWD/.tmp" >> "$GITHUB_ENV"
       - run: npm ci
       - run: npm run lint

@@ -43,6 +43,7 @@ linters:
             - "**/internal/sandbox/**/*.go"
           allow:
             - $gostd
+            - github.com/OXeu/center-common/httpsession$
             - github.com/OXeu/shinona/internal/imagedata$
             - github.com/OXeu/shinona/internal/keylock$
             - github.com/OXeu/shinona/internal/mcpconfig$

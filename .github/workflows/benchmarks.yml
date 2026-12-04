@@ -31,10 +31,8 @@ jobs:
           persist-credentials: false
       - name: Prepare benchmark directory
         run: |
-          mkdir -p .tmp
+          make scratch
           rm -f .tmp/go-bench* .tmp/web-sizes.json .tmp/web-bench.json .tmp/benchmarks.json .tmp/core-read-load.* .tmp/bencher-load-response.json
-          find -P .tmp -mindepth 1 -depth ! -type d -amin +120 -mmin +120 -delete
-          find -P .tmp -mindepth 1 -depth -type d -empty -amin +120 -mmin +120 -delete
           for name in TMPDIR TMP TEMP GOTMPDIR; do
             printf '%s=%s/.tmp\n' "$name" "$GITHUB_WORKSPACE"
           done >> "$GITHUB_ENV"
@@ -62,6 +60,13 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
+      - name: Bootstrap center-common
+        env:
+          COMMON_REPO_TOKEN: ${{ secrets.COMMON_REPO_TOKEN }}
+          COMMON_REPO_SSH_KEY: ${{ secrets.COMMON_REPO_SSH_KEY }}
+        run: |
+          node tools/common.ts --locked
+          cmp tools/common.ts .tmp/common/tools/bootstrap.ts
       - name: Run core API and compression benchmarks
         run: |
           set -o pipefail

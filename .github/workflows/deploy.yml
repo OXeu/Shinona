@@ -42,12 +42,18 @@ jobs:
           cache: false
       - name: Prepare workspace temporary directory
         run: |
-          rm -rf .tmp
-          mkdir -p .tmp
+          make scratch
           printf '%s=%s\n' TMPDIR "$PWD/.tmp" TMP "$PWD/.tmp" TEMP "$PWD/.tmp" GOTMPDIR "$PWD/.tmp" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
+      - name: Bootstrap center-common
+        env:
+          COMMON_REPO_TOKEN: ${{ secrets.COMMON_REPO_TOKEN }}
+          COMMON_REPO_SSH_KEY: ${{ secrets.COMMON_REPO_SSH_KEY }}
+        run: |
+          node tools/common.ts --locked
+          cmp tools/common.ts .tmp/common/tools/bootstrap.ts
       - name: Build the frontend
         working-directory: web
         run: |

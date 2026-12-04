@@ -4,7 +4,7 @@ See the [English README](../README.md) or [简体中文 README](../README_zh.md)
 
 ## Run locally
 
-Use Go 1.27.4 or later, a C compiler for the default SQLite-enabled build, and Node.js 24 or later. Node.js 22 is supported from 22.13 onward.
+Use Go 1.27.4 or later, Make, a C compiler for the default SQLite-enabled build, and Node.js 24 or later. Node.js 22 is supported from 22.13 onward.
 
 `SHINONA_DATABASE` defaults to the local SQLite file `shinona.db`. It also accepts MySQL URLs (`mysql://user:password@host:3306/shinona`) and PostgreSQL URLs (`postgres://user:password@host:5432/shinona` or `postgresql://`). For MySQL or PostgreSQL, you can build with `-tags nosqlite` and `CGO_ENABLED=0` to omit the SQLite driver.
 
@@ -16,6 +16,7 @@ When selecting a different character set, set a matching `collation` and disable
 Register an OpenID Connect (OIDC) client with callback URL `http://127.0.0.1:5173/auth/oauth/callback`. Set `SHINONA_OAUTH_ISSUER`, `SHINONA_OAUTH_CLIENT_ID`, and `SHINONA_OAUTH_CLIENT_SECRET` in the project-root `.env` and start the API.
 
 ```sh
+make common
 go run ./cmd/shinona
 ```
 
@@ -26,7 +27,7 @@ npm --prefix web ci
 npm --prefix web run dev
 ```
 
-Open `http://127.0.0.1:5173`. Vite proxies `/auth`, `/api/v1/`, `/api/terminal/v1`, and `/api/preview/v1` to the Go API on
+Open `http://127.0.0.1:5173`. Vite proxies `/auth`, `/api/v1/`, `/api/pin-agents`, `/api/terminal/v1`, and `/api/preview/v1` to the Go API on
 `127.0.0.1:8780`, including WebSocket upgrades for port previews. Shinona reads `.env` from its working directory with godotenv.
 Exported variables take precedence over the file. Vite also reads `SHINONA_ADDR` and can use `SHINONA_API_ORIGIN` as an explicit
 development proxy target. See [.env.example](../.env.example) for startup values.
@@ -47,12 +48,13 @@ Open the configured origin from the LAN so sign-in callbacks and terminal reques
 To serve the web app from a single Go binary, build the frontend into `web/dist` first and compile with `-tags embedweb`.
 
 ```sh
-npm --prefix web ci
-npm --prefix web run build
-go build -tags embedweb ./cmd/shinona
+make bootstrap
+make build
 ```
 
-When `embedweb` is enabled, Shinona serves the built assets from `/` and falls back to `index.html` for browser history routes, while `/auth/*` and `/api/*` continue serving authentication and API endpoints. Set `SHINONA_WEB_ORIGIN` to the exact origin users open in their browser (for example `http://127.0.0.1:8780` when visiting the Go server directly) so host checks, cookies, and OAuth callbacks match. Default `go build` and `go run` omit the embedded frontend so Go builds do not depend on Node.js.
+The embedded binary is written to `.tmp/bin/shinona`. The web build emits gzip and Brotli sidecars. The server negotiates these representations, issues strong ETags, and serves byte ranges from the original assets.
+
+When `embedweb` is enabled, Shinona serves the built assets from `/` and falls back to `index.html` for browser history routes. The `/auth/*`, `/api/*`, and `/preview/*` routes stay reserved for the backend. Set `SHINONA_WEB_ORIGIN` to the exact origin users open in their browser (for example `http://127.0.0.1:8780` when visiting the Go server directly) so host checks, cookies, and OAuth callbacks match. Default `go build` and `go run` omit the embedded frontend and use the common checkout prepared by `make common`.
 
 ## Language
 

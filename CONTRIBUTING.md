@@ -67,15 +67,17 @@ MySQL and PostgreSQL providers register when their respective test DSNs are conf
 
 ## Checks
 
+Run `make bootstrap` from the project root to load the common revision from `common.lock.json` and install the web dependencies. To develop against a sibling checkout, run `make common-local COMMON_DIR=../center-common` before bootstrapping. Use `CI=true make check` to check the locked revision with the repository's Go and web tooling. The bootstrap loader accepts `COMMON_REPO_TOKEN` or `COMMON_REPO_SSH_KEY` when the checkout needs Git credentials.
+
 Use `.js` and `.ts` for JavaScript and TypeScript source files. The lint command checks filenames across the repository and skips Git metadata, installed dependencies, temporary files in `.tmp/`, and generated output in `bin/` and `web/dist/`. Vue components use `.vue`.
 
 Run from the project root.
 
 ```sh
-golangci-lint run ./cmd/... ./internal/...
+golangci-lint run ./cmd/... ./internal/... ./web
 go run golang.org/x/tools/cmd/deadcode@v0.50.0 -test ./cmd/... ./internal/...
 bash .github/scripts/report-go-structure.sh
-go test -race ./cmd/... ./internal/...
+go test -race ./...
 npm --prefix web ci
 npm --prefix web run lint
 npm --prefix web run lint:unused

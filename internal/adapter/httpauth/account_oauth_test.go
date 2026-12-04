@@ -8,6 +8,9 @@ import (
 	"net/url"
 	"testing"
 
+	"github.com/OXeu/center-common/httpsession"
+	"github.com/OXeu/center-common/oauth"
+
 	"github.com/OXeu/shinona/internal/adapter/httpauth"
 	"github.com/OXeu/shinona/internal/auth"
 )
@@ -16,11 +19,12 @@ const accountIssuer = "https://account-issuer.example"
 
 type accountProvider struct{}
 
-func (accountProvider) AuthorizationURL(state string, _ auth.Flow) string {
-	return accountIssuer + "/authorize?state=" + url.QueryEscape(state)
+func (accountProvider) Start(context.Context) (string, oauth.StateCookie, error) {
+	state, err := httpsession.RandomToken(16)
+	return accountIssuer + "/authorize?state=" + url.QueryEscape(state), oauth.StateCookie{State: state}, err
 }
 
-func (accountProvider) Exchange(_ context.Context, code string, _ auth.Flow) (auth.Identity, error) {
+func (accountProvider) Exchange(_ context.Context, code, _ string, _ auth.Flow) (auth.Identity, error) {
 	return auth.Identity{Issuer: accountIssuer, Subject: code, Email: "provider@example.test", AvatarURL: tokenAvatar}, nil
 }
 
@@ -34,8 +38,8 @@ func oauthAccountHandler(service *auth.Service) *http.ServeMux {
 func TestOAuthCallbackAcceptsLegacyFlowCookie(t *testing.T) {
 	service, _ := accountFixture(t)
 	mux := oauthAccountHandler(service)
-	state, _, err := service.BeginFlow(t.Context(), "")
-	if err != nil {
+	const state = "legacy-state"
+	if err := service.SaveFlow(t.Context(), state, "legacy-nonce", "legacy-verifier", ""); err != nil {
 		t.Fatal(err)
 	}
 	old := &http.Cookie{Name: "shinona_oauth", Value: state, Path: "/auth/oauth"}

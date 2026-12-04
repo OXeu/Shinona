@@ -1,16 +1,23 @@
-// Package oidc implements OAuth 2.0 login with an OpenID Connect provider.
+// Package oidc connects Shinona's sign-in flow to an OpenID Connect provider.
 package oidc
 
 import (
 	"cmp"
 	"context"
-	"crypto/subtle"
+	"encoding/base64"
+	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/OXeu/center-common/httpsession"
+	"github.com/OXeu/center-common/oauth"
 	core "github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
 
@@ -20,12 +27,15 @@ import (
 )
 
 type Provider struct {
-	issuer   string
-	metadata *core.Provider
-	oauth    oauth2.Config
-	verifier atomic.Pointer[core.IDTokenVerifier]
-	client   *http.Client
-	validate func(string) error
+	config    oauth.Config
+	common    atomic.Pointer[oauth.Client]
+	http      *http.Client
+	transport *providerTransport
+
+	compatMu       sync.Mutex
+	compatMetadata *providerMetadata
+	compatProvider *core.Provider
+	compatKeys     *core.RemoteKeySet
 }
 
 func New(ctx context.Context, issuer, clientID, secret, redirect string) (*Provider, error) {
@@ -34,8 +44,7 @@ func New(ctx context.Context, issuer, clientID, secret, redirect string) (*Provi
 	return newProvider(ctx, issuer, clientID, secret, redirect, client, checkEndpoint)
 }
 
-// NewWithClient allows an explicit transport for deployments with a separate
-// network trust policy, or for tests with a local identity provider.
+// NewWithClient allows tests to inject a transport for their identity provider.
 func NewWithClient(ctx context.Context, issuer, clientID, secret, redirect string, client *http.Client) (*Provider, error) {
 	return newProvider(ctx, issuer, clientID, secret, redirect, client, func(string) error { return nil })
 }
@@ -46,22 +55,34 @@ func newProvider(
 	if err := validate(issuer); err != nil {
 		return nil, err
 	}
-	provider, err := discover(ctx, issuer, client, validate)
+	issuerURL, err := url.Parse(issuer)
 	if err != nil {
 		return nil, err
 	}
-	p := &Provider{
-		issuer:   issuer,
-		metadata: provider,
-		oauth: oauth2.Config{
-			ClientID: clientID, ClientSecret: secret, RedirectURL: redirect,
-			Endpoint: provider.Endpoint(), Scopes: []string{core.ScopeOpenID, "email", "profile"},
-		},
-		client: client, validate: validate,
+	if strings.EqualFold(issuerURL.Hostname(), "github.com") {
+		// Center Common treats this issuer as plain OAuth. Shinona requires OIDC.
+		return nil, errors.New("issuer does not provide OpenID Connect")
 	}
-	if err := p.cacheVerifier(provider); err != nil {
+	transport := &providerTransport{
+		next: cmp.Or(client.Transport, http.DefaultTransport), issuer: issuer,
+		discoveryURL: strings.TrimRight(issuer, "/") + "/.well-known/openid-configuration",
+		validate:     validate,
+	}
+	if issuerPath := strings.Trim(issuerURL.EscapedPath(), "/"); issuerPath != "" {
+		transport.alternateDiscoveryURL = issuerURL.Scheme + "://" + issuerURL.Host + "/.well-known/openid-configuration/" + issuerPath
+	}
+	clientCopy := *client
+	clientCopy.Transport = transport
+	config := oauth.Config{
+		IssuerURL: issuer, ClientID: clientID, ClientSecret: secret, RedirectURL: redirect,
+		Scopes: []string{"openid", "email", "profile"},
+	}
+	common := oauth.New(config, &clientCopy)
+	if _, err := common.Metadata(ctx); err != nil {
 		return nil, err
 	}
+	p := &Provider{config: config, http: &clientCopy, transport: transport}
+	p.common.Store(common)
 	return p, nil
 }
 
@@ -76,136 +97,241 @@ func checkEndpoint(raw string) error {
 	return nil
 }
 
-func discover(ctx context.Context, issuer string, client *http.Client, validate func(string) error) (*core.Provider, error) {
-	provider, err := core.NewProvider(core.ClientContext(ctx, client), issuer)
+func (p *Provider) Start(ctx context.Context) (string, oauth.StateCookie, error) {
+	redirect, blob, err := p.common.Load().Start(ctx)
 	if err != nil {
-		return nil, err
+		return "", oauth.StateCookie{}, err
 	}
-	var metadata struct {
-		JWKSURI  string `json:"jwks_uri"`
-		UserInfo string `json:"userinfo_endpoint"`
-	}
-	if err := provider.Claims(&metadata); err != nil {
-		return nil, err
-	}
-	endpoint := provider.Endpoint()
-	for _, raw := range []string{endpoint.AuthURL, endpoint.TokenURL} {
-		if err := validate(raw); err != nil {
-			return nil, err
-		}
-	}
-	for _, raw := range []string{metadata.JWKSURI, metadata.UserInfo} {
-		if raw != "" {
-			if err := validate(raw); err != nil {
-				return nil, err
-			}
-		}
-	}
-	return provider, nil
+	state, err := oauth.DecodeState(blob)
+	return redirect, state, err
 }
 
-func (p *Provider) AuthorizationURL(state string, flow auth.Flow) string {
-	return p.oauth.AuthCodeURL(state, core.Nonce(flow.Nonce), oauth2.S256ChallengeOption(flow.Verifier))
+func (p *Provider) Exchange(ctx context.Context, code, state string, flow auth.Flow) (auth.Identity, error) {
+	defer timing.Start(ctx, "oidc_exchange")()
+	common := p.common.Load()
+	meta, err := common.Metadata(ctx)
+	if err != nil {
+		return auth.Identity{}, err
+	}
+	if meta.JWKSURI == "" {
+		// Some issuers publish keys after initial discovery. Refresh before
+		// exchanging the one-use authorization code.
+		previous := common
+		common = oauth.New(p.config, p.http)
+		meta, err = common.Metadata(ctx)
+		if err != nil {
+			return auth.Identity{}, err
+		}
+		if meta.JWKSURI == "" {
+			return auth.Identity{}, errors.New("OIDC discovery is missing jwks_uri")
+		}
+		p.common.CompareAndSwap(previous, common)
+	}
+	metadata := p.transport.metadata.Load()
+	if metadata == nil || metadata.TokenEndpoint != meta.TokenEndpoint || metadata.JWKSURI != meta.JWKSURI ||
+		metadata.UserinfoEndpoint != meta.UserinfoEndpoint {
+		return auth.Identity{}, errors.New("OIDC discovery changed during sign-in")
+	}
+	stateJSON, err := json.Marshal(oauth.StateCookie{State: state, Verifier: flow.Verifier, Nonce: flow.Nonce})
+	if err != nil {
+		return auth.Identity{}, err
+	}
+	result := &exchangeResult{tokenEndpoint: meta.TokenEndpoint, userinfoEndpoint: meta.UserinfoEndpoint}
+	claims, exchangeErr := common.Finish(
+		context.WithValue(ctx, exchangeKey{}, result), code, state, base64.RawURLEncoding.EncodeToString(stateJSON),
+	)
+	if result.IDToken == "" || result.AccessToken == "" {
+		return auth.Identity{}, cmp.Or(exchangeErr, errors.New("OAuth response is missing the ID token"))
+	}
+	return p.identity(ctx, flow, metadata, claims, result, exchangeErr)
 }
 
-func (p *Provider) Exchange(ctx context.Context, code string, flow auth.Flow) (auth.Identity, error) {
-	ctx = core.ClientContext(ctx, p.client)
-	exchange := timing.Start(ctx, "oidc_token_exchange")
-	token, err := p.oauth.Exchange(ctx, code, oauth2.VerifierOption(flow.Verifier))
-	exchange()
+// idClaims contains the ID token claims whose policy is specific to Shinona.
+type idClaims struct {
+	profile
+	Email         string   `json:"email"`
+	EmailVerified *bool    `json:"email_verified"`
+	Audience      audience `json:"aud"`
+	Party         string   `json:"azp"`
+	Expiry        int64    `json:"exp"`
+	NotBefore     int64    `json:"nbf"`
+	Nonce         string   `json:"nonce"`
+}
+
+type profile struct {
+	Subject string `json:"sub"`
+	Name    string `json:"name"`
+	Picture string `json:"picture"`
+}
+
+type audience []string
+
+func (a *audience) UnmarshalJSON(data []byte) error {
+	var value string
+	if err := json.Unmarshal(data, &value); err == nil {
+		*a = audience{value}
+		return nil
+	}
+	return json.Unmarshal(data, (*[]string)(a))
+}
+
+func (p *Provider) identity(
+	ctx context.Context, flow auth.Flow, meta *providerMetadata, common oauth.Claims, result *exchangeResult, exchangeErr error,
+) (auth.Identity, error) {
+	header, payload, err := tokenParts(result.IDToken)
 	if err != nil {
 		return auth.Identity{}, err
 	}
-	raw, ok := token.Extra("id_token").(string)
-	if !ok {
-		return auth.Identity{}, errors.New("OAuth response is missing the ID token")
-	}
-	verify := timing.Start(ctx, "oidc_verify_token")
-	verified, err := p.verifyToken(ctx, raw)
-	verify()
-	if err != nil {
+	// Shared OAuth verifies RSA tokens. Keep verification for the other
+	// provider-declared OIDC algorithms and explicitly unverified emails.
+	var claims idClaims
+	if err := json.Unmarshal(payload, &claims); err != nil {
 		return auth.Identity{}, err
 	}
-	if subtle.ConstantTimeCompare([]byte(verified.Nonce), []byte(flow.Nonce)) != 1 {
-		return auth.Identity{}, errors.New("OAuth ID token nonce did not match")
+	if !slices.Contains(meta.algorithms(), header) {
+		return auth.Identity{}, errors.New("OIDC token uses a signing algorithm the issuer did not advertise")
 	}
-	var claims struct {
-		Email           string `json:"email"`
-		EmailVerified   bool   `json:"email_verified"`
-		AuthorizedParty string `json:"azp"`
+	emailVerified := claims.EmailVerified != nil && *claims.EmailVerified
+	issuer, subject := common.Issuer, common.Sub
+	if exchangeErr != nil {
+		if _, ok := errors.AsType[*oauth2.RetrieveError](exchangeErr); ok ||
+			(isSharedAlgorithm(header) && (claims.EmailVerified == nil || emailVerified)) {
+			return auth.Identity{}, exchangeErr
+		}
+		issuer, subject, err = p.verifyCompatibilityToken(ctx, meta, result.IDToken)
+		if err != nil {
+			return auth.Identity{}, err
+		}
 	}
-	if err := verified.Claims(&claims); err != nil {
+	if err := p.validateClaims(flow, claims, issuer, subject); err != nil {
 		return auth.Identity{}, err
 	}
-	if (len(verified.Audience) > 1 || claims.AuthorizedParty != "") && claims.AuthorizedParty != p.oauth.ClientID {
-		return auth.Identity{}, errors.New("OAuth ID token was issued to a different client")
-	}
-	identity := auth.Identity{Issuer: verified.Issuer, Subject: verified.Subject}
-	if claims.EmailVerified {
+
+	identity := auth.Identity{Issuer: issuer, Subject: subject, Name: claims.Name, AvatarURL: profilePicture(claims.Picture)}
+	if emailVerified {
 		identity.Email = claims.Email
 	}
-	identity.Name, identity.AvatarURL = profileClaims(verified)
-	if identity.AvatarURL == "" && token.AccessToken != "" {
-		p.fillProfile(ctx, token, &identity)
+	if identity.AvatarURL == "" {
+		p.fillProfile(ctx, &identity, meta, common.Picture, result, exchangeErr)
 	}
 	return identity, nil
 }
 
-func (p *Provider) fillProfile(ctx context.Context, token *oauth2.Token, identity *auth.Identity) {
-	userinfo := timing.Start(ctx, "oidc_userinfo")
-	info, err := p.metadata.UserInfo(ctx, oauth2.StaticTokenSource(token))
-	userinfo()
-	if err != nil || info.Subject != identity.Subject {
-		return
+func (p *Provider) verifyCompatibilityToken(ctx context.Context, meta *providerMetadata, raw string) (issuer, subject string, err error) {
+	_, keys := p.compatibilityProvider(meta)
+	verifier := core.NewVerifier(meta.Issuer, keys,
+		&core.Config{ClientID: p.config.ClientID, SupportedSigningAlgs: meta.algorithms()})
+	verified, err := verifier.Verify(ctx, raw)
+	if err != nil {
+		return "", "", err
 	}
-	name, avatarURL := profileClaims(info)
-	identity.Name = cmp.Or(identity.Name, name)
-	identity.AvatarURL = avatarURL
+	return verified.Issuer, verified.Subject, nil
 }
 
-func profileClaims(claims interface{ Claims(any) error }) (string, string) {
-	var profile struct {
-		Name    string `json:"name"`
-		Picture string `json:"picture"`
+func (p *Provider) validateClaims(flow auth.Flow, claims idClaims, issuer, subject string) error {
+	now := time.Now()
+	if issuer != p.config.IssuerURL || subject == "" || !time.Unix(claims.Expiry, 0).After(now) ||
+		time.Unix(claims.NotBefore, 0).After(now.Add(5*time.Minute)) ||
+		httpsession.VerifyCSRF(flow.Nonce, claims.Nonce) != nil {
+		return auth.ErrOIDCIdentity
 	}
-	if err := claims.Claims(&profile); err != nil {
-		return "", ""
-	}
-	image, err := url.Parse(profile.Picture)
-	if err != nil || image.Hostname() == "" || image.User != nil || (image.Scheme != "https" && image.Scheme != "http") {
-		return profile.Name, ""
-	}
-	return profile.Name, image.String()
-}
-
-func (p *Provider) verifyToken(ctx context.Context, raw string) (*core.IDToken, error) {
-	verifier := p.verifier.Load()
-	if verifier == nil {
-		// An issuer can publish its signing keys after the initial discovery.
-		provider, err := discover(ctx, p.issuer, p.client, p.validate)
-		if err != nil {
-			return nil, err
-		}
-		if err := p.cacheVerifier(provider); err != nil {
-			return nil, err
-		}
-		verifier = p.verifier.Load()
-		if verifier == nil {
-			return nil, errors.New("OIDC discovery is missing jwks_uri")
-		}
-	}
-	return verifier.Verify(ctx, raw)
-}
-
-func (p *Provider) cacheVerifier(provider *core.Provider) error {
-	var metadata struct {
-		JWKSURI string `json:"jwks_uri"`
-	}
-	if err := provider.Claims(&metadata); err != nil {
-		return err
-	}
-	if metadata.JWKSURI != "" {
-		p.verifier.CompareAndSwap(nil, provider.Verifier(&core.Config{ClientID: p.oauth.ClientID}))
+	if (len(claims.Audience) > 1 || claims.Party != "") && claims.Party != p.config.ClientID {
+		return errors.New("OAuth ID token was issued to a different client")
 	}
 	return nil
+}
+
+func (p *Provider) fillProfile(
+	ctx context.Context, identity *auth.Identity, meta *providerMetadata, picture string, result *exchangeResult, exchangeErr error,
+) {
+	userInfo := result.userinfo
+	switch {
+	case exchangeErr != nil && meta.UserinfoEndpoint != "":
+		userInfo = p.fetchCompatibilityProfile(ctx, meta, result)
+	case result.userinfoJWT != "":
+		picture = ""
+		userInfo = p.verifyProfileJWT(ctx, meta, result.userinfoJWT)
+	}
+	identity.AvatarURL = picture
+	if userInfo.Subject == identity.Subject {
+		identity.Name = cmp.Or(identity.Name, userInfo.Name)
+		identity.AvatarURL = cmp.Or(picture, profilePicture(userInfo.Picture))
+	}
+}
+
+func (p *Provider) fetchCompatibilityProfile(ctx context.Context, meta *providerMetadata, result *exchangeResult) profile {
+	provider, _ := p.compatibilityProvider(meta)
+	token := &oauth2.Token{AccessToken: result.AccessToken, TokenType: result.TokenType}
+	info, err := provider.UserInfo(core.ClientContext(ctx, p.http), oauth2.StaticTokenSource(token))
+	if err != nil {
+		return profile{}
+	}
+	var userInfo profile
+	if err := info.Claims(&userInfo); err != nil {
+		return profile{}
+	}
+	return userInfo
+}
+
+func (p *Provider) verifyProfileJWT(ctx context.Context, meta *providerMetadata, raw string) profile {
+	_, keys := p.compatibilityProvider(meta)
+	payload, err := keys.VerifySignature(ctx, raw)
+	if err != nil {
+		return profile{}
+	}
+	var userInfo profile
+	if err := json.Unmarshal(payload, &userInfo); err != nil {
+		return profile{}
+	}
+	return userInfo
+}
+
+func isSharedAlgorithm(algorithm string) bool {
+	return algorithm == "RS256" || algorithm == "RS384" || algorithm == "RS512"
+}
+
+func (p *Provider) compatibilityProvider(meta *providerMetadata) (*core.Provider, *core.RemoteKeySet) {
+	p.compatMu.Lock()
+	defer p.compatMu.Unlock()
+	if p.compatMetadata != meta {
+		config := core.ProviderConfig{
+			IssuerURL: meta.Issuer, JWKSURL: meta.JWKSURI, UserInfoURL: meta.UserinfoEndpoint,
+			Algorithms: meta.algorithms(),
+		}
+		ctx := core.ClientContext(context.Background(), p.http)
+		p.compatProvider = config.NewProvider(ctx)
+		p.compatKeys = core.NewRemoteKeySet(ctx, meta.JWKSURI)
+		p.compatMetadata = meta
+	}
+	return p.compatProvider, p.compatKeys
+}
+
+func tokenParts(raw string) (string, []byte, error) {
+	parts := strings.Split(raw, ".")
+	if len(parts) != 3 {
+		return "", nil, errors.New("invalid OIDC token format")
+	}
+	headerBytes, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil {
+		return "", nil, err
+	}
+	var header struct {
+		Algorithm string `json:"alg"`
+	}
+	if err := json.Unmarshal(headerBytes, &header); err != nil {
+		return "", nil, err
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return "", nil, fmt.Errorf("decode OIDC token claims: %w", err)
+	}
+	return header.Algorithm, payload, nil
+}
+
+func profilePicture(raw string) string {
+	image, err := url.Parse(raw)
+	if err != nil || image.Hostname() == "" || image.User != nil || (image.Scheme != "https" && image.Scheme != "http") {
+		return ""
+	}
+	return image.String()
 }

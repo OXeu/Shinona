@@ -3,13 +3,14 @@ package httpauth
 
 import (
 	"context"
-	"crypto/subtle"
 	"log/slog"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"time"
 
+	"github.com/OXeu/center-common/httpsession"
+	"github.com/OXeu/center-common/oauth"
 	"github.com/gin-gonic/gin"
 
 	"github.com/OXeu/shinona/internal/adapter/httpserver"
@@ -22,8 +23,8 @@ const flowCookie = "shinona_oauth_flow"
 const legacyFlowCookie = "shinona_oauth"
 
 type OAuthProvider interface {
-	AuthorizationURL(string, auth.Flow) string
-	Exchange(context.Context, string, auth.Flow) (auth.Identity, error)
+	Start(context.Context) (string, oauth.StateCookie, error)
+	Exchange(context.Context, string, string, auth.Flow) (auth.Identity, error)
 }
 
 type Config struct {
@@ -161,7 +162,7 @@ func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
 		h.failure(w, err)
 		return
 	}
-	h.cookie(w, sessionCookie, "/", "", -1)
+	httpsession.ClearCookie(w, sessionCookie, h.config().Secure)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -176,13 +177,19 @@ func (h *Handler) oauthStart(w http.ResponseWriter, r *http.Request) {
 		h.failure(w, err)
 		return
 	}
-	state, flow, err := h.service.BeginFlow(r.Context(), config.FlowVersion)
+	redirect, flow, err := config.OAuth.Start(r.Context())
+	if err != nil {
+		h.logger.Warn("OAuth start failed", "failure", httpserver.OAuthFailure(err))
+		h.redirectOAuthResult(w, r, err)
+		return
+	}
+	err = h.service.SaveFlow(r.Context(), flow.State, flow.Nonce, flow.Verifier, config.FlowVersion)
 	if err != nil {
 		h.failure(w, err)
 		return
 	}
-	h.writeOAuthFlowCookie(w, r, state, int(auth.FlowLifetime.Seconds()))
-	http.Redirect(w, r, config.OAuth.AuthorizationURL(state, flow), http.StatusSeeOther)
+	h.writeOAuthFlowCookie(w, r, flow.State, int(auth.FlowLifetime.Seconds()))
+	http.Redirect(w, r, redirect, http.StatusSeeOther)
 }
 
 func oauthFlowCookie(r *http.Request) string {
@@ -215,7 +222,7 @@ func (h *Handler) oauthCallback(w http.ResponseWriter, r *http.Request) {
 	state := r.URL.Query().Get("state")
 	config := h.config()
 	cookie := oauthFlowCookie(r)
-	if state == "" || subtle.ConstantTimeCompare([]byte(state), []byte(cookie)) != 1 {
+	if httpsession.VerifyCSRF(cookie, state) != nil {
 		h.redirectOAuthResult(w, r, auth.ErrOIDCIdentity)
 		return
 	}
@@ -245,7 +252,7 @@ func (h *Handler) finishOAuth(w http.ResponseWriter, r *http.Request, state stri
 	if config.OAuth == nil || flow == nil || code == "" || flow.Version != config.FlowVersion {
 		return auth.ErrOIDCIdentity
 	}
-	identity, err := config.OAuth.Exchange(ctx, code, *flow)
+	identity, err := config.OAuth.Exchange(ctx, code, state, *flow)
 	if err != nil {
 		return err
 	}
@@ -264,7 +271,7 @@ func (h *Handler) signIn(w http.ResponseWriter, r *http.Request, user auth.User,
 	if err != nil {
 		return err
 	}
-	h.cookie(w, sessionCookie, "/", token, int(auth.SessionLifetime.Seconds()))
+	httpsession.SetCookie(w, sessionCookie, token, time.Now().Add(auth.SessionLifetime), h.config().Secure)
 	return nil
 }
 

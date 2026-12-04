@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
+    "postbuild": "node --experimental-strip-types ../tools/compress-web.ts",
     "preview": "vite preview",
     "lint": "node lint/check-source.js && eslint . --max-warnings 0",
     "lint:unused": "knip",

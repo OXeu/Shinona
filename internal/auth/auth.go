@@ -3,10 +3,11 @@ package auth
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"time"
+
+	"github.com/OXeu/center-common/httpsession"
 
 	"github.com/OXeu/shinona/internal/timing"
 )
@@ -79,7 +80,10 @@ func (s *Service) OAuthUser(ctx context.Context, identity Identity) (User, error
 
 func (s *Service) StartOAuthSession(ctx context.Context, user User, identity Identity) (string, error) {
 	defer timing.Start(ctx, "auth_session_create")()
-	token := rand.Text() + rand.Text()
+	token, err := httpsession.RandomToken(32)
+	if err != nil {
+		return "", err
+	}
 	if err := s.repo.SaveOAuthSession(ctx, digest(token), user.ID, identity, time.Now().UTC().Add(SessionLifetime)); err != nil {
 		return "", err
 	}
@@ -101,15 +105,14 @@ func (s *Service) EndSession(ctx context.Context, token string) error {
 	return s.repo.DeleteSession(ctx, digest(token))
 }
 
-func (s *Service) BeginFlow(ctx context.Context, version string) (string, Flow, error) {
+func (s *Service) SaveFlow(ctx context.Context, state, nonce, verifier, version string) error {
 	defer timing.Start(ctx, "auth_oauth_begin")()
-	state := rand.Text() + rand.Text()
 	now := time.Now().UTC()
 	flow := Flow{
-		Key: digest(state), Nonce: rand.Text(), Verifier: rand.Text() + rand.Text(),
+		Key: digest(state), Nonce: nonce, Verifier: verifier,
 		ExpiresAt: now.Add(FlowLifetime), Version: version,
 	}
-	return state, flow, s.repo.SaveFlow(ctx, flow, now)
+	return s.repo.SaveFlow(ctx, flow, now)
 }
 
 func (s *Service) ConsumeFlow(ctx context.Context, state string) (*Flow, error) {

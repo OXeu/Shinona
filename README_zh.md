@@ -31,11 +31,12 @@
 
 ## 快速开始
 
-安装 Go 1.27.4 或更高版本、默认启用 SQLite 的构建所需的 C 编译器，以及带 npm 的 Node.js 24 或更高版本。Node.js 22 系列需使用 22.13 或更高版本。
+安装 Go 1.27.4 或更高版本、Make、默认启用 SQLite 的构建所需的 C 编译器，以及带 npm 的 Node.js 24 或更高版本。Node.js 22 系列需使用 22.13 或更高版本。
 
 1. 注册 OpenID Connect 客户端，回调地址设为 `http://127.0.0.1:5173/auth/oauth/callback`。在仓库根目录的 `.env` 中设置 `SHINONA_OAUTH_ISSUER`、`SHINONA_OAUTH_CLIENT_ID` 和 `SHINONA_OAUTH_CLIENT_SECRET`，然后启动 API。
 
    ```sh
+   make common
    go run ./cmd/shinona
    ```
 
