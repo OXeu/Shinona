@@ -1,6 +1,8 @@
 package pigo
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/base64"
 	"fmt"
@@ -29,6 +31,33 @@ find "$1" -maxdepth 1 -type f \( -name '*.txt' -o -name '*.tmp' \) -mmin +60 -de
 
 const appendToolOutputScript = `printf '%s' "$2" | base64 -d >> "$1"`
 const finishToolOutputScript = `mv -f "$1" "$2"`
+
+const startGzipToolOutputScript = `
+umask 077
+mkdir -p -m 700 "$1" || exit 1
+find "$1" -maxdepth 1 -type f \( -name '*.txt' -o -name '*.tmp' \) -mmin +60 -delete 2>/dev/null || :
+command -v gzip >/dev/null 2>&1 || exit 1
+(set -C; : > "$2")
+`
+
+const finishGzipToolOutputScript = `
+umask 077
+if gzip -dc "$1" > "$2" && mv -f "$2" "$3" && rm -f "$1"; then
+    exit 0
+fi
+rm -f "$1" "$2"
+exit 1
+`
+
+const cleanupGzipToolOutputScript = `rm -f "$1"`
+
+type toolOutputStatus uint8
+
+const (
+	toolOutputOK toolOutputStatus = iota
+	toolOutputCommandFailed
+	toolOutputAborted
+)
 
 func withToolOutputOverflow(tool agent.AgentTool, workspace sandbox.Workspace, limit int) agent.AgentTool {
 	execute := tool.Execute
@@ -82,29 +111,85 @@ func spillToolOutput(ctx context.Context, workspace sandbox.Workspace, text stri
 		return "", false
 	}
 	path := toolOutputRoot + "/" + uuid.New().String() + ".txt"
-	temporary := path + ".tmp"
-	if !execToolOutput(ctx, workspace, startToolOutputScript, toolOutputRoot, temporary) {
-		return "", false
-	}
-	for offset := 0; offset < len(text); offset += toolOutputChunkBytes {
-		chunk := text[offset:min(offset+toolOutputChunkBytes, len(text))]
-		encoded := base64.StdEncoding.EncodeToString([]byte(chunk))
-		if !execToolOutput(ctx, workspace, appendToolOutputScript, temporary, encoded) {
+	if compressed := compressToolOutput(text); compressed != "" {
+		switch spillGzipToolOutput(ctx, workspace, path, compressed) {
+		case toolOutputOK:
+			return path, true
+		case toolOutputAborted:
 			return "", false
 		}
 	}
-	if !execToolOutput(ctx, workspace, finishToolOutputScript, temporary, path) {
+	temporary := path + ".tmp"
+	if execToolOutput(ctx, workspace, startToolOutputScript, toolOutputRoot, temporary) != toolOutputOK {
+		return "", false
+	}
+	if appendToolOutputChunks(ctx, workspace, temporary, text) != toolOutputOK {
+		return "", false
+	}
+	if execToolOutput(ctx, workspace, finishToolOutputScript, temporary, path) != toolOutputOK {
 		return "", false
 	}
 	return path, true
 }
 
-func execToolOutput(ctx context.Context, workspace sandbox.Workspace, script string, args ...string) bool {
+func compressToolOutput(text string) string {
+	if len(text) <= toolOutputChunkBytes {
+		return ""
+	}
+	var compressed bytes.Buffer
+	writer := gzip.NewWriter(&compressed)
+	_, writeErr := writer.Write([]byte(text))
+	closeErr := writer.Close()
+	if writeErr != nil || closeErr != nil || toolOutputChunkCount(compressed.Len()) >= toolOutputChunkCount(len(text)) {
+		return ""
+	}
+	return compressed.String()
+}
+
+func toolOutputChunkCount(size int) int {
+	return (size + toolOutputChunkBytes - 1) / toolOutputChunkBytes
+}
+
+func spillGzipToolOutput(ctx context.Context, workspace sandbox.Workspace, path, compressed string) toolOutputStatus {
+	staging := path + ".gz.tmp"
+	if status := execToolOutput(ctx, workspace, startGzipToolOutputScript, toolOutputRoot, staging); status != toolOutputOK {
+		return status
+	}
+	if status := appendToolOutputChunks(ctx, workspace, staging, compressed); status != toolOutputOK {
+		if status == toolOutputCommandFailed {
+			// Only attempt the raw transfer after removing the partial gzip staging file.
+			if execToolOutput(ctx, workspace, cleanupGzipToolOutputScript, staging) != toolOutputOK {
+				return toolOutputAborted
+			}
+		}
+		return status
+	}
+	return execToolOutput(ctx, workspace, finishGzipToolOutputScript, staging, path+".tmp", path)
+}
+
+func appendToolOutputChunks(ctx context.Context, workspace sandbox.Workspace, path, data string) toolOutputStatus {
+	for offset := 0; offset < len(data); offset += toolOutputChunkBytes {
+		chunk := data[offset:min(offset+toolOutputChunkBytes, len(data))]
+		encoded := base64.StdEncoding.EncodeToString([]byte(chunk))
+		if status := execToolOutput(ctx, workspace, appendToolOutputScript, path, encoded); status != toolOutputOK {
+			return status
+		}
+	}
+	return toolOutputOK
+}
+
+func execToolOutput(ctx context.Context, workspace sandbox.Workspace, script string, args ...string) toolOutputStatus {
 	if ctx.Err() != nil {
-		return false
+		return toolOutputAborted
 	}
 	result, err := workspace.Exec(ctx, sandbox.Command{Program: "sh", Args: append([]string{"-c", script, "sh"}, args...)})
-	return err == nil && result.ExitCode == 0
+	if err != nil || ctx.Err() != nil {
+		return toolOutputAborted
+	}
+	if result.ExitCode != 0 {
+		return toolOutputCommandFailed
+	}
+	return toolOutputOK
 }
 
 func durableOutputNotice(result sandbox.Result) string {

@@ -25,31 +25,65 @@ import (
 // The fixture models sandbox files in memory; no shell runs on the host.
 type outputWorkspace struct {
 	sandbox.Workspace
-	t             *testing.T
-	files         map[string]string
-	calls, chunks int
-	fail          bool
-	command       sandbox.Command
-	result        sandbox.Result
+	t              *testing.T
+	files          map[string]string
+	calls, chunks  int
+	fail           bool
+	noGzip         bool
+	gzipFail       bool
+	gzipAppendFail bool
+	failAt         int
+	cancelAt       int
+	cancel         context.CancelFunc
+	scripts        []string
+	command        sandbox.Command
+	result         sandbox.Result
 }
 
 func (w *outputWorkspace) Exec(_ context.Context, command sandbox.Command) (sandbox.Result, error) {
 	w.t.Helper()
 	w.calls++
-	if w.fail {
+	args := command.Args
+	if command.Program != "sh" || len(args) < 4 || args[0] != "-c" || args[2] != "sh" {
+		w.t.Fatalf("unexpected spill command: %+v", command)
+	}
+	w.scripts = append(w.scripts, args[1])
+	if w.fail || w.calls == w.failAt {
 		return sandbox.Result{}, errors.New("sandbox write failed")
 	}
-	args := command.Args
-	if command.Program != "sh" || len(args) != 5 || args[0] != "-c" {
-		w.t.Fatalf("unexpected spill command: %+v", command)
+	if w.calls == w.cancelAt {
+		w.cancel()
+		return sandbox.Result{ExitCode: 1}, nil
 	}
 	if w.files == nil {
 		w.files = make(map[string]string)
 	}
+	wantArgs := 5
 	switch args[1] {
-	case startToolOutputScript:
-		if args[3] != toolOutputRoot || path.Dir(args[4]) != toolOutputRoot || !strings.HasSuffix(args[4], ".txt.tmp") {
+	case finishGzipToolOutputScript:
+		wantArgs = 6
+	case cleanupGzipToolOutputScript:
+		wantArgs = 4
+	}
+	if len(args) != wantArgs {
+		w.t.Fatalf("unexpected spill arguments: %v", args)
+	}
+	switch args[1] {
+	case startToolOutputScript, startGzipToolOutputScript:
+		suffix := ".txt.tmp"
+		if args[1] == startGzipToolOutputScript {
+			suffix = ".txt.gz.tmp"
+			if w.noGzip {
+				return sandbox.Result{ExitCode: 1}, nil
+			}
+		}
+		if args[3] != toolOutputRoot || path.Dir(args[4]) != toolOutputRoot || !strings.HasSuffix(args[4], suffix) {
 			w.t.Fatalf("invalid spill destination: %v", args[3:])
+		}
+		if args[1] == startToolOutputScript {
+			if _, exists := w.files[strings.TrimSuffix(args[4], ".tmp")+".gz.tmp"]; exists {
+				w.t.Fatal("raw transfer started before gzip staging cleanup")
+			}
 		}
 		if _, exists := w.files[args[4]]; exists {
 			w.t.Fatal("temporary name reused")
@@ -65,12 +99,22 @@ func (w *outputWorkspace) Exec(_ context.Context, command sandbox.Command) (sand
 		}
 		w.files[args[3]] += string(chunk)
 		w.chunks++
+		if w.gzipAppendFail && strings.HasSuffix(args[3], ".gz.tmp") {
+			return sandbox.Result{ExitCode: 1}, nil
+		}
 	case finishToolOutputScript:
 		data, exists := w.files[args[3]]
 		if !exists || args[3] != args[4]+".tmp" {
 			w.t.Fatal("spill did not atomically publish its temporary file")
 		}
 		w.files[args[4]] = data
+		delete(w.files, args[3])
+	case finishGzipToolOutputScript:
+		return w.finishGzipOutput(args[3], args[4], args[5]), nil
+	case cleanupGzipToolOutputScript:
+		if path.Dir(args[3]) != toolOutputRoot || !strings.HasSuffix(args[3], ".txt.gz.tmp") {
+			w.t.Fatalf("invalid gzip cleanup destination: %q", args[3])
+		}
 		delete(w.files, args[3])
 	default:
 		w.t.Fatalf("unexpected spill script: %q", args[1])
@@ -131,7 +175,8 @@ func TestToolOutputSpillPreservesUTF8AndFullContent(t *testing.T) {
 			output := overflowToolText(t.Context(), workspace, tc.text, tc.limit)
 			full := strings.ToValidUTF8(tc.text, "�")
 			assertSpilledOutput(t, workspace, output, tc.prefix, full)
-			wantChunks := (len(full) + toolOutputChunkBytes - 1) / toolOutputChunkBytes
+			// All these cases fit in one chunk after optional compression.
+			wantChunks := 1
 			if workspace.chunks != wantChunks || len(workspace.files) != 1 || workspace.calls != wantChunks+2 {
 				t.Fatalf("spill calls=%d chunks=%d files=%d", workspace.calls, workspace.chunks, len(workspace.files))
 			}
