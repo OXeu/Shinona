@@ -7,7 +7,7 @@ import { notify } from '../../shared/notifications'
 import { useAsyncAction } from '../../shared/useAsyncAction'
 import UiChoiceDropdown from '../../shared/ui/UiChoiceDropdown.vue'
 import UiLanguagePicker from '../../shared/ui/UiLanguagePicker.vue'
-import { UiBox, UiButton, UiHeading, UiNav, UiSection } from '../../shared/ui/elements'
+import { UiBox, UiButton, UiHeading, UiNav, UiSection, UiSubheading } from '../../shared/ui/elements'
 import { runningAction, setRunningAction } from '../sessions/composerPreferences'
 import InstanceSettings from './InstanceSettings.vue'
 import NotificationSettingsSection from './NotificationSettingsSection.vue'
@@ -101,6 +101,9 @@ function saveInstance(changes: { key: string; value: string | null }[]) {
       </UiButton>
     </UiNav>
     <UiSection v-show="active === 'preferences'" class="settings-card" :aria-label="t('settings.preferences')">
+      <UiBox class="settings-card-header">
+        <UiSubheading>{{ t('settings.preferences') }}</UiSubheading>
+      </UiBox>
       <UiLanguagePicker />
       <UiChoiceDropdown
         :label="t('composer.runningDefault')"
@@ -132,10 +135,16 @@ function saveInstance(changes: { key: string; value: string | null }[]) {
   margin-bottom: 16px;
 }
 .settings-tab {
-  padding: 6px 10px;
+  padding: 6px 11px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
   color: var(--muted);
   background: transparent;
 }
-.settings-tab:hover { color: var(--foreground); background: var(--sidebar-bg); }
-.settings-tab[aria-pressed='true'] { color: var(--foreground); background: var(--selection-bg); }
+.settings-tab:hover { color: var(--foreground); background: var(--selection-bg); }
+.settings-tab[aria-pressed='true'] {
+  border-color: var(--border);
+  color: var(--foreground);
+  background: var(--surface);
+}
 </style>

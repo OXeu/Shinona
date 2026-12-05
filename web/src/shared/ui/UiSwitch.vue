@@ -65,8 +65,9 @@ const descriptionId = useId()
 .ui-switch--bare {
   display: inline-flex;
   flex: none;
-  width: auto;
-  min-height: 28px;
+  width: calc(2.75rem + 4px);
+  min-width: calc(2.75rem + 4px);
+  min-height: calc(1.5rem + 4px);
   padding: 2px;
   gap: 0;
   border-radius: var(--radius-full);
@@ -104,6 +105,7 @@ const descriptionId = useId()
 
 .ui-switch-thumb {
   display: grid;
+  flex: none;
   place-items: center;
   width: 1.125rem;
   height: 1.125rem;

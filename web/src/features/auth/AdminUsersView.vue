@@ -117,49 +117,56 @@ onUnmounted(() => request?.abort())
 <template>
   <UiBox class="page admin-users">
     <UiHeading>{{ t('adminUsers.title') }}</UiHeading>
-    <UiForm class="admin-user-search ui-form--custom" @submit.prevent="searchUsers">
-      <UiSearchField v-model="search" :label="t('adminUsers.search')" />
-      <UiButton class="secondary-button" :disabled="loading" type="submit">{{ t('adminUsers.searchAction') }}</UiButton>
-    </UiForm>
-    <UiInline v-show="loaded && !loading && !users.length" class="admin-user-description">{{ t('adminUsers.empty') }}</UiInline>
-    <UiList class="admin-user-list" :aria-label="t('adminUsers.title')" :aria-busy="loading">
-      <UiListItem v-for="user in users" :key="user.id" class="admin-user-row">
-        <UiAvatar :src="user.avatarUrl" :initials="userInitials(userName(user))" />
-        <UiBox class="admin-user-identity">
-          <UiInline>{{ userName(user) }}</UiInline>
-          <UiInline
-            v-show="user.name && user.email"
-            class="admin-user-description"
+    <UiBox class="settings-card">
+      <UiForm class="admin-user-search ui-form--custom" @submit.prevent="searchUsers">
+        <UiSearchField v-model="search" :label="t('adminUsers.search')" />
+        <UiButton class="outline-button" :disabled="loading" type="submit">{{ t('adminUsers.searchAction') }}</UiButton>
+      </UiForm>
+      <UiInline v-show="loaded && !loading && !users.length" class="admin-user-description">{{ t('adminUsers.empty') }}</UiInline>
+      <UiList
+        v-show="users.length"
+        class="admin-user-list"
+        :aria-label="t('adminUsers.title')"
+        :aria-busy="loading"
+      >
+        <UiListItem v-for="user in users" :key="user.id" class="admin-user-row">
+          <UiAvatar :src="user.avatarUrl" :initials="userInitials(userName(user))" />
+          <UiBox class="admin-user-identity">
+            <UiInline>{{ userName(user) }}</UiInline>
+            <UiInline
+              v-show="user.name && user.email"
+              class="admin-user-description"
+            >
+              {{ user.email }}
+            </UiInline>
+          </UiBox>
+          <UiInline v-show="user.disabled" class="admin-user-description">{{ t('adminUsers.disabled') }}</UiInline>
+          <UiInline class="admin-user-description">{{ t(user.admin ? 'adminUsers.admin' : 'adminUsers.member') }}</UiInline>
+          <UiBox v-show="user.id !== auth.user?.id">
+            <UiMoreMenu :label="t('adminUsers.access')" boundary=".workspace-content" :disabled="busy || loading">
+              <template #default="{ close }">
+                <UiButton class="menu-item" @click="chooseAction(user, 'admin', close)">{{ t(accessLabel(user, 'admin')) }}</UiButton>
+                <UiButton class="menu-item" @click="chooseAction(user, 'disabled', close)">{{ t(accessLabel(user, 'disabled')) }}</UiButton>
+                <UiButton class="menu-item danger-text" @click="chooseAction(user, 'delete', close)">{{ t('adminUsers.delete') }}</UiButton>
+              </template>
+            </UiMoreMenu>
+          </UiBox>
+        </UiListItem>
+      </UiList>
+      <UiBox v-show="total" class="admin-users-header">
+        <UiInline class="admin-user-description">{{ pageLabel }}</UiInline>
+        <UiBox class="admin-user-pagination">
+          <UiButton class="outline-button compact-button" :disabled="loading || !offset" @click="load(offset - limit)">
+            {{ t('adminUsers.previous') }}
+          </UiButton>
+          <UiButton
+            class="outline-button compact-button"
+            :disabled="loading || offset + limit >= total"
+            @click="load(offset + limit)"
           >
-            {{ user.email }}
-          </UiInline>
+            {{ t('adminUsers.next') }}
+          </UiButton>
         </UiBox>
-        <UiInline v-show="user.disabled" class="admin-user-description">{{ t('adminUsers.disabled') }}</UiInline>
-        <UiInline class="admin-user-description">{{ t(user.admin ? 'adminUsers.admin' : 'adminUsers.member') }}</UiInline>
-        <UiBox v-show="user.id !== auth.user?.id">
-          <UiMoreMenu :label="t('adminUsers.access')" boundary=".workspace-content" :disabled="busy || loading">
-            <template #default="{ close }">
-              <UiButton class="menu-item" @click="chooseAction(user, 'admin', close)">{{ t(accessLabel(user, 'admin')) }}</UiButton>
-              <UiButton class="menu-item" @click="chooseAction(user, 'disabled', close)">{{ t(accessLabel(user, 'disabled')) }}</UiButton>
-              <UiButton class="menu-item danger-text" @click="chooseAction(user, 'delete', close)">{{ t('adminUsers.delete') }}</UiButton>
-            </template>
-          </UiMoreMenu>
-        </UiBox>
-      </UiListItem>
-    </UiList>
-    <UiBox v-show="total" class="admin-users-header">
-      <UiInline class="admin-user-description">{{ pageLabel }}</UiInline>
-      <UiBox class="admin-user-pagination">
-        <UiButton class="secondary-button" :disabled="loading || !offset" @click="load(offset - limit)">
-          {{ t('adminUsers.previous') }}
-        </UiButton>
-        <UiButton
-          class="secondary-button"
-          :disabled="loading || offset + limit >= total"
-          @click="load(offset + limit)"
-        >
-          {{ t('adminUsers.next') }}
-        </UiButton>
       </UiBox>
     </UiBox>
 
@@ -178,9 +185,9 @@ onUnmounted(() => request?.abort())
 <style scoped lang="less">
 .admin-users { display: grid; gap: 16px; }
 .admin-users-header, .admin-user-search { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-.admin-user-search :deep(.search-field) { flex: 1; }
-.admin-user-list { padding: 8px 16px; border-radius: var(--radius-card); background: var(--surface); }
-.admin-user-row { display: flex; align-items: center; gap: 10px; padding-block: 8px; border-bottom: 1px solid var(--border); }
+.admin-user-search :deep(.search-field) { flex: 1; border: 1px solid var(--border); }
+.admin-user-list { margin: 0; padding: 0; list-style: none; }
+.admin-user-row { display: flex; align-items: center; gap: 10px; padding-block: 10px; border-bottom: 1px solid var(--border); }
 .admin-user-row:last-child { border-bottom: 0; }
 .admin-user-identity { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .admin-user-identity > span { display: block; }

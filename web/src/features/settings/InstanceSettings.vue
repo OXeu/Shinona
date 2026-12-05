@@ -114,104 +114,109 @@ function save() {
       v-model="mcp"
       :disabled="saving || fetching"
     />
-    <UiForm v-show="section !== 'mcp'" @submit.prevent="save">
-      <InstanceSettingField
-        v-for="{ field, label } in displayedFields"
-        :key="field.key"
-        :field="field"
-        :label="t(label)"
-        :reset-label="section === 'model' ? t('settings.clearValue') : undefined"
-        :draft="drafts[field.key]"
-        :disabled="saving || fetching"
-        @edit="edit(field, $event)"
-        @clear="updateDraft(field.key, '')"
-        @reset="updateDraft(field.key, null)"
-      />
-      <UiSection v-show="e2b.length" class="provider-fields form-fields" :aria-label="t('sandbox.e2b')">
-        <UiSubheading>{{ t('sandbox.e2b') }}</UiSubheading>
+    <UiBox v-show="section !== 'mcp'" class="settings-card">
+      <UiBox v-if="group" class="settings-card-header">
+        <UiSubheading>{{ t(group.label) }}</UiSubheading>
+      </UiBox>
+      <UiForm @submit.prevent="save">
         <InstanceSettingField
-          v-for="{ field, label } in e2b"
+          v-for="{ field, label } in displayedFields"
           :key="field.key"
           :field="field"
           :label="t(label)"
+          :reset-label="section === 'model' ? t('settings.clearValue') : undefined"
           :draft="drafts[field.key]"
           :disabled="saving || fetching"
           @edit="edit(field, $event)"
           @clear="updateDraft(field.key, '')"
           @reset="updateDraft(field.key, null)"
         />
-        <UiBox class="settings-field">
-          <UiChoiceDropdown
-            :label="t('sandbox.onTimeout')"
-            :options="timeoutOptions"
-            :model-value="drafts.e2bOnTimeout === null ? '' : drafts.e2bOnTimeout || timeoutField?.value || 'pause'"
-            :placeholder="t('settings.useStartup')"
+        <UiSection v-show="e2b.length" class="provider-fields form-fields" :aria-label="t('sandbox.e2b')">
+          <UiSubheading>{{ t('sandbox.e2b') }}</UiSubheading>
+          <InstanceSettingField
+            v-for="{ field, label } in e2b"
+            :key="field.key"
+            :field="field"
+            :label="t(label)"
+            :draft="drafts[field.key]"
             :disabled="saving || fetching"
-            @update:model-value="timeoutField && edit(timeoutField, $event)"
+            @edit="edit(field, $event)"
+            @clear="updateDraft(field.key, '')"
+            @reset="updateDraft(field.key, null)"
+          />
+          <UiBox class="settings-field">
+            <UiChoiceDropdown
+              :label="t('sandbox.onTimeout')"
+              :options="timeoutOptions"
+              :model-value="drafts.e2bOnTimeout === null ? '' : drafts.e2bOnTimeout || timeoutField?.value || 'pause'"
+              :placeholder="t('settings.useStartup')"
+              :disabled="saving || fetching"
+              @update:model-value="timeoutField && edit(timeoutField, $event)"
+            />
+            <UiBox class="settings-input-actions">
+              <UiButton
+                v-show="timeoutField?.overridden && drafts.e2bOnTimeout !== null"
+                class="outline-button compact-button"
+                :disabled="saving || fetching"
+                @click="updateDraft('e2bOnTimeout', null)"
+              >
+                {{ t('settings.useStartup') }}
+              </UiButton>
+            </UiBox>
+          </UiBox>
+          <UiDisclosure class="connection-details">
+            <template #summary>
+              <UiIcon name="arrow-right-s-line" /> {{ t('settings.e2bConnection') }}
+            </template>
+            <UiBox class="form-fields">
+              <InstanceSettingField
+                v-for="{ field, label } in connection"
+                :key="field.key"
+                :field="field"
+                :label="t(label)"
+                :draft="drafts[field.key]"
+                :disabled="saving || fetching"
+                @edit="edit(field, $event)"
+                @reset="updateDraft(field.key, null)"
+              />
+            </UiBox>
+          </UiDisclosure>
+        </UiSection>
+        <UiBox v-show="section === 'model'" class="form-fields">
+          <UiChoiceDropdown
+            :label="t('settings.defaultModel')"
+            :options="fetched"
+            :model-value="selectedModel"
+            :placeholder="selectedModel || undefined"
+            :disabled="saving || fetching"
+            @update:model-value="modelsField && edit(modelsField, $event)"
           />
           <UiBox class="settings-input-actions">
+            <UiButton class="outline-button compact-button" :disabled="saving || fetching" @click="fetchModels">
+              {{ t(fetching ? 'composer.fetchingModels' : 'composer.fetchModels') }}
+            </UiButton>
             <UiButton
-              v-show="timeoutField?.overridden && drafts.e2bOnTimeout !== null"
-              class="secondary-button"
+              v-show="modelsField?.overridden && drafts.modelId !== null"
+              class="outline-button compact-button"
               :disabled="saving || fetching"
-              @click="updateDraft('e2bOnTimeout', null)"
+              @click="updateDraft('modelId', null)"
             >
-              {{ t('settings.useStartup') }}
+              {{ t('settings.clearValue') }}
             </UiButton>
           </UiBox>
         </UiBox>
-        <UiDisclosure class="connection-details">
-          <template #summary>
-            <UiIcon name="arrow-right-s-line" /> {{ t('settings.e2bConnection') }}
-          </template>
-          <UiBox class="form-fields">
-            <InstanceSettingField
-              v-for="{ field, label } in connection"
-              :key="field.key"
-              :field="field"
-              :label="t(label)"
-              :draft="drafts[field.key]"
-              :disabled="saving || fetching"
-              @edit="edit(field, $event)"
-              @reset="updateDraft(field.key, null)"
-            />
-          </UiBox>
-        </UiDisclosure>
-      </UiSection>
-      <UiBox v-show="section === 'model'" class="form-fields">
-        <UiChoiceDropdown
-          :label="t('settings.defaultModel')"
-          :options="fetched"
-          :model-value="selectedModel"
-          :placeholder="selectedModel || undefined"
-          :disabled="saving || fetching"
-          @update:model-value="modelsField && edit(modelsField, $event)"
-        />
-        <UiBox class="settings-input-actions">
-          <UiButton class="secondary-button" :disabled="saving || fetching" @click="fetchModels">
-            {{ t(fetching ? 'composer.fetchingModels' : 'composer.fetchModels') }}
-          </UiButton>
-          <UiButton
-            v-show="modelsField?.overridden && drafts.modelId !== null"
-            class="secondary-button"
-            :disabled="saving || fetching"
-            @click="updateDraft('modelId', null)"
-          >
-            {{ t('settings.clearValue') }}
-          </UiButton>
+        <UiBox class="form-actions">
+          <UiButton type="submit" :disabled="!dirty || saving || fetching">{{ t(saving ? 'settings.saving' : 'settings.save') }}</UiButton>
         </UiBox>
-      </UiBox>
-      <UiBox class="form-actions">
-        <UiButton type="submit" :disabled="!dirty || saving || fetching">{{ t(saving ? 'settings.saving' : 'settings.save') }}</UiButton>
-      </UiBox>
-    </UiForm>
+      </UiForm>
+    </UiBox>
   </UiSection>
 </template>
 
 <style lang="less" scoped>
 .provider-fields { border-top: 1px solid var(--border); padding-block-start: var(--form-field-gap); }
-:deep(.settings-input-actions) { display: flex; flex-wrap: wrap; gap: 4px; }
-:deep(.settings-field .settings-input-actions > .secondary-button) { margin-block-start: 6px; }
+:deep(.settings-input-actions) { display: flex; flex-wrap: wrap; gap: 6px; }
+:deep(.settings-field .settings-input-actions > button) { margin-block-start: 6px; }
 .connection-details :deep(summary) { display: flex; align-items: center; gap: 4px; color: var(--muted); padding-block: 6px; }
 .connection-details[open] :deep(summary .ui-icon) { transform: rotate(90deg); }
 </style>

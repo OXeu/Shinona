@@ -72,9 +72,12 @@ function choose(option: string, close: (restoreFocus?: boolean) => void) {
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
-  padding: 8px 10px;
+  min-height: var(--input-height);
+  padding: 8px 12px;
+  border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface-2);
+  transition: background-color var(--duration-fast), border-color var(--duration-fast);
 }
 .choice-trigger > :first-child {
   min-width: 0;
@@ -83,10 +86,14 @@ function choose(option: string, close: (restoreFocus?: boolean) => void) {
   white-space: nowrap;
 }
 .choice-trigger > .ui-icon { flex: none; }
-.choice-dropdown:hover .choice-trigger { background: var(--selection-bg); }
+.choice-dropdown:hover .choice-trigger {
+  border-color: var(--border-hover);
+  background: var(--selection-bg);
+}
 .choice-text .choice-dropdown { display: inline-block; }
 .choice-text .choice-trigger {
   gap: 4px;
+  min-height: 0;
   padding: 2px 0;
   border: 0;
   color: var(--muted);

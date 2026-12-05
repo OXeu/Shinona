@@ -83,8 +83,9 @@ button:where(:not(.btn)):disabled {
   gap: 6px;
   min-height: 32px;
   padding: 5px 11px;
+  border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  background: var(--surface-2);
+  background: var(--surface);
   color: var(--foreground);
   font: inherit;
   font-size: 0.8125rem;
@@ -95,7 +96,8 @@ button:where(:not(.btn)):disabled {
   transition: background-color var(--duration-fast), border-color var(--duration-fast), color var(--duration-fast);
 
   &:hover:where(:not(:disabled)) {
-    background: var(--sidebar-bg);
+    border-color: var(--border-hover);
+    background: var(--surface-hover);
     color: var(--foreground);
   }
 
@@ -103,12 +105,14 @@ button:where(:not(.btn)):disabled {
     color: var(--danger);
 
     &:hover:where(:not(:disabled, [aria-pressed='true'])) {
+      border-color: color-mix(in srgb, var(--danger) 35%, var(--border));
       color: color-mix(in srgb, var(--danger) 90%, var(--foreground));
       background: color-mix(in srgb, var(--danger) 10%, var(--surface));
     }
   }
 
   &[aria-pressed='true'] {
+    border-color: var(--border-hover);
     background: var(--selection-bg);
     color: var(--foreground);
   }

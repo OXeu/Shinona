@@ -32,7 +32,7 @@ const placeholder = computed(() => {
     <UiBox class="settings-input-actions">
       <UiButton
         v-show="secret && field.configured && draft !== '' && draft !== null"
-        class="secondary-button"
+        class="outline-button compact-button"
         :disabled="disabled"
         @click="emit('clear')"
       >
@@ -40,7 +40,7 @@ const placeholder = computed(() => {
       </UiButton>
       <UiButton
         v-show="field.overridden && draft !== null && (!secret || !resetLabel)"
-        class="secondary-button"
+        class="outline-button compact-button"
         :disabled="disabled"
         @click="emit('reset')"
       >

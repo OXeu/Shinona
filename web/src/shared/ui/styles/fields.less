@@ -3,15 +3,20 @@
   width: 100%;
   height: var(--input-height);
   padding: 12px;
-  border: 0;
+  border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   color: inherit;
   background: var(--surface-2);
   font: inherit;
-  transition: background-color var(--duration-fast);
+  transition: background-color var(--duration-fast), border-color var(--duration-fast);
+}
+
+.input.search-field {
+  border: 0;
 }
 
 .input:hover:where(:not(:disabled)) {
+  border-color: var(--border-hover);
   background: var(--selection-bg);
 }
 
@@ -77,11 +82,16 @@ textarea {
   display: block;
   width: 100%;
   padding: 0.75rem;
-  border: 0;
+  border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   color: inherit;
   background: var(--surface-2);
   font: inherit;
+  transition: background-color var(--duration-fast), border-color var(--duration-fast);
+}
+
+textarea:hover:where(:not(:disabled)) {
+  border-color: var(--border-hover);
 }
 
 textarea {
