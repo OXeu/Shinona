@@ -302,6 +302,8 @@ provider and template for future provisioning. If the effective provider or temp
 
 ## Pin Agent integrations
 
+When creating a Pin Agent, you can atomically create a dedicated project (`createProject: true` with an optional `projectName` defaulting to the agent's name) or attach it to the default project or an existing project. In the web app, new Pin Agents default to creating a dedicated project.
+
 Shinona connects to remote A2A Agent Cards and JSON-RPC endpoints on public network addresses. In trusted deployments that embed the A2A adapter, setting `AllowPrivateEndpoints` explicitly permits private addresses, including non-loopback private networks, at URL validation and when dialing through the adapter's default HTTP client.
 
 Rotating a webhook replaces the URL token and, when configured, its bearer or signing secret in one atomic update. If persistence fails, the previous URL and secret remain valid. Trigger bodies larger than 256 KiB return HTTP 413. The body limit uses the underlying HTTP response writer so the server closes an over-limit HTTP/1.x connection even when middleware wraps that writer.
@@ -467,7 +469,7 @@ A model request fails after three minutes without progress. For event streams, n
 
 Tools with object schemas accept an optional positive integer `timeout` in seconds. Without a tool deadline, the tool inherits the step's cancellation context. MCP tools with a native timeout parameter use their own schema. Tool errors are sent to the assistant with any captured output. Workspace cleanup and result persistence keep separate deadlines.
 
-The database stores conversations, thinking previews, and tool previews. Prompts are limited to 8,000 Unicode code points, image attachments to four images totaling 4 MiB per submission, and REST JSON request bodies to 6 MiB. The built-in workspace tools are text read, text write, and the `bash` command tool. The command tool uses Bash when available and falls back to `sh`. File tool operations are capped at 64 KiB and command output at 16 KiB per stream.
+The database stores conversations, thinking previews, and tool previews. Prompts are limited to 8,000 Unicode code points, image attachments to four images totaling 4 MiB per submission, and REST JSON request bodies to 6 MiB. The built-in workspace tools are text read, text write, and the `bash` command tool. The command tool uses Bash when available and falls back to `sh`. File tool operations are capped at 64 KiB. Tool and MCP outputs larger than `SHINONA_TOOL_OUTPUT_THRESHOLD_BYTES` (default 16,384 bytes, range 1,024–262,144) keep the leading UTF-8-safe content up to the threshold, save the full output to a temporary file inside the sandbox (or reference the durable command output file for `bash`), and append the file path so the assistant can inspect the rest with `grep` or shell tools without recursive overflow.
 
 The API listens on `SHINONA_ADDR`. Each interactive terminal runs inside its project sandbox, which retains up to 256 KiB of output history
 per terminal. The browser uses adaptive HTTP short polling (`GET /api/terminal/v1/poll`) for output and also receives available output with
