@@ -114,7 +114,8 @@ func TestPinAgentRESTLifecycle(t *testing.T) {
 		http.StatusForbidden, "Sec-Fetch-Site", "cross-site"), "CROSS_ORIGIN_REQUEST")
 	created := f.create(t, map[string]string{"name": "Automation"})
 	agent := created.PinAgent
-	if agent.ID == "" || agent.SessionID == "" || agent.ProjectID != nil || agent.Active || agent.Unread || agent.TurnCount != 0 ||
+	if created.Project != nil || agent.ID == "" || agent.SessionID == "" || agent.ProjectID != nil ||
+		agent.Active || agent.Unread || agent.TurnCount != 0 ||
 		!slices.Equal(agent.EnabledTools, run.BuiltinTools) || agent.EnabledPlugins == nil || len(agent.EnabledPlugins) != 0 ||
 		agent.MCPServers == nil || len(agent.MCPServers) != 0 || !strings.HasPrefix(created.A2AToken, "a2a_") {
 		t.Fatalf("unexpected Pin Agent defaults: %+v", agent)

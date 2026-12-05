@@ -1,4 +1,5 @@
 import { apiJSON } from '../../shared/http'
+import type { Project } from '../sessions/sessionModels'
 
 export interface PinAgent {
   id: string
@@ -26,7 +27,10 @@ type AgentSettings = Pick<PinAgent,
 > & { projectId: string }
 
 export type PinAgentPatch = Partial<AgentSettings>
-export type PinAgentDraft = PinAgentPatch & Pick<AgentSettings, 'name'>
+export type PinAgentDraft = PinAgentPatch & Pick<AgentSettings, 'name'> & {
+  createProject?: boolean
+  projectName?: string
+}
 
 export interface A2APeer {
   id: string
@@ -98,7 +102,7 @@ export const pinAgentApi = {
   list: (signal: AbortSignal) =>
     apiJSON<{ pinAgents: PinAgent[] }>(agents, 'GET', signal),
   create: (body: PinAgentDraft, signal: AbortSignal) =>
-    apiJSON<{ pinAgent: PinAgent; a2aToken: string }>(agents, 'POST', signal, body),
+    apiJSON<{ pinAgent: PinAgent; a2aToken: string; project?: Project }>(agents, 'POST', signal, body),
   get: (id: string, signal: AbortSignal) =>
     apiJSON<{ pinAgent: PinAgent }>(agent(id), 'GET', signal),
   update: (id: string, body: PinAgentPatch, signal: AbortSignal) =>

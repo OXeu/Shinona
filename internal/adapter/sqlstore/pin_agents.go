@@ -131,7 +131,21 @@ func (r *PinAgentStore) CreatePinAgent(ctx context.Context, agent pinagent.Agent
 	}
 	var created pinagent.Agent
 	err := r.coordinationTransaction(ctx, func(tx *gorm.DB) error {
-		if err := ensurePinProject(tx, agent.OwnerID, agent.ProjectID); err != nil {
+		if agent.NewProjectName != "" {
+			if agent.ProjectID == "" {
+				return pinagent.ErrInvalid
+			}
+			project := projectRow{ID: agent.ProjectID, OwnerID: agent.OwnerID, Name: agent.NewProjectName}
+			result := tx.Clauses(clause.OnConflict{
+				Columns: []clause.Column{{Name: "owner_id"}, {Name: "name"}}, DoNothing: true,
+			}).Create(&project)
+			if result.Error != nil {
+				return result.Error
+			}
+			if result.RowsAffected == 0 {
+				return run.ErrProjectExists
+			}
+		} else if err := ensurePinProject(tx, agent.OwnerID, agent.ProjectID); err != nil {
 			return err
 		}
 		session := sessionRow{
@@ -146,6 +160,7 @@ func (r *PinAgentStore) CreatePinAgent(ctx context.Context, agent pinagent.Agent
 		}
 		var err error
 		created, err = readPinAgent(pinAgentSummaries(tx, agent.OwnerID).Where("pin_agents.id = ?", agent.ID))
+		created.NewProjectName = agent.NewProjectName
 		return err
 	})
 	return created, pinWriteError(r.db, err)
@@ -313,6 +328,8 @@ func pinRecordError(err error) error {
 
 func pinWriteError(db *gorm.DB, err error) error {
 	switch {
+	case errors.Is(err, run.ErrProjectExists), errors.Is(err, run.ErrProjectName):
+		return err
 	case uniqueViolation(err):
 		return pinagent.ErrConflict
 	case foreignKeyViolation(db, err):

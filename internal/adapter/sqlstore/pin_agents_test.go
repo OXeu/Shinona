@@ -39,6 +39,9 @@ func createTestPin(t *testing.T, db *Database) pinagent.Agent {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if agent.ProjectID != "" || agent.NewProjectName != "" {
+		t.Fatalf("unexpected default project: %+v", agent)
+	}
 	return agent
 }
 

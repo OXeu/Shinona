@@ -96,7 +96,8 @@ type pinAgentEnvelope struct {
 
 type createdPinAgentResponse struct {
 	pinAgentEnvelope
-	A2AToken string `json:"a2aToken"`
+	A2AToken string           `json:"a2aToken"`
+	Project  *projectResponse `json:"project,omitempty"`
 }
 
 type pinAgentInput struct {
@@ -139,7 +140,11 @@ func (r *handler) createPinAgent(ctx context.Context, input pinAgentInput) (crea
 	if err != nil {
 		return createdPinAgentResponse{}, r.apiError(err)
 	}
-	return createdPinAgentResponse{pinAgentEnvelope{r.publicPinAgent(created)}, raw}, nil
+	result := createdPinAgentResponse{pinAgentEnvelope: pinAgentEnvelope{r.publicPinAgent(created)}, A2AToken: raw}
+	if created.NewProjectName != "" {
+		result.Project = &projectResponse{ID: created.ProjectID, Name: created.NewProjectName}
+	}
+	return result, nil
 }
 
 func (r *handler) getPinAgent(ctx context.Context, args resourceID) (pinAgentEnvelope, error) {

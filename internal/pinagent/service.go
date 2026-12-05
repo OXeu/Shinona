@@ -32,12 +32,20 @@ func (s Service) Create(ctx context.Context, owner string, draft AgentDraft) (Ag
 	if draft.Name == nil {
 		return Agent{}, "", fmt.Errorf("%w: name is required", ErrInvalid)
 	}
+	projectName, err := newProjectName(draft)
+	if err != nil {
+		return Agent{}, "", err
+	}
 	raw, hash := GenerateToken("a2a_")
 	agent := Agent{
 		ID: s.NewID(), OwnerID: owner, SessionID: s.NewID(),
 		Name: *draft.Name, Description: stringValue(draft.Description), ProjectID: stringValue(draft.ProjectID),
 		SystemPrompt: stringValue(draft.SystemPrompt), Model: stringValue(draft.Model), Thinking: stringValue(draft.Thinking),
 		EnabledTools: run.BuiltinTools, A2ATokenHash: hash,
+	}
+	if draft.CreateProject {
+		agent.ProjectID = s.NewID()
+		agent.NewProjectName = projectName
 	}
 	if draft.EnabledTools != nil {
 		agent.EnabledTools = *draft.EnabledTools
@@ -56,10 +64,34 @@ func (s Service) Create(ctx context.Context, owner string, draft AgentDraft) (Ag
 }
 
 func (s Service) Update(ctx context.Context, owner, id string, draft AgentDraft) (Agent, error) {
+	if draft.CreateProject || draft.ProjectName != nil {
+		return Agent{}, fmt.Errorf("%w: dedicated projects can only be created with a new agent", ErrInvalid)
+	}
 	if err := validateDraft(&draft); err != nil {
 		return Agent{}, err
 	}
 	return s.Store.UpdatePinAgent(ctx, owner, id, draft)
+}
+
+func newProjectName(draft AgentDraft) (string, error) {
+	name := strings.TrimSpace(stringValue(draft.ProjectName))
+	if !draft.CreateProject {
+		if name != "" {
+			return "", fmt.Errorf("%w: projectName requires createProject", ErrInvalid)
+		}
+		return "", nil
+	}
+	if stringValue(draft.ProjectID) != "" {
+		return "", fmt.Errorf("%w: projectId cannot be combined with createProject", ErrInvalid)
+	}
+	if name == "" {
+		name = *draft.Name
+	}
+	name = strings.Join(strings.Fields(name), " ")
+	if name == "" || utf8.RuneCountInString(name) > run.MaxTitleRunes {
+		return "", run.ErrProjectName
+	}
+	return name, nil
 }
 
 func (s Service) Delete(ctx context.Context, owner, id string) error {

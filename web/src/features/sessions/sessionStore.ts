@@ -99,13 +99,24 @@ export const useSessionStore = defineStore('sessions', () => {
     draftProjectState.value = leaveSessionInState(draftProjectState.value)
   }
 
+  function upsertProject(project: Project) {
+    projectVersion++
+    projects.value = [...projects.value.filter(({ id }) => id !== project.id), project]
+      .sort((a, b) => {
+        const left = a.name.toLowerCase()
+        const right = b.name.toLowerCase()
+        if (left !== right) return left < right ? -1 : 1
+        if (a.id === b.id) return 0
+        return a.id < b.id ? -1 : 1
+      })
+    polling?.changed()
+  }
+
   async function createProject(name: string, signal: AbortSignal, filterSidebar = true) {
     const requestedFor = account.value
     const project = await sessionApi.createProject(name, signal)
     if (signal.aborted || requestedFor !== account.value) return false
-    projectVersion++
-    polling?.changed()
-    projects.value = [...projects.value.filter(({ id }) => id !== project.id), project]
+    upsertProject(project)
     const target: ProjectTarget = { kind: 'project', id: project.id }
     if (filterSidebar) selectProject(target)
     else selectDraftProject(target)
@@ -116,9 +127,7 @@ export const useSessionStore = defineStore('sessions', () => {
     const requestedFor = account.value
     const project = await sessionApi.renameProject(id, name, signal)
     if (signal.aborted || requestedFor !== account.value) return false
-    projectVersion++
-    polling?.changed()
-    projects.value = projects.value.map((entry) => entry.id === id ? project : entry)
+    upsertProject(project)
     return true
   }
 
@@ -192,6 +201,6 @@ export const useSessionStore = defineStore('sessions', () => {
     composerSelection, chooseComposerOptions, moveDraftComposerOptions,
     useAccount, refresh, closePolling, selectProject, selectDraftProject,
     openSession, resolveSessionProject, leaveSession,
-    createProject, renameProject, removeProject, upsert, remove, markRead,
+    createProject, renameProject, removeProject, upsertProject, upsert, remove, markRead,
   }
 })

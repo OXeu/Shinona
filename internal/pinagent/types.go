@@ -26,6 +26,7 @@ type Agent struct {
 	OwnerID        string    `json:"ownerId"`
 	SessionID      string    `json:"sessionId"`
 	ProjectID      string    `json:"projectId"`
+	NewProjectName string    `json:"-"`
 	Name           string    `json:"name"`
 	Description    string    `json:"description"`
 	SystemPrompt   string    `json:"systemPrompt"`
@@ -59,6 +60,8 @@ type AgentDraft struct {
 	Name           *string   `json:"name,omitempty"`
 	Description    *string   `json:"description,omitempty"`
 	ProjectID      *string   `json:"projectId,omitempty"`
+	CreateProject  bool      `json:"createProject,omitempty"`
+	ProjectName    *string   `json:"projectName,omitempty"`
 	SystemPrompt   *string   `json:"systemPrompt,omitempty"`
 	Model          *string   `json:"model,omitempty"`
 	Thinking       *string   `json:"thinking,omitempty"`
