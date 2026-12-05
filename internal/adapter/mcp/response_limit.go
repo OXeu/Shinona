@@ -12,8 +12,8 @@ import (
 )
 
 const (
-	maxMCPMessageBytes = 4 << 20
-	maxMCPStreamBytes  = 16 << 20
+	maxMCPMessageBytes = 32 << 20
+	maxMCPStreamBytes  = 64 << 20
 )
 
 var errMCPResponseTooLarge = errors.New("MCP server response exceeds the size limit")
