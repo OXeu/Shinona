@@ -22,7 +22,6 @@ import (
 
 	"github.com/OXeu/shinona/internal/mcpconfig"
 	"github.com/OXeu/shinona/internal/run"
-	"github.com/OXeu/shinona/internal/sandbox"
 	"github.com/OXeu/shinona/internal/settings"
 	"github.com/OXeu/shinona/internal/timing"
 )
@@ -291,7 +290,7 @@ func executeTool(session *sdk.ClientSession, name string) func(context.Context, 
 // appendToolText reports when the remaining space cannot fit the whole text.
 func appendToolText(out *strings.Builder, value string) bool {
 	value = strings.ToValidUTF8(value, "\uFFFD")
-	remaining := sandbox.DefaultOutputLimit - out.Len()
+	remaining := maxMCPMessageBytes - out.Len()
 	if len(value) <= remaining {
 		out.WriteString(value)
 		return false

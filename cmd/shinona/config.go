@@ -85,6 +85,10 @@ func openDatabase(ctx context.Context, e environment) (*sqlstore.Database, error
 	return sqlstore.OpenWithConfig(ctx, e.value("SHINONA_DATABASE", "shinona.db"), config)
 }
 
+func configuredToolOutputLimit(e environment) (int, error) {
+	return e.boundedInt("SHINONA_TOOL_OUTPUT_THRESHOLD_BYTES", sandbox.DefaultOutputLimit, 1024, 262144)
+}
+
 func authLimits(e environment) (httpauth.Limits, error) {
 	defaults := httpauth.DefaultLimits()
 	entries, err := e.boundedInt("SHINONA_AUTH_RATE_LIMIT_ENTRIES", defaults.RateLimitEntries, 1, 262144)
@@ -205,50 +209,6 @@ func cacheBudget(e environment, key string, fallbackBytes int) (int, error) {
 	const mib = 1 << 20
 	value, err := e.boundedInt(key, fallbackBytes/mib, 0, 512)
 	return value * mib, err
-}
-
-type stepSettings struct {
-	leaseTTL time.Duration
-	budget   time.Duration
-}
-
-func configuredSteps(e environment) (stepSettings, error) {
-	settings := stepSettings{leaseTTL: 45 * time.Second}
-	if value, ok := e.lookup("SHINONA_STEP_LEASE_TTL"); ok {
-		ttl, err := time.ParseDuration(strings.TrimSpace(value))
-		if err != nil || ttl <= 0 {
-			return stepSettings{}, errors.New("SHINONA_STEP_LEASE_TTL must be a positive duration")
-		}
-		settings.leaseTTL = ttl
-	}
-	if value, ok := e.lookup("SHINONA_STEP_BUDGET"); ok {
-		budget, err := time.ParseDuration(strings.TrimSpace(value))
-		if err != nil || budget < 0 {
-			return stepSettings{}, errors.New("SHINONA_STEP_BUDGET must be a nonnegative duration")
-		}
-		settings.budget = budget
-	}
-	return settings, nil
-}
-
-func workspaceTimeouts(e environment) (run.WorkspaceTimeouts, error) {
-	limits := run.DefaultWorkspaceTimeouts()
-	for _, option := range []struct {
-		key     string
-		timeout *time.Duration
-		maximum int
-	}{
-		{"SHINONA_WORKSPACE_OPERATION_TIMEOUT_SECONDS", &limits.Operation, 600},
-		{"SHINONA_PROJECT_SANDBOX_TIMEOUT_SECONDS", &limits.Lifecycle, 900},
-		{"SHINONA_WORKSPACE_CLEANUP_TIMEOUT_SECONDS", &limits.Cleanup, 60},
-	} {
-		seconds, err := e.boundedInt(option.key, int(*option.timeout/time.Second), 1, option.maximum)
-		if err != nil {
-			return run.WorkspaceTimeouts{}, err
-		}
-		*option.timeout = time.Duration(seconds) * time.Second
-	}
-	return limits, nil
 }
 
 func trustedProxyNetworks(raw string) ([]netip.Prefix, error) {

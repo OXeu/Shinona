@@ -19,7 +19,6 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/OXeu/shinona/internal/run"
-	"github.com/OXeu/shinona/internal/sandbox"
 	"github.com/OXeu/shinona/internal/settings"
 )
 
@@ -367,7 +366,7 @@ func TestMCPSessionCleanupReportsUnexpectedStatus(t *testing.T) {
 
 func TestToolTextPreservesReplacementRunesAtTheOutputLimit(t *testing.T) {
 	var text strings.Builder
-	prefix := strings.Repeat("a", sandbox.DefaultOutputLimit-4) + "\uFFFD"
+	prefix := strings.Repeat("a", maxMCPMessageBytes-4) + "\uFFFD"
 	if appendToolText(&text, prefix) {
 		t.Fatal("truncated text that fits the limit")
 	}

@@ -99,9 +99,13 @@ func newRuntime(ctx context.Context, repo runtimeRepository, workspaces e2b.Work
 	if err != nil {
 		return nil, err
 	}
+	toolOutputLimit, err := configuredToolOutputLimit(environment)
+	if err != nil {
+		return nil, err
+	}
 	publicHTTP := httpclient.Public()
 	mcpSettings := &mcpRuntime{repo: repo, oauth: mcp.NewOAuth(repo, origin.String()), client: publicHTTP}
-	models := newModelRuntime(repo, modelPolicy, mcpSettings)
+	models := newModelRuntime(repo, modelPolicy, mcpSettings, toolOutputLimit)
 	instance := &instanceSettings{
 		repo: repo, defaults: settings.Defaults(environment.lookup), origin: origin,
 		e2bStore: workspaces, e2bCleanup: workspaceCleanup, buildSSH: sshSettings.sshSandboxProvider,

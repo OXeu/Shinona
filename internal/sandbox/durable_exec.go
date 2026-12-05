@@ -213,13 +213,21 @@ func parseDurableStatus(output string) (durableStatus, error) {
 func (job durableExecution) capture(ctx context.Context, status durableStatus) (Result, error) {
 	stdout, outErr := job.readStream(ctx, "stdout", status.size.stdout, job.stdoutLimit)
 	stderr, errErr := job.readStream(ctx, "stderr", status.size.stderr, DefaultOutputLimit)
-	return Result{
+	result := Result{
+		StdoutBytes: status.size.stdout, StderrBytes: status.size.stderr,
 		ExitCode: status.exitCode,
 		Stdout:   stdout.Stdout,
 		Stderr:   stderr.Stdout,
 		Truncated: stdout.Truncated || stderr.Truncated || status.size.stdout > int64(job.stdoutLimit) ||
 			status.size.stderr > DefaultOutputLimit,
-	}, errors.Join(outErr, errErr)
+	}
+	if status.size.stdout > 0 {
+		result.StdoutPath = job.directory + "/stdout"
+	}
+	if status.size.stderr > 0 {
+		result.StderrPath = job.directory + "/stderr"
+	}
+	return result, errors.Join(outErr, errErr)
 }
 
 func (job durableExecution) readStream(ctx context.Context, stream string, size int64, limit int) (Result, error) {

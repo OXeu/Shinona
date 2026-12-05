@@ -113,9 +113,21 @@ func toolOutput(blocks ai.ContentList) string {
 			text.WriteByte('\n')
 		}
 		remaining := partBytes - text.Len()
-		text.WriteString(clipPart(item.Text, remaining))
+		text.WriteString(clipToolOutput(item.Text, remaining))
 	}
 	return text.String()
+}
+
+func clipToolOutput(text string, limit int) string {
+	if len(text) > limit {
+		if prefix, notice, found := strings.CutLast(text, outputNotice); found {
+			footer := outputNotice + notice
+			if len(footer) < limit {
+				return outputPrefix(prefix, limit-len(footer)) + footer
+			}
+		}
+	}
+	return clipPart(text, limit)
 }
 
 func clipPart(text string, limit int) string {

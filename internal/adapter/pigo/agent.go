@@ -16,7 +16,9 @@ import (
 
 const (
 	basePrompt = "You are a coding assistant. Use the provided tools for the sandbox workspace. " +
-		"Tool failures are recoverable. Use any partial results to continue or answer with the evidence you have."
+		"Tool failures are recoverable. Use any partial results to continue or answer with the evidence you have. " +
+		"If a tool output exceeds the limit, the tool shows the initial content and the path to the full output file " +
+		"for use with grep or shell tools."
 	processSyncPrompt = `
 ## Process sync
 
@@ -52,11 +54,12 @@ type PluginToolSource interface {
 }
 
 type Agent struct {
-	Artifacts run.ArtifactStore
-	model     ai.Model
-	endpoint  *Endpoint
-	remote    ToolSource
-	plugins   PluginToolSource
+	Artifacts       run.ArtifactStore
+	model           ai.Model
+	endpoint        *Endpoint
+	remote          ToolSource
+	plugins         PluginToolSource
+	toolOutputLimit int
 }
 
 func New(endpoint *Endpoint, modelID string, remote ToolSource) *Agent {
@@ -66,6 +69,18 @@ func New(endpoint *Endpoint, modelID string, remote ToolSource) *Agent {
 func (a *Agent) WithPluginTools(source PluginToolSource) *Agent {
 	a.plugins = source
 	return a
+}
+
+func (a *Agent) WithToolOutputLimit(limit int) *Agent {
+	a.toolOutputLimit = limit
+	return a
+}
+
+func (a *Agent) outputLimit() int {
+	if a.toolOutputLimit <= 0 {
+		return sandbox.DefaultOutputLimit
+	}
+	return a.toolOutputLimit
 }
 
 func (a *Agent) selectedModel(options run.Options) (ai.Model, agent.ThinkingLevel) {
@@ -97,7 +112,7 @@ func (a *Agent) localToolLoadout(input run.Input, workspace sandbox.Workspace, s
 	options := input.Payload.Options
 	loadout := toolLoadout{
 		prompt: basePrompt + processSyncPrompt,
-		tools:  tools(workspace, options.CustomTools || options.Permission != run.ReadOnly, step),
+		tools:  tools(workspace, options.CustomTools || options.Permission != run.ReadOnly, step, a.outputLimit()),
 	}
 	if options.CustomTools {
 		loadout.tools = slices.DeleteFunc(loadout.tools, func(tool agent.AgentTool) bool {
@@ -172,9 +187,18 @@ func (a *Agent) openTools(ctx context.Context, input run.Input, workspace sandbo
 		loadout.prompt += "\n\n## Custom instructions\n\n" + options.SystemPrompt
 	}
 	for index, tool := range loadout.tools {
-		loadout.tools[index] = withToolTimeout(tool)
+		loadout.tools[index] = a.wrapTool(tool, workspace)
 	}
 	return loadout, loadout.close, nil
+}
+
+func (a *Agent) wrapTool(tool agent.AgentTool, workspace sandbox.Workspace) agent.AgentTool {
+	switch tool.Name {
+	case "bash", "render_ui", publishArtifact:
+	default:
+		tool = withToolOutputOverflow(tool, workspace, a.outputLimit())
+	}
+	return withToolTimeout(tool)
 }
 
 func finalAnswer(result run.Result, message *ai.AssistantMessage, err error) (run.Result, error) {

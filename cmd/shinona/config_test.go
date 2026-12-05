@@ -176,3 +176,27 @@ func TestListenAddressAcceptsAnyHostAndRequiresAPort(t *testing.T) {
 		t.Fatalf("default address = %q, %v", fallback, err)
 	}
 }
+
+func TestConfiguredToolOutputLimit(t *testing.T) {
+	const key = "SHINONA_TOOL_OUTPUT_THRESHOLD_BYTES"
+	unsetTestEnv(t, key)
+	if got, err := configuredToolOutputLimit(nil); err != nil || got != 16384 {
+		t.Fatalf("default tool output limit = %d, %v", got, err)
+	}
+	config := environment{key: "32768"}
+	if got, err := configuredToolOutputLimit(config); err != nil || got != 32768 {
+		t.Fatalf("configured tool output limit = %d, %v", got, err)
+	}
+	for _, raw := range []string{"1024", "262144"} {
+		t.Setenv(key, raw)
+		if _, err := configuredToolOutputLimit(config); err != nil {
+			t.Fatalf("valid limit %q rejected: %v", raw, err)
+		}
+	}
+	for _, raw := range []string{"1023", "262145", "bad", ""} {
+		t.Setenv(key, raw)
+		if _, err := configuredToolOutputLimit(config); err == nil || !strings.Contains(err.Error(), key) {
+			t.Fatalf("invalid limit %q returned %v", raw, err)
+		}
+	}
+}

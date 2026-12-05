@@ -161,9 +161,13 @@ func Shell(args ...string) Command {
 // Result contains process output. A successful Exec includes the exit code,
 // even for a nonzero exit. On error, Exec may return output captured so far.
 type Result struct {
-	ExitCode   int
-	ExitDetail string
-	Stdout     string
-	Stderr     string
-	Truncated  bool
+	ExitCode    int
+	ExitDetail  string
+	Stdout      string
+	Stderr      string
+	Truncated   bool
+	StdoutPath  string
+	StderrPath  string
+	StdoutBytes int64
+	StderrBytes int64
 }

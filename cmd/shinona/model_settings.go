@@ -22,13 +22,14 @@ import (
 const modelEndpointCacheSize = 128
 
 type modelRuntime struct {
-	repo    settings.ModelRepository
-	client  *http.Client
-	policy  httpclient.ModelPolicy
-	cache   *responsecache.Cache[string, modelEndpoint]
-	owners  keylock.Locks[string]
-	mcp     *mcpRuntime
-	plugins pigo.PluginToolSource
+	repo            settings.ModelRepository
+	client          *http.Client
+	policy          httpclient.ModelPolicy
+	cache           *responsecache.Cache[string, modelEndpoint]
+	owners          keylock.Locks[string]
+	mcp             *mcpRuntime
+	plugins         pigo.PluginToolSource
+	toolOutputLimit int
 }
 
 type modelEndpoint struct {
@@ -37,9 +38,11 @@ type modelEndpoint struct {
 	endpoint *pigo.Endpoint
 }
 
-func newModelRuntime(repo settings.ModelRepository, policy httpclient.ModelPolicy, mcpSettings *mcpRuntime) *modelRuntime {
+func newModelRuntime(repo settings.ModelRepository, policy httpclient.ModelPolicy,
+	mcpSettings *mcpRuntime, toolOutputLimit int,
+) *modelRuntime {
 	return &modelRuntime{
-		repo: repo, client: policy.Client(), policy: policy, mcp: mcpSettings,
+		repo: repo, client: policy.Client(), policy: policy, mcp: mcpSettings, toolOutputLimit: toolOutputLimit,
 		cache: responsecache.New[string, modelEndpoint](modelEndpointCacheSize, modelEndpointCacheSize),
 	}
 }
@@ -162,7 +165,7 @@ func (m *modelRuntime) resolveAgent(ctx context.Context, owner string) (run.Agen
 	if err != nil {
 		return nil, err
 	}
-	return pigo.New(endpoint, values[settings.ModelID], tools).WithPluginTools(m.plugins), nil
+	return pigo.New(endpoint, values[settings.ModelID], tools).WithPluginTools(m.plugins).WithToolOutputLimit(m.toolOutputLimit), nil
 }
 
 func (m *modelRuntime) validateAgent(ctx context.Context, owner string) error {

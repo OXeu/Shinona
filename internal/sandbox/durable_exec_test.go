@@ -111,7 +111,10 @@ func TestDurableCommandBacksOffAndThrottlesUpdates(t *testing.T) {
 			previews = append(previews, [2]string{stdout, stderr})
 		}}
 		result, err := RunDurableCommand(t.Context(), ws, "call", Command{Program: "bash"}, opts)
-		if err != nil || result != (Result{Stdout: "abc", Stderr: "w", ExitCode: 7}) {
+		want := Result{Stdout: "abc", Stderr: "w", ExitCode: 7, StdoutBytes: 3, StderrBytes: 1,
+			StdoutPath: "/tmp/.shinona-jobs/7edb360f06acaef2cc80dba16cf563f1/stdout",
+			StderrPath: "/tmp/.shinona-jobs/7edb360f06acaef2cc80dba16cf563f1/stderr"}
+		if err != nil || result != want {
 			t.Fatalf("result = %+v, err = %v", result, err)
 		}
 		ms := time.Millisecond
@@ -234,8 +237,8 @@ func TestDurableCommandLostReturnsCaptureError(t *testing.T) {
 		}
 	}}
 	result, err := RunDurableCommand(t.Context(), ws, "call", Command{Program: "bash"}, DurableExecOptions{})
-	if !errors.Is(err, readErr) || !strings.HasPrefix(err.Error(), "durable command terminated without an exit code") ||
-		result != (Result{Stderr: "warn"}) {
+	want := Result{Stderr: "warn", StderrBytes: 4, StderrPath: "/tmp/.shinona-jobs/7edb360f06acaef2cc80dba16cf563f1/stderr"}
+	if !errors.Is(err, readErr) || !strings.HasPrefix(err.Error(), "durable command terminated without an exit code") || result != want {
 		t.Fatalf("result = %+v, err = %v", result, err)
 	}
 }
@@ -252,8 +255,10 @@ func TestDurableCommandTruncationUsesStreamSizes(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			limits := map[string]int{"stdout": MaxFileBytes, "stderr": DefaultOutputLimit}
 			var reads []string
+			var directory string
 			ws := durableMockWorkspace{exec: func(_ context.Context, command Command) (Result, error) {
 				if command.Args[2] == "durable-start" {
+					directory = command.Args[3]
 					return Result{Stdout: tt.status}, nil
 				}
 				stream := command.Args[4]
@@ -268,6 +273,11 @@ func TestDurableCommandTruncationUsesStreamSizes(t *testing.T) {
 			result, err := RunDurableCommand(t.Context(), ws, "call", command, DurableExecOptions{})
 			if err != nil || result.Truncated != tt.truncated || len(result.Stdout) != MaxFileBytes || len(result.Stderr) != DefaultOutputLimit {
 				t.Fatalf("stdout=%d stderr=%d truncated=%v err=%v", len(result.Stdout), len(result.Stderr), result.Truncated, err)
+			}
+			status, err := parseDurableStatus(tt.status)
+			if err != nil || result.StdoutPath != directory+"/stdout" || result.StderrPath != directory+"/stderr" ||
+				result.StdoutBytes != status.size.stdout || result.StderrBytes != status.size.stderr {
+				t.Fatalf("incorrect durable stream metadata: %+v", result)
 			}
 			if !slices.Equal(reads, []string{"stdout", "stderr"}) {
 				t.Errorf("stream reads = %q", reads)

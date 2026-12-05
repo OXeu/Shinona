@@ -33,7 +33,7 @@ func runBash(ctx context.Context, ws sandbox.Workspace, step *stepToolControl, i
 		KillOnCancel: func(context.Context) bool { return !step.isYield() },
 		OnUpdate: func(stdout, stderr string) {
 			if update != nil {
-				update(textResult(failedCommandOutput(sandbox.Result{Stdout: stdout, Stderr: stderr})))
+				update(textResult(failedCommandOutput(sandbox.Result{Stdout: stdout, Stderr: stderr}, "", command.OutputLimit())))
 			}
 		},
 	}

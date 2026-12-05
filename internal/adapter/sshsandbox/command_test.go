@@ -169,7 +169,9 @@ done
 		t.Fatal(err)
 	}
 	result, err := sandbox.RunDurableCommand(base, ws, "reattach", command, sandbox.DurableExecOptions{})
-	if err != nil || result != (sandbox.Result{Stdout: "hello\n", Stderr: "warn\n"}) {
+	if err != nil || result.ExitCode != 0 || result.ExitDetail != "" ||
+		result.Stdout != "hello\n" || result.Stderr != "warn\n" || result.Truncated ||
+		result.StdoutBytes != 6 || result.StderrBytes != 5 || result.StdoutPath == "" || result.StderrPath == "" {
 		t.Fatalf("reattach result = %+v, err = %v", result, err)
 	}
 	data, err := os.ReadFile(filepath.Join(ws.directory, "counter.txt"))
