@@ -104,8 +104,28 @@
   gap: 6px;
 }
 
-.pin-dialog-body { gap: 14px; }
+.pin-dialog-body {
+  gap: 14px;
+  padding-block: 4px 12px;
+}
+
 .pin-dialog-body h2 { margin: 0; }
+
+.pin-drawer-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pin-drawer-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
 
 .pin-dialog-action {
   display: inline-flex;
@@ -124,20 +144,17 @@
 .pin-token-row > .pin-credential { flex: 1 1 8rem; }
 
 .pin-dialog-section {
-  gap: 8px;
-  padding-block-start: 10px;
+  gap: 12px;
+  padding-block-start: 14px;
   border-block-start: 1px solid var(--border);
 }
 
-.pin-form-grid,
 .pin-model-row {
   display: grid;
   align-items: start;
-  gap: 10px;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr) 10.5rem;
 }
-
-.pin-form-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); }
-.pin-model-row { grid-template-columns: minmax(0, 1fr) 10.5rem; }
 
 @media (max-width: 480px) {
   .pin-model-row { grid-template-columns: minmax(0, 1fr); }
@@ -169,7 +186,17 @@
 .pin-help {
   color: var(--muted);
   font-size: 0.8125rem;
+  line-height: 1.45;
   overflow-wrap: anywhere;
+}
+
+.pin-project-name {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
 }
 
 .pin-credential-value {
@@ -177,7 +204,7 @@
   align-items: start;
   justify-content: space-between;
   gap: 6px;
-  padding: 4px 6px;
+  padding: 6px 8px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--background);
@@ -192,7 +219,7 @@
 
 .pin-records {
   display: grid;
-  gap: 6px;
+  gap: 10px;
 }
 
 .pin-record {
@@ -200,22 +227,24 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px;
+  padding: 10px 12px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
 }
 
 .pin-record-name {
   overflow-wrap: anywhere;
   font-size: 0.875rem;
   font-weight: 650;
+  line-height: 1.35;
 }
 
 .pin-record > .more-menu { flex: none; }
 
 .pin-dialog-form {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
   min-block-size: 0;
 }
 
@@ -224,7 +253,7 @@
 
 .pin-dialog-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
   align-items: start;
   gap: 12px;
 }
@@ -237,13 +266,19 @@
   font-weight: 650;
 }
 
+.pin-dialog-loading {
+  display: flex;
+  justify-content: center;
+  padding: 28px 12px;
+}
+
 .pin-dialog-empty {
   display: grid;
   justify-items: center;
   gap: 8px;
-  padding: 24px 12px;
+  padding: 28px 16px;
   border: 1px dashed var(--border-hover);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: var(--surface);
   color: var(--muted);
   font-size: 0.875rem;
@@ -252,38 +287,62 @@
 
 .pin-dialog-empty > .ui-icon {
   color: var(--muted-icon);
-  font-size: 1.25rem;
+  font-size: 1.35rem;
 }
 
-.pin-record:is(.schedule-record, .chatops-record) {
-  flex-wrap: wrap;
-  gap: 8px 12px;
-  padding: 10px 12px;
+.pin-record:is(.schedule-record, .chatops-record, .webhook-record) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 12px 14px;
   background: var(--surface);
   transition: border-color var(--duration-fast);
 
   &:is(:hover, :focus-within) { border-color: var(--border-hover); }
-
-  > .pin-record-body { flex: 1 1 13rem; }
 }
 
-.pin-record-row,
-.pin-record-actions {
+.pin-record-header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  justify-content: space-between;
+  gap: 8px 12px;
   min-width: 0;
 }
 
-.pin-record-row > .ui-badge {
+.pin-record-title {
+  display: flex;
+  flex: 1 1 11rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+}
+
+.pin-record-row,
+.pin-record-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+}
+
+.pin-record-title > .ui-badge,
+.pin-record-row > .ui-badge,
+.pin-record-meta > .ui-badge {
   max-inline-size: 100%;
   overflow-wrap: anywhere;
   white-space: normal;
 }
 
 .pin-record-actions {
+  display: inline-flex;
+  flex: none;
+  flex-wrap: nowrap;
+  align-items: center;
   justify-content: flex-end;
+  gap: 8px;
   margin-inline-start: auto;
 }
 
@@ -291,7 +350,8 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   justify-content: stretch;
-  padding: 10px 12px;
+  gap: 8px;
+  padding: 12px 14px;
   background: var(--surface);
 }
 
@@ -300,12 +360,17 @@
 .schedule-run-summary {
   color: var(--foreground-soft);
   font-size: 0.8125rem;
+  line-height: 1.45;
   overflow-wrap: anywhere;
 }
 
 .pin-channel-pill {
   height: auto;
+  min-height: 30px;
+  padding: 4px 10px;
   max-inline-size: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
   overflow-wrap: anywhere;
 
   &:has(input:checked) {

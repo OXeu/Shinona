@@ -12,6 +12,7 @@
   "terminal.inputTooLarge": "Terminal input exceeded the send buffer.",
   "common.account": "Account",
   "common.close": "Close",
+  "common.refresh": "Refresh",
   "common.retry": "Retry",
   "common.cancel": "Cancel",
   "common.edit": "Edit",

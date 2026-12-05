@@ -114,47 +114,46 @@ onMounted(loadChannels)
     :title="title"
     :busy="busy"
   >
-    <UiForm class="ui-form--custom pin-dialog-form" @submit.prevent="save">
+    <UiForm :id="field + '-form'" class="ui-form--custom pin-dialog-form" @submit.prevent="save">
       <UiBox class="pin-dialog-body">
-        <UiBox class="pin-dialog-body">
-          <UiInput
-            :id="field + '-name'"
-            v-model="draft.name"
-            :label="t('pinAgents.name')"
-            maxlength="80"
-            :disabled="busy"
-            autofocus
-            required
-          />
-          <UiTextarea
-            :id="field + '-prompt'"
-            v-model="draft.prompt"
-            :label="t('schedules.prompt')"
-            maxlength="4000"
-            :disabled="busy"
-            rows="3"
-            required
-          />
-        </UiBox>
+        <UiInput
+          :id="field + '-name'"
+          v-model="draft.name"
+          :label="t('pinAgents.name')"
+          maxlength="80"
+          :disabled="busy"
+          autofocus
+          required
+        />
+        <UiTextarea
+          :id="field + '-prompt'"
+          v-model="draft.prompt"
+          :label="t('schedules.prompt')"
+          maxlength="4000"
+          :disabled="busy"
+          rows="3"
+          required
+        />
         <UiBox class="pin-dialog-section pin-dialog-grid">
           <UiChoiceDropdown
             v-model="draft.kind"
             :label="t('schedules.kind')"
             :options="kindOptions"
             :disabled="busy"
+            boundary=".drawer-panel"
           />
           <UiBox class="field-group">
             <UiInput
               :id="field + '-zone'"
               v-model="draft.timezone"
               :label="t('notifications.timezone')"
-              :aria-describedby="field + '-zone-help'"
+              :aria-describedby="invalidTimezone ? field + '-zone-help' : undefined"
               :aria-invalid="invalidTimezone || undefined"
               placeholder="UTC"
               :disabled="busy"
               required
             />
-            <UiInline :id="field + '-zone-help'" :class="invalidTimezone ? 'field-error' : 'field-help'">
+            <UiInline v-if="invalidTimezone" :id="field + '-zone-help'" class="field-error">
               {{ t('notifications.invalidTimezone') }}
             </UiInline>
           </UiBox>
@@ -164,6 +163,7 @@ onMounted(loadChannels)
               :label="t('schedules.cronPreset')"
               :options="presetOptions"
               :disabled="busy"
+              boundary=".drawer-panel"
               @update:model-value="draft.cronExpr = $event"
             />
             <UiBox class="field-group">
@@ -191,6 +191,7 @@ onMounted(loadChannels)
               :label="t('schedules.oneShotTiming')"
               :options="timingOptions"
               :disabled="busy"
+              boundary=".drawer-panel"
             />
             <UiBox v-if="draft.timing === 'date'" class="field-group">
               <UiInput
@@ -236,12 +237,14 @@ onMounted(loadChannels)
             :label="t('schedules.sessionMode')"
             :options="sessionOptions"
             :disabled="busy"
+            boundary=".drawer-panel"
           />
           <UiChoiceDropdown
             v-model="draft.overlapPolicy"
             :label="t('schedules.overlap')"
             :options="overlapOptions"
             :disabled="busy"
+            boundary=".drawer-panel"
           />
           <UiBox v-for="{ key, label } in limitFields" :key="key" class="field-group">
             <UiInput
@@ -265,6 +268,7 @@ onMounted(loadChannels)
             :label="t('schedules.notifyMode')"
             :options="notifyOptions"
             :disabled="busy"
+            boundary=".drawer-panel"
           />
           <UiBox
             v-if="automaticNotifications"
@@ -294,12 +298,12 @@ onMounted(loadChannels)
           </UiBox>
         </UiBox>
       </UiBox>
-      <UiBox class="dialog-footer">
-        <UiBox class="form-actions">
-          <UiButton class="outline-button" :disabled="busy" @click="open = false">{{ t('common.cancel') }}</UiButton>
-          <UiButton type="submit" :disabled="busy || !body">{{ t('pinAgents.save') }}</UiButton>
-        </UiBox>
-      </UiBox>
     </UiForm>
+    <template #footer>
+      <UiBox class="pin-drawer-footer">
+        <UiButton class="outline-button" :disabled="busy" @click="open = false">{{ t('common.cancel') }}</UiButton>
+        <UiButton type="submit" :form="field + '-form'" :disabled="busy || !body">{{ t('pinAgents.save') }}</UiButton>
+      </UiBox>
+    </template>
   </UiSideDrawer>
 </template>

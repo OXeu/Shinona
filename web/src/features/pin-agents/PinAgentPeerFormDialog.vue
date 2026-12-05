@@ -37,29 +37,38 @@ function addPeer() {
     :title="t('pinAgents.a2a.addPeer')"
     :busy="busy"
   >
-    <UiForm @submit.prevent="addPeer">
-      <UiInput
-        :id="field + '-url'"
-        v-model="cardUrl"
-        type="url"
-        :label="t('pinAgents.a2a.peerCardUrl')"
-        :aria-describedby="field + '-url-help'"
-        :disabled="busy"
-        required
-      />
-      <UiInline :id="field + '-url-help'" class="pin-help">{{ t('pinAgents.a2a.addPeerHelp') }}</UiInline>
-      <UiInput
-        :id="field + '-token'"
-        v-model="authToken"
-        type="password"
-        autocomplete="off"
-        :label="t('pinAgents.a2a.peerBearerToken')"
-        :disabled="busy"
-      />
-      <UiBox class="form-actions">
-        <UiButton class="secondary-button" :disabled="busy" @click="open = false">{{ t('common.cancel') }}</UiButton>
-        <UiButton type="submit" :disabled="busy || !cardUrl.trim()">{{ t('pinAgents.a2a.addPeer') }}</UiButton>
+    <UiForm :id="field + '-form'" class="ui-form--custom pin-dialog-form" @submit.prevent="addPeer">
+      <UiBox class="pin-dialog-body">
+        <UiBox class="field-group">
+          <UiInput
+            :id="field + '-url'"
+            v-model="cardUrl"
+            type="url"
+            :label="t('pinAgents.a2a.peerCardUrl')"
+            :aria-describedby="field + '-url-help'"
+            :disabled="busy"
+            autofocus
+            required
+          />
+          <UiInline :id="field + '-url-help'" class="field-help">{{ t('pinAgents.a2a.addPeerHelp') }}</UiInline>
+        </UiBox>
+        <UiInput
+          :id="field + '-token'"
+          v-model="authToken"
+          type="password"
+          autocomplete="off"
+          :label="t('pinAgents.a2a.peerBearerToken')"
+          :disabled="busy"
+        />
       </UiBox>
     </UiForm>
+    <template #footer>
+      <UiBox class="pin-drawer-footer">
+        <UiButton class="outline-button" :disabled="busy" @click="open = false">{{ t('common.cancel') }}</UiButton>
+        <UiButton type="submit" :form="field + '-form'" :disabled="busy || !cardUrl.trim()">
+          {{ t('pinAgents.a2a.addPeer') }}
+        </UiButton>
+      </UiBox>
+    </template>
   </UiSideDrawer>
 </template>

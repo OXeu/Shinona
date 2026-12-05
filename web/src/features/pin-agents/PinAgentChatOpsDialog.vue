@@ -7,6 +7,7 @@ import { formatTime } from '../../shared/time'
 import UiConfirmDialog from '../../shared/ui/UiConfirmDialog.vue'
 import UiSideDrawer from '../../shared/ui/UiSideDrawer.vue'
 import UiIcon from '../../shared/ui/UiIcon.vue'
+import UiIconButton from '../../shared/ui/UiIconButton.vue'
 import UiMoreMenu from '../../shared/ui/UiMoreMenu.vue'
 import UiSpinner from '../../shared/ui/UiSpinner.vue'
 import UiSwitch from '../../shared/ui/UiSwitch.vue'
@@ -107,9 +108,14 @@ onMounted(load)
     :title="t('pinAgents.chatops.title')"
     :busy="busy || formOpen || confirmOpen"
   >
-    <UiButton class="outline-button pin-dialog-action" :disabled="busy || !channels" @click="add">
-      <UiIcon name="add-line" /> {{ t('pinAgents.chatops.create') }}
-    </UiButton>
+    <template #header>
+      <UiIconButton
+        icon="refresh-line"
+        :label="t('common.refresh')"
+        :disabled="busy"
+        @click="load"
+      />
+    </template>
     <UiBox class="pin-dialog-body">
       <UiTip v-if="issued" tone="warning" icon="information-line">
         <UiInline>{{ t('pinAgents.chatops.credentialsOnce', { name: issued.channel.name }) }}</UiInline>
@@ -119,57 +125,71 @@ onMounted(load)
           :copy-label="t('pinAgents.chatops.copyUrl')"
         />
       </UiTip>
+      <UiBox class="pin-drawer-toolbar">
+        <UiButton class="outline-button pin-dialog-action" :disabled="busy || !channels" @click="add">
+          <UiIcon name="add-line" /> {{ t('pinAgents.chatops.create') }}
+        </UiButton>
+      </UiBox>
       <UiList v-if="channels?.length" class="pin-records">
         <UiListItem v-for="entry in channels" :key="entry.id" class="pin-record chatops-record">
-          <UiBox class="pin-record-body">
-            <UiInline class="pin-record-name">{{ entry.name }}</UiInline>
-            <UiBox class="chatops-badges pin-record-row">
+          <UiBox class="pin-record-header">
+            <UiBox class="pin-record-title">
+              <UiInline class="pin-record-name">{{ entry.name }}</UiInline>
               <UiInline class="ui-badge" data-tone="info">{{ t(channelKindLabels[entry.provider]) }}</UiInline>
               <UiInline class="ui-badge" data-tone="muted">{{ t(chatOpsTransportLabels[entry.transportMode]) }}</UiInline>
-              <UiInline class="ui-badge" :data-tone="entry.permissionOverride === 'WORKSPACE' ? 'warning' : 'success'">
-                {{ t(chatOpsPermissionLabels[entry.permissionOverride]) }}
-              </UiInline>
             </UiBox>
+            <UiBox class="pin-record-actions">
+              <UiSwitch
+                bare
+                :model-value="entry.enabled"
+                :label="t('notifications.enabledFor', { name: entry.name })"
+                :disabled="busy"
+                @update:model-value="toggle(entry, $event)"
+              />
+              <UiMoreMenu :label="t('pinAgents.actionsFor', { name: entry.name })" boundary=".drawer-panel" :disabled="busy">
+                <template #default="{ close }">
+                  <UiButton class="menu-item" @click="choose('edit', entry, close)">
+                    <UiIcon name="edit-line" /> {{ t('common.edit') }}
+                  </UiButton>
+                  <UiButton class="menu-item" @click="choose('rotate', entry, close)">
+                    <UiIcon name="refresh-line" /> {{ t('pinAgents.chatops.rotate') }}
+                  </UiButton>
+                  <UiButton class="menu-item danger" @click="choose('delete', entry, close)">
+                    <UiIcon name="delete-bin-line" /> {{ t('pinAgents.chatops.delete') }}
+                  </UiButton>
+                </template>
+              </UiMoreMenu>
+            </UiBox>
+          </UiBox>
+          <UiBox class="pin-record-meta">
+            <UiInline class="ui-badge" :data-tone="entry.permissionOverride === 'WORKSPACE' ? 'warning' : 'success'">
+              {{ t(chatOpsPermissionLabels[entry.permissionOverride]) }}
+            </UiInline>
             <UiInline class="pin-help">
               {{ entry.lastMessageAt
                 ? t('pinAgents.chatops.lastMessage', { time: formatTime(entry.lastMessageAt) })
                 : t('pinAgents.chatops.noMessages') }}
             </UiInline>
-            <UiInline v-if="entry.lastError" class="field-error">
-              {{ t('notifications.lastError', { error: entry.lastError }) }}
-            </UiInline>
           </UiBox>
-          <UiBox class="pin-record-actions">
-            <UiSwitch
-              bare
-              :model-value="entry.enabled"
-              :label="t('notifications.enabledFor', { name: entry.name })"
-              :disabled="busy"
-              @update:model-value="toggle(entry, $event)"
-            />
-            <UiMoreMenu :label="t('pinAgents.actionsFor', { name: entry.name })" boundary=".pin-dialog" :disabled="busy">
-              <template #default="{ close }">
-                <UiButton class="menu-item" @click="choose('edit', entry, close)">
-                  <UiIcon name="edit-line" /> {{ t('common.edit') }}
-                </UiButton>
-                <UiButton class="menu-item" @click="choose('rotate', entry, close)">
-                  <UiIcon name="refresh-line" /> {{ t('pinAgents.chatops.rotate') }}
-                </UiButton>
-                <UiButton class="menu-item danger" @click="choose('delete', entry, close)">
-                  <UiIcon name="delete-bin-line" /> {{ t('pinAgents.chatops.delete') }}
-                </UiButton>
-              </template>
-            </UiMoreMenu>
-          </UiBox>
+          <UiInline v-if="entry.lastError" class="field-error">
+            {{ t('notifications.lastError', { error: entry.lastError }) }}
+          </UiInline>
         </UiListItem>
       </UiList>
-      <UiInline v-else-if="channels" class="pin-help">{{ t('pinAgents.chatops.empty') }}</UiInline>
-      <UiSpinner v-else-if="busy" />
-      <UiButton v-else class="secondary-button pin-dialog-action" @click="load">{{ t('common.retry') }}</UiButton>
+      <UiBox v-else-if="channels" class="pin-dialog-empty">
+        <UiIcon name="chat-1-line" />
+        <UiInline>{{ t('pinAgents.chatops.empty') }}</UiInline>
+      </UiBox>
+      <UiBox v-else-if="busy" class="pin-dialog-loading">
+        <UiSpinner />
+      </UiBox>
+      <UiButton v-else class="outline-button pin-dialog-action" @click="load">{{ t('common.retry') }}</UiButton>
     </UiBox>
-    <UiBox class="dialog-footer">
-      <UiButton class="outline-button" :disabled="busy" @click="open = false">{{ t('common.close') }}</UiButton>
-    </UiBox>
+    <template #footer>
+      <UiBox class="pin-drawer-footer">
+        <UiButton class="outline-button" :disabled="busy" @click="open = false">{{ t('common.close') }}</UiButton>
+      </UiBox>
+    </template>
   </UiSideDrawer>
   <PinAgentChatOpsFormDialog
     v-if="formOpen"

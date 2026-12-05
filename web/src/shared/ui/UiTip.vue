@@ -28,9 +28,14 @@ defineProps<{
 }
 .ui-tip[data-tone='warning'] { --tip-tone: var(--warning); }
 .ui-tip[data-tone='accent'] { --tip-tone: var(--accent); }
-.ui-tip-icon { color: var(--tip-tone); }
+.ui-tip-icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--tip-tone);
+}
 .ui-tip-body {
   display: grid;
+  flex: 1;
   gap: 8px;
   min-width: 0;
 }

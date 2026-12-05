@@ -119,9 +119,9 @@ onMounted(load)
       </UiButton>
     </UiBox>
     <UiBox v-if="loading" class="snapshot-note">{{ t('snapshots.loading') }}</UiBox>
-    <UiBox v-else-if="loadError" class="snapshot-note">
-      {{ loadError }}
-      <UiButton class="secondary-button" :disabled="busy" @click="load">{{ t('common.retry') }}</UiButton>
+    <UiBox v-else-if="loadError" class="snapshot-state">
+      <UiInline class="snapshot-note">{{ loadError }}</UiInline>
+      <UiButton class="outline-button compact-button" :disabled="busy" @click="load">{{ t('common.retry') }}</UiButton>
     </UiBox>
     <UiBox v-else-if="!snapshots.length" class="snapshot-note">{{ t('snapshots.empty') }}</UiBox>
     <UiList v-if="snapshots.length" class="snapshot-list">
@@ -169,12 +169,16 @@ onMounted(load)
   gap: 8px;
 }
 .snapshot-note, .snapshot-description, .snapshot-meta { color: var(--muted); font-size: 0.8125rem; }
-.snapshot-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.snapshot-state { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.snapshot-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .snapshot-row {
-  padding: 10px;
-  border-radius: var(--radius-card);
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
   background: var(--surface-2);
+  transition: border-color var(--duration-fast);
 }
+.snapshot-row:is(:hover, :focus-within) { border-color: var(--border-hover); }
 .snapshot-details { display: grid; flex: 1 1 14rem; min-width: 0; gap: 4px; overflow-wrap: anywhere; }
 .snapshot-name { font-weight: 600; }
 .snapshot-description { white-space: pre-wrap; }

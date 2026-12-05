@@ -29,7 +29,7 @@ function submit() {
 
 <template>
   <UiSideDrawer v-model="open" :title="t('snapshots.save')" :busy="busy">
-    <UiForm @submit.prevent="submit">
+    <UiForm :id="nameId + '-form'" @submit.prevent="submit">
       <UiInput
         :id="nameId"
         v-model="name"
@@ -45,10 +45,14 @@ function submit() {
         :disabled="busy"
         rows="3"
       />
-      <UiBox class="form-actions">
-        <UiButton class="secondary-button" :disabled="busy" @click="open = false">{{ t('common.cancel') }}</UiButton>
-        <UiButton type="submit" :disabled="busy || !name.trim()">{{ t(busy ? 'settings.saving' : 'snapshots.save') }}</UiButton>
-      </UiBox>
     </UiForm>
+    <template #footer>
+      <UiBox class="drawer-footer-actions">
+        <UiButton class="outline-button" :disabled="busy" @click="open = false">{{ t('common.cancel') }}</UiButton>
+        <UiButton type="submit" :form="nameId + '-form'" :disabled="busy || !name.trim()">
+          {{ t(busy ? 'settings.saving' : 'snapshots.save') }}
+        </UiButton>
+      </UiBox>
+    </template>
   </UiSideDrawer>
 </template>

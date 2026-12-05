@@ -104,7 +104,6 @@ onMounted(load)
 <template>
   <UiSideDrawer
     v-model="open"
-    size="wide"
     :title="t('schedules.title')"
     :busy="busy"
   >
@@ -116,68 +115,74 @@ onMounted(load)
         @click="load"
       />
     </template>
-    <UiButton class="outline-button pin-dialog-action" :disabled="busy || !schedules" @click="edit()">
-      <UiIcon name="add-line" /> {{ t('schedules.create') }}
-    </UiButton>
     <UiBox class="pin-dialog-body">
       <UiTip v-if="!enabled" tone="info" icon="information-line">{{ t('schedules.enableHint') }}</UiTip>
+      <UiBox class="pin-drawer-toolbar">
+        <UiButton class="outline-button pin-dialog-action" :disabled="busy || !schedules" @click="edit()">
+          <UiIcon name="add-line" /> {{ t('schedules.create') }}
+        </UiButton>
+      </UiBox>
       <UiList v-if="schedules?.length" class="pin-records">
         <UiListItem v-for="entry in schedules" :key="entry.id" class="pin-record schedule-record">
-          <UiBox class="pin-record-body">
-            <UiBox class="pin-record-row">
+          <UiBox class="pin-record-header">
+            <UiBox class="pin-record-title">
               <UiInline class="pin-record-name">{{ entry.name }}</UiInline>
               <UiInline class="ui-badge" :data-tone="entry.enabled ? 'success' : 'muted'">
                 {{ t(entry.enabled ? 'schedules.active' : 'schedules.paused') }}
               </UiInline>
-              <UiInline class="ui-badge ui-badge--mono">{{ scheduleSummary(entry) }}</UiInline>
             </UiBox>
-            <UiBox class="pin-record-row">
-              <UiInline class="pin-help">
-                {{ entry.nextRunAt ? t('schedules.nextRun', { time: formatTime(entry.nextRunAt) }) : t('schedules.noNextRun') }}
-              </UiInline>
-              <UiInline class="ui-badge" :data-tone="scheduleStatusTone(entry.lastStatus)">
-                {{ t('schedules.lastStatus', { status: scheduleStatus(entry.lastStatus) }) }}
-              </UiInline>
+            <UiBox class="pin-record-actions">
+              <UiSwitch
+                bare
+                :model-value="entry.enabled"
+                :label="t('schedules.enabledFor', { name: entry.name })"
+                :disabled="busy"
+                @update:model-value="toggle(entry, $event)"
+              />
+              <UiButton class="outline-button compact-button" :disabled="busy || !enabled" @click="run(entry)">
+                {{ t('schedules.runNow') }}
+              </UiButton>
+              <UiMoreMenu :label="t('pinAgents.actionsFor', { name: entry.name })" boundary=".drawer-panel" :disabled="busy">
+                <template #default="{ close }">
+                  <UiButton class="menu-item" @click="choose('history', entry, close)">
+                    <UiIcon name="history-line" /> {{ t('schedules.history') }}
+                  </UiButton>
+                  <UiButton class="menu-item" @click="choose('edit', entry, close)">
+                    <UiIcon name="edit-line" /> {{ t('common.edit') }}
+                  </UiButton>
+                  <UiButton class="menu-item danger" @click="choose('delete', entry, close)">
+                    <UiIcon name="delete-bin-line" /> {{ t('common.remove') }}
+                  </UiButton>
+                </template>
+              </UiMoreMenu>
             </UiBox>
-            <UiInline v-if="entry.lastError" class="field-error">{{ entry.lastError }}</UiInline>
           </UiBox>
-          <UiBox class="pin-record-actions">
-            <UiSwitch
-              bare
-              :model-value="entry.enabled"
-              :label="t('schedules.enabledFor', { name: entry.name })"
-              :disabled="busy"
-              @update:model-value="toggle(entry, $event)"
-            />
-            <UiButton class="outline-button compact-button" :disabled="busy || !enabled" @click="run(entry)">
-              {{ t('schedules.runNow') }}
-            </UiButton>
-            <UiMoreMenu :label="t('pinAgents.actionsFor', { name: entry.name })" boundary=".schedule-dialog" :disabled="busy">
-              <template #default="{ close }">
-                <UiButton class="menu-item" @click="choose('history', entry, close)">
-                  <UiIcon name="history-line" /> {{ t('schedules.history') }}
-                </UiButton>
-                <UiButton class="menu-item" @click="choose('edit', entry, close)">
-                  <UiIcon name="edit-line" /> {{ t('common.edit') }}
-                </UiButton>
-                <UiButton class="menu-item danger" @click="choose('delete', entry, close)">
-                  <UiIcon name="delete-bin-line" /> {{ t('common.remove') }}
-                </UiButton>
-              </template>
-            </UiMoreMenu>
+          <UiBox class="pin-record-meta">
+            <UiInline class="ui-badge ui-badge--mono">{{ scheduleSummary(entry) }}</UiInline>
+            <UiInline class="ui-badge" :data-tone="scheduleStatusTone(entry.lastStatus)">
+              {{ t('schedules.lastStatus', { status: scheduleStatus(entry.lastStatus) }) }}
+            </UiInline>
+            <UiInline class="pin-help">
+              {{ entry.nextRunAt ? t('schedules.nextRun', { time: formatTime(entry.nextRunAt) }) : t('schedules.noNextRun') }}
+            </UiInline>
           </UiBox>
+          <UiInline v-if="entry.lastError" class="field-error">{{ entry.lastError }}</UiInline>
         </UiListItem>
       </UiList>
       <UiBox v-else-if="schedules" class="pin-dialog-empty">
         <UiIcon name="time-line" />
         <UiInline>{{ t('schedules.empty') }}</UiInline>
       </UiBox>
-      <UiSpinner v-else-if="busy" />
-      <UiInline v-else class="pin-help">{{ t('schedules.loadFailed') }}</UiInline>
+      <UiBox v-else-if="busy" class="pin-dialog-loading">
+        <UiSpinner />
+      </UiBox>
+      <UiButton v-else class="outline-button pin-dialog-action" @click="load">{{ t('common.retry') }}</UiButton>
     </UiBox>
-    <UiBox class="dialog-footer">
-      <UiButton class="outline-button" :disabled="busy" @click="open = false">{{ t('common.close') }}</UiButton>
-    </UiBox>
+    <template #footer>
+      <UiBox class="pin-drawer-footer">
+        <UiButton class="outline-button" :disabled="busy" @click="open = false">{{ t('common.close') }}</UiButton>
+      </UiBox>
+    </template>
   </UiSideDrawer>
   <PinAgentScheduleFormDialog
     v-if="formOpen"

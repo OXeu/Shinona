@@ -98,11 +98,35 @@ onMounted(load)
       </UiBox>
       <UiList v-if="channels?.length" class="channel-list">
         <UiListItem v-for="channel in channels" :key="channel.id" class="channel-row">
-          <UiBox class="channel-meta">
+          <UiBox class="channel-header">
             <UiBox class="channel-heading">
               <UiInline class="channel-name">{{ channel.name }}</UiInline>
               <UiInline class="ui-badge" data-tone="info">{{ t(channelKindLabels[channel.kind]) }}</UiInline>
             </UiBox>
+            <UiBox class="channel-actions">
+              <UiSwitch
+                bare
+                :model-value="channel.enabled"
+                :label="t('notifications.enabledFor', { name: channel.name })"
+                :disabled="busy"
+                @update:model-value="toggle(channel, $event)"
+              />
+              <UiButton class="outline-button compact-button" :disabled="busy" @click="testChannel(channel)">
+                {{ t('notifications.test') }}
+              </UiButton>
+              <UiMoreMenu :label="t('notifications.actionsFor', { name: channel.name })" boundary=".notification-settings" :disabled="busy">
+                <template #default="{ close }">
+                  <UiButton class="menu-item" @click="select('edit', channel, close)">
+                    <UiIcon name="edit-line" /> {{ t('common.edit') }}
+                  </UiButton>
+                  <UiButton class="menu-item danger" @click="select('delete', channel, close)">
+                    <UiIcon name="delete-bin-line" /> {{ t('common.remove') }}
+                  </UiButton>
+                </template>
+              </UiMoreMenu>
+            </UiBox>
+          </UiBox>
+          <UiBox class="channel-meta">
             <UiInline class="channel-detail">
               {{ channel.lastSentAt
                 ? t('notifications.lastSent', { time: formatTime(channel.lastSentAt) })
@@ -112,35 +136,18 @@ onMounted(load)
               {{ t('notifications.lastError', { error: channel.lastError }) }}
             </UiInline>
           </UiBox>
-          <UiBox class="channel-actions">
-            <UiSwitch
-              bare
-              :model-value="channel.enabled"
-              :label="t('notifications.enabledFor', { name: channel.name })"
-              :disabled="busy"
-              @update:model-value="toggle(channel, $event)"
-            />
-            <UiButton class="outline-button compact-button" :disabled="busy" @click="testChannel(channel)">
-              {{ t('notifications.test') }}
-            </UiButton>
-            <UiMoreMenu :label="t('notifications.actionsFor', { name: channel.name })" boundary=".notification-settings" :disabled="busy">
-              <template #default="{ close }">
-                <UiButton class="menu-item" @click="select('edit', channel, close)">
-                  <UiIcon name="edit-line" /> {{ t('common.edit') }}
-                </UiButton>
-                <UiButton class="menu-item danger" @click="select('delete', channel, close)">
-                  <UiIcon name="delete-bin-line" /> {{ t('common.remove') }}
-                </UiButton>
-              </template>
-            </UiMoreMenu>
-          </UiBox>
         </UiListItem>
       </UiList>
-      <UiInline v-else-if="channels" class="channel-detail">{{ t('notifications.noChannels') }}</UiInline>
-      <UiSpinner v-else-if="busy" />
-      <UiBox v-else class="form-fields">
+      <UiBox v-else-if="channels" class="channel-empty">
+        <UiIcon name="notification-3-line" />
+        <UiInline>{{ t('notifications.noChannels') }}</UiInline>
+      </UiBox>
+      <UiBox v-else-if="busy" class="channel-loading">
+        <UiSpinner />
+      </UiBox>
+      <UiBox v-else class="channel-state">
         <UiInline class="channel-detail">{{ t('notifications.channelsLoadFailed') }}</UiInline>
-        <UiButton class="secondary-button" @click="load">{{ t('common.retry') }}</UiButton>
+        <UiButton class="outline-button compact-button" @click="load">{{ t('common.retry') }}</UiButton>
       </UiBox>
     </UiSection>
     <WebPushSettingsPanel />
@@ -163,28 +170,59 @@ onMounted(load)
 
 <style lang="less" scoped>
 .notification-settings { display: grid; gap: 16px; }
-.channel-heading, .channel-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.channel-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.channel-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .channel-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+  transition: border-color var(--duration-fast);
+}
+.channel-row:is(:hover, :focus-within) { border-color: var(--border-hover); }
+.channel-header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 10px;
-  border-radius: var(--radius-card);
-  background: var(--surface-2);
-  transition: border-color var(--duration-fast);
+  gap: 8px 12px;
+  min-width: 0;
 }
-.channel-row:hover { border-color: var(--border-hover); }
-.channel-meta { display: grid; flex: 1 1 12rem; min-width: 0; gap: 4px; overflow-wrap: anywhere; }
-.channel-name { font-weight: 650; }
-.channel-actions { justify-content: flex-end; max-inline-size: 100%; margin-inline-start: auto; }
-.channel-detail { color: var(--muted); font-size: 0.8125rem; }
+.channel-heading {
+  display: flex;
+  flex: 1 1 11rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+}
+.channel-actions {
+  display: inline-flex;
+  flex: none;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+.channel-meta { display: grid; min-width: 0; gap: 4px; overflow-wrap: anywhere; }
+.channel-name { font-size: 0.875rem; font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; }
+.channel-detail { color: var(--muted); font-size: 0.8125rem; line-height: 1.45; }
 .channel-error { color: var(--danger); }
+.channel-empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 24px 16px;
+  border: 1px dashed var(--border-hover);
+  border-radius: var(--radius-lg);
+  color: var(--muted);
+  font-size: 0.875rem;
+  text-align: center;
+}
+.channel-empty > .ui-icon { color: var(--muted-icon); font-size: 1.35rem; }
+.channel-loading { display: flex; justify-content: center; padding: 24px 12px; }
+.channel-state { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 </style>

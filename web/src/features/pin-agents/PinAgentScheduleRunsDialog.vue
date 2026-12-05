@@ -51,9 +51,9 @@ onMounted(load)
         @click="load"
       />
     </template>
-    <UiBox>
+    <UiBox class="pin-dialog-body">
       <UiList v-if="runs?.length" class="pin-records">
-        <UiListItem v-for="run in runs" :key="run.id" class="pin-record pin-record-body schedule-run-record">
+        <UiListItem v-for="run in runs" :key="run.id" class="pin-record schedule-run-record">
           <UiBox class="pin-record-row">
             <UiInline class="ui-badge" :data-tone="scheduleStatusTone(run.status)">{{ scheduleStatus(run.status) }}</UiInline>
             <UiInline class="ui-badge" data-tone="muted">
@@ -75,12 +75,19 @@ onMounted(load)
           </RouterLink>
         </UiListItem>
       </UiList>
-      <UiInline v-else-if="runs" class="pin-help">{{ t('schedules.noRuns') }}</UiInline>
-      <UiSpinner v-else-if="busy" />
-      <UiInline v-else class="pin-help">{{ t('schedules.historyLoadFailed') }}</UiInline>
+      <UiBox v-else-if="runs" class="pin-dialog-empty">
+        <UiIcon name="history-line" />
+        <UiInline>{{ t('schedules.noRuns') }}</UiInline>
+      </UiBox>
+      <UiBox v-else-if="busy" class="pin-dialog-loading">
+        <UiSpinner />
+      </UiBox>
+      <UiButton v-else class="outline-button pin-dialog-action" @click="load">{{ t('common.retry') }}</UiButton>
     </UiBox>
-    <UiBox class="dialog-footer">
-      <UiButton class="outline-button" @click="open = false">{{ t('common.close') }}</UiButton>
-    </UiBox>
+    <template #footer>
+      <UiBox class="pin-drawer-footer">
+        <UiButton class="outline-button" @click="open = false">{{ t('common.close') }}</UiButton>
+      </UiBox>
+    </template>
   </UiSideDrawer>
 </template>

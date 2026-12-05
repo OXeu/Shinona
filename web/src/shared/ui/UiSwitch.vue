@@ -63,6 +63,8 @@ const descriptionId = useId()
 }
 
 .ui-switch--bare {
+  display: inline-flex;
+  flex: none;
   width: auto;
   min-height: 28px;
   padding: 2px;
@@ -89,9 +91,12 @@ const descriptionId = useId()
 .ui-switch-track {
   display: flex;
   align-items: center;
-  flex: 0 0 2.75rem;
+  flex: none;
+  width: 2.75rem;
+  min-width: 2.75rem;
   height: 1.5rem;
   padding-inline: 2px;
+  box-sizing: border-box;
   border-radius: var(--radius-full);
   background: var(--selection-bg);
   transition: background-color 180ms ease;
@@ -118,7 +123,7 @@ const descriptionId = useId()
 }
 
 .ui-switch[aria-checked='true'] .ui-switch-thumb {
-  --thumb-offset: calc(1.625rem - 6px);
+  --thumb-offset: calc(2.75rem - 1.125rem - 4px);
   color: var(--accent);
 }
 

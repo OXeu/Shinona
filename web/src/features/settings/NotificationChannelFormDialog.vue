@@ -130,7 +130,7 @@ function save() {
     :title="title"
     :busy="busy"
   >
-    <UiForm class="ui-form--custom channel-form" @submit.prevent="save">
+    <UiForm :id="field + '-form'" class="ui-form--custom channel-form" @submit.prevent="save">
       <UiBox class="form-fields channel-fields">
         <UiInput
           :id="field + '-name'"
@@ -146,6 +146,7 @@ function save() {
           :label="t('notifications.channelKind')"
           :options="kinds"
           :disabled="busy"
+          boundary=".drawer-panel"
         />
         <UiBox class="field-group">
           <UiInput
@@ -216,25 +217,32 @@ function save() {
             {{ t('notifications.replaceSecret') }}
           </UiInline>
         </UiBox>
-        <UiSwitch
-          v-if="canClearSecret"
-          v-model="draft.clearSecret"
-          :label="t('notifications.clearSecret')"
-          :disabled="busy"
-        />
-        <UiSwitch v-model="draft.enabled" :label="t('notifications.channelEnabled')" :disabled="busy" />
-      </UiBox>
-      <UiBox class="dialog-footer">
-        <UiBox class="form-actions">
-          <UiButton class="secondary-button" :disabled="busy" @click="open = false">{{ t('common.cancel') }}</UiButton>
-          <UiButton type="submit" :disabled="busy || !valid">{{ t('settings.save') }}</UiButton>
+        <UiBox class="channel-switches">
+          <UiSwitch
+            v-if="canClearSecret"
+            v-model="draft.clearSecret"
+            :label="t('notifications.clearSecret')"
+            :disabled="busy"
+          />
+          <UiSwitch v-model="draft.enabled" :label="t('notifications.channelEnabled')" :disabled="busy" />
         </UiBox>
       </UiBox>
     </UiForm>
+    <template #footer>
+      <UiBox class="drawer-footer-actions">
+        <UiButton class="outline-button" :disabled="busy" @click="open = false">{{ t('common.cancel') }}</UiButton>
+        <UiButton type="submit" :form="field + '-form'" :disabled="busy || !valid">{{ t('settings.save') }}</UiButton>
+      </UiBox>
+    </template>
   </UiSideDrawer>
 </template>
 
 <style lang="less" scoped>
-.channel-fields { padding: 2px; overscroll-behavior: contain; }
-.dialog-footer > .form-actions { margin-block-start: 0; }
+.channel-fields { padding: 4px 2px 12px; overscroll-behavior: contain; }
+.channel-switches {
+  display: grid;
+  gap: 6px;
+  padding-block-start: 10px;
+  border-block-start: 1px solid var(--border);
+}
 </style>

@@ -93,7 +93,7 @@ onUnmounted(() => request.abort())
     :title="dialogTitle"
     :busy="saving"
   >
-    <UiForm @submit.prevent="save">
+    <UiForm :id="inputId + '-form'" @submit.prevent="save">
       <UiInput
         :id="inputId"
         v-model="title"
@@ -102,11 +102,13 @@ onUnmounted(() => request.abort())
         maxlength="80"
         autofocus
       />
-      <UiBox class="form-actions">
-        <UiButton class="secondary-button" :disabled="saving" @click="dialogOpen = false">{{ t('common.cancel') }}</UiButton>
-        <UiButton type="submit" :disabled="saving">{{ t('sessions.saveTitle') }}</UiButton>
-      </UiBox>
     </UiForm>
+    <template #footer>
+      <UiBox class="drawer-footer-actions">
+        <UiButton class="outline-button" :disabled="saving" @click="dialogOpen = false">{{ t('common.cancel') }}</UiButton>
+        <UiButton type="submit" :form="inputId + '-form'" :disabled="saving">{{ t('sessions.saveTitle') }}</UiButton>
+      </UiBox>
+    </template>
   </UiSideDrawer>
   <UiConfirmDialog
     v-else

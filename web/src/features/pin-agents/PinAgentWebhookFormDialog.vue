@@ -67,53 +67,60 @@ function save() {
     :title="title"
     :busy="busy"
   >
-    <UiForm @submit.prevent="save">
-      <UiInput
-        :id="field + '-name'"
-        v-model="name"
-        :label="t('pinAgents.webhooks.name')"
-        :disabled="busy"
-        required
-      />
-      <UiBox class="pin-form-grid">
-        <UiBox class="pin-record-body">
-          <UiInput
-            :id="field + '-timeout'"
-            v-model="timeout"
-            :label="t('pinAgents.webhooks.timeoutSeconds')"
-            :aria-describedby="field + '-timeout-help'"
-            type="number"
-            min="0"
-            :disabled="busy"
-          />
-          <UiInline :id="field + '-timeout-help'" class="pin-help">{{ t('pinAgents.webhooks.timeoutHelp') }}</UiInline>
+    <UiForm :id="field + '-form'" class="ui-form--custom pin-dialog-form" @submit.prevent="save">
+      <UiBox class="pin-dialog-body">
+        <UiInput
+          :id="field + '-name'"
+          v-model="name"
+          :label="t('pinAgents.webhooks.name')"
+          :disabled="busy"
+          autofocus
+          required
+        />
+        <UiBox class="pin-dialog-section pin-dialog-grid">
+          <UiBox class="field-group">
+            <UiInput
+              :id="field + '-timeout'"
+              v-model="timeout"
+              :label="t('pinAgents.webhooks.timeoutSeconds')"
+              :aria-describedby="field + '-timeout-help'"
+              type="number"
+              min="0"
+              :disabled="busy"
+            />
+            <UiInline :id="field + '-timeout-help'" class="field-help">{{ t('pinAgents.webhooks.timeoutHelp') }}</UiInline>
+          </UiBox>
+          <UiBox class="field-group">
+            <UiInput
+              :id="field + '-calls'"
+              v-model="maxCalls"
+              :label="t('pinAgents.webhooks.maxCalls')"
+              :aria-describedby="field + '-calls-help'"
+              type="number"
+              min="0"
+              :disabled="busy"
+            />
+            <UiInline :id="field + '-calls-help'" class="field-help">{{ t('pinAgents.webhooks.maxCallsHelp') }}</UiInline>
+          </UiBox>
         </UiBox>
-        <UiBox class="pin-record-body">
-          <UiInput
-            :id="field + '-calls'"
-            v-model="maxCalls"
-            :label="t('pinAgents.webhooks.maxCalls')"
-            :aria-describedby="field + '-calls-help'"
-            type="number"
-            min="0"
+        <UiBox v-if="!webhook" class="pin-dialog-section">
+          <UiChoiceDropdown
+            v-model="secretMode"
+            :label="t('pinAgents.webhooks.secretMode')"
+            :options="secretChoices"
             :disabled="busy"
+            boundary=".drawer-panel"
           />
-          <UiInline :id="field + '-calls-help'" class="pin-help">{{ t('pinAgents.webhooks.maxCallsHelp') }}</UiInline>
         </UiBox>
       </UiBox>
-      <UiChoiceDropdown
-        v-if="!webhook"
-        v-model="secretMode"
-        :label="t('pinAgents.webhooks.secretMode')"
-        :options="secretChoices"
-        :disabled="busy"
-      />
-      <UiBox class="form-actions">
-        <UiButton class="secondary-button" :disabled="busy" @click="open = false">{{ t('common.cancel') }}</UiButton>
-        <UiButton type="submit" :disabled="busy || !valid || (!enabled && !webhook)">
+    </UiForm>
+    <template #footer>
+      <UiBox class="pin-drawer-footer">
+        <UiButton class="outline-button" :disabled="busy" @click="open = false">{{ t('common.cancel') }}</UiButton>
+        <UiButton type="submit" :form="field + '-form'" :disabled="busy || !valid || (!enabled && !webhook)">
           {{ webhook ? t('pinAgents.save') : title }}
         </UiButton>
       </UiBox>
-    </UiForm>
+    </template>
   </UiSideDrawer>
 </template>

@@ -196,7 +196,7 @@ function refreshPeer(id: string, close: (restoreFocus?: boolean) => void) {
             </UiBox>
             <UiMoreMenu
               :label="t('pinAgents.actionsFor', { name: peer.name })"
-              boundary=".pin-dialog"
+              boundary=".drawer-panel"
               :disabled="busy"
             >
               <template #default="{ close }">
@@ -225,11 +225,12 @@ function refreshPeer(id: string, close: (restoreFocus?: boolean) => void) {
           {{ t('common.retry') }}
         </UiButton>
       </UiSection>
-
-      <UiBox class="form-actions">
-        <UiButton class="secondary-button" :disabled="busy" @click="open = false">{{ t('common.close') }}</UiButton>
-      </UiBox>
     </UiBox>
+    <template #footer>
+      <UiBox class="pin-drawer-footer">
+        <UiButton class="outline-button" :disabled="busy" @click="open = false">{{ t('common.close') }}</UiButton>
+      </UiBox>
+    </template>
   </UiSideDrawer>
   <PinAgentPeerFormDialog v-model="peerFormOpen" @added="peerAdded" />
   <UiConfirmDialog

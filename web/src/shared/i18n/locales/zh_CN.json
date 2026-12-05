@@ -12,6 +12,7 @@
   "terminal.inputTooLarge": "终端输入超出发送缓冲区。",
   "common.account": "账户",
   "common.close": "关闭",
+  "common.refresh": "刷新",
   "common.retry": "重试",
   "common.cancel": "取消",
   "common.edit": "编辑",

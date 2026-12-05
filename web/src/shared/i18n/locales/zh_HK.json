@@ -12,6 +12,7 @@
   "terminal.inputTooLarge": "終端機輸入超出傳送緩衝區。",
   "common.account": "帳戶",
   "common.close": "關閉",
+  "common.refresh": "重新整理",
   "common.retry": "重試",
   "common.cancel": "取消",
   "common.edit": "編輯",

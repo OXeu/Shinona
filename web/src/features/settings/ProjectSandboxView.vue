@@ -39,7 +39,7 @@ const canSaveSnapshot = computed(() => !!snapshot.value?.sandboxId &&
     <UiSection class="sandbox-section" :aria-label="t('sandbox.status')">
       <UiBox class="status-header">
         <UiSubheading>{{ t('sandbox.status') }}</UiSubheading>
-        <UiButton class="secondary-button" :disabled="sandboxBusy || loading" @click="refresh()">
+        <UiButton class="outline-button" :disabled="sandboxBusy || loading" @click="refresh()">
           {{ t(loading ? 'sandbox.refreshing' : 'sandbox.refresh') }}
         </UiButton>
       </UiBox>
@@ -51,14 +51,14 @@ const canSaveSnapshot = computed(() => !!snapshot.value?.sandboxId &&
       <UiBox v-if="timeoutActionNotice" class="sandbox-hint">{{ timeoutActionNotice }}</UiBox>
       <UiBox v-show="configured" class="sandbox-actions">
         <UiButton
-          class="secondary-button"
+          class="outline-button"
           :disabled="sandboxBusy || loading || (snapshot?.state !== 'NONE' && !snapshot?.sandboxId)"
           @click="prepare(snapshot?.state === 'NONE' ? 'create' : 'recreate')"
         >
           {{ recreateLabel }}
         </UiButton>
         <UiButton
-          class="secondary-button danger"
+          class="outline-button danger"
           :disabled="sandboxBusy || loading || !snapshot?.sandboxId"
           @click="prepare('destroy')"
         >

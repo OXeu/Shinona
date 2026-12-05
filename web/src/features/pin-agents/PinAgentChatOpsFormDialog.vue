@@ -108,7 +108,7 @@ function save() {
     :title="title"
     :busy="busy"
   >
-    <UiForm class="ui-form--custom pin-dialog-form" @submit.prevent="save">
+    <UiForm :id="field + '-form'" class="ui-form--custom pin-dialog-form" @submit.prevent="save">
       <UiBox class="pin-dialog-body">
         <UiInput
           :id="field + '-name'"
@@ -125,7 +125,7 @@ function save() {
             :label="t('pinAgents.chatops.provider')"
             :options="providerChoices"
             :disabled="busy"
-            boundary=".pin-dialog"
+            boundary=".drawer-panel"
           />
           <UiBox class="field-group">
             <UiChoiceDropdown
@@ -133,47 +133,49 @@ function save() {
               :label="t('pinAgents.chatops.transport')"
               :options="transportChoices"
               :disabled="busy || !isTelegram"
-              boundary=".pin-dialog"
+              boundary=".drawer-panel"
             />
             <UiInline v-if="isTelegram && !longPollEnabled" class="field-help">
               {{ t('pinAgents.chatops.pollDisabled') }}
             </UiInline>
           </UiBox>
         </UiBox>
-        <UiInput
-          v-if="isFeishu"
-          :id="field + '-app-id'"
-          v-model="draft.appId"
-          :label="t('pinAgents.chatops.appId')"
-          :disabled="busy"
-          autocomplete="off"
-          required
-        />
-        <UiInput
-          :id="field + '-token'"
-          v-model="draft.botToken"
-          :label="t(isFeishu ? 'pinAgents.chatops.appSecret' : 'pinAgents.chatops.botToken')"
-          :placeholder="needsToken ? undefined : t('notifications.secretStored')"
-          :disabled="busy"
-          :required="needsToken"
-          type="password"
-          autocomplete="new-password"
-        />
-        <UiInput
-          :id="field + '-signing-secret'"
-          v-model="draft.signingSecret"
-          :label="t('pinAgents.chatops.signingSecret')"
-          :placeholder="canClearSigningSecret && !draft.clearSigningSecret ? t('notifications.secretStored') : undefined"
-          :disabled="busy || draft.clearSigningSecret"
-          type="password"
-          autocomplete="new-password"
-        />
-        <UiSwitch
-          v-if="canClearSigningSecret"
-          v-model="draft.clearSigningSecret"
-          :label="t('pinAgents.chatops.clearSigningSecret')"
-          :disabled="busy"
-        />
+        <UiBox class="pin-dialog-section">
+          <UiInput
+            v-if="isFeishu"
+            :id="field + '-app-id'"
+            v-model="draft.appId"
+            :label="t('pinAgents.chatops.appId')"
+            :disabled="busy"
+            autocomplete="off"
+            required
+          />
+          <UiInput
+            :id="field + '-token'"
+            v-model="draft.botToken"
+            :label="t(isFeishu ? 'pinAgents.chatops.appSecret' : 'pinAgents.chatops.botToken')"
+            :placeholder="needsToken ? undefined : t('notifications.secretStored')"
+            :disabled="busy"
+            :required="needsToken"
+            type="password"
+            autocomplete="new-password"
+          />
+          <UiInput
+            :id="field + '-signing-secret'"
+            v-model="draft.signingSecret"
+            :label="t('pinAgents.chatops.signingSecret')"
+            :placeholder="canClearSigningSecret && !draft.clearSigningSecret ? t('notifications.secretStored') : undefined"
+            :disabled="busy || draft.clearSigningSecret"
+            type="password"
+            autocomplete="new-password"
+          />
+          <UiSwitch
+            v-if="canClearSigningSecret"
+            v-model="draft.clearSigningSecret"
+            :label="t('pinAgents.chatops.clearSigningSecret')"
+            :disabled="busy"
+          />
+        </UiBox>
         <UiSection class="pin-dialog-section" :aria-labelledby="field + '-permission'">
           <UiSubheading :id="field + '-permission'" class="pin-section-label">{{ t('composer.permission') }}</UiSubheading>
           <UiBox class="field-group">
@@ -201,17 +203,19 @@ function save() {
             :label="t('pinAgents.chatops.permission')"
             :options="permissionChoices"
             :disabled="busy"
-            boundary=".pin-dialog"
+            boundary=".drawer-panel"
           />
         </UiSection>
-        <UiSwitch v-model="draft.enabled" :label="t('pinAgents.chatops.enabled')" :disabled="busy" />
-      </UiBox>
-      <UiBox class="dialog-footer">
-        <UiBox class="form-actions">
-          <UiButton class="outline-button" :disabled="busy" @click="open = false">{{ t('common.cancel') }}</UiButton>
-          <UiButton type="submit" :disabled="busy || !valid">{{ t('pinAgents.save') }}</UiButton>
+        <UiBox class="pin-dialog-section">
+          <UiSwitch v-model="draft.enabled" :label="t('pinAgents.chatops.enabled')" :disabled="busy" />
         </UiBox>
       </UiBox>
     </UiForm>
+    <template #footer>
+      <UiBox class="pin-drawer-footer">
+        <UiButton class="outline-button" :disabled="busy" @click="open = false">{{ t('common.cancel') }}</UiButton>
+        <UiButton type="submit" :form="field + '-form'" :disabled="busy || !valid">{{ t('pinAgents.save') }}</UiButton>
+      </UiBox>
+    </template>
   </UiSideDrawer>
 </template>

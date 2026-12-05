@@ -1,9 +1,12 @@
 <script setup lang="ts">
+import { useId } from 'vue'
+
 import { t } from '../../shared/i18n'
 import UiCheckbox from '../../shared/ui/UiCheckbox.vue'
 import UiChoiceDropdown from '../../shared/ui/UiChoiceDropdown.vue'
 import UiConfirmDialog from '../../shared/ui/UiConfirmDialog.vue'
 import UiSideDrawer from '../../shared/ui/UiSideDrawer.vue'
+import UiIcon from '../../shared/ui/UiIcon.vue'
 import UiInput from '../../shared/ui/UiInput.vue'
 import { UiBox, UiButton, UiForm, UiInline, UiList, UiListItem, UiSection } from '../../shared/ui/elements'
 import type { McpSettings } from './mcpSettingsApi'
@@ -11,6 +14,7 @@ import { useMcpSettings } from './useMcpSettings'
 
 const settings = defineModel<McpSettings | null>({ required: true })
 const props = defineProps<{ disabled: boolean }>()
+const formId = useId()
 const {
   open, action, draftName, draftUrl, draftAuth, draftToken, draftClientId, draftClientSecret,
   clearClientSecret, busy, authOptions, retainingToken, retainingClientSecret, dialogTitle,
@@ -19,34 +23,44 @@ const {
 </script>
 
 <template>
-  <UiSection :aria-label="t('composer.mcp')" class="mcp-manager">
-    <UiBox v-show="settings" class="mcp-actions">
-      <UiButton :disabled="disabled || busy" @click="edit(null)">{{ t('mcp.add') }}</UiButton>
+  <UiSection :aria-label="t('composer.mcp')" class="settings-card mcp-manager">
+    <UiBox v-show="settings" class="mcp-toolbar">
+      <UiButton class="outline-button" :disabled="disabled || busy" @click="edit(null)">
+        <UiIcon name="add-line" /> {{ t('mcp.add') }}
+      </UiButton>
       <UiButton
         v-show="settings?.overridden"
         :disabled="disabled || busy"
-        class="secondary-button"
+        class="outline-button danger"
         @click="confirmReset"
       >
         {{ t('mcp.removeAll') }}
       </UiButton>
     </UiBox>
-    <UiBox v-show="settings && !settings.servers.length" class="mcp-empty">{{ t('mcp.empty') }}</UiBox>
+    <UiBox v-show="settings && !settings.servers.length" class="mcp-empty">
+      <UiIcon name="plug-line" />
+      <UiInline>{{ t('mcp.empty') }}</UiInline>
+    </UiBox>
     <UiList v-show="settings?.servers.length" class="mcp-list">
       <UiListItem v-for="server in settings?.servers ?? []" :key="server.name" class="mcp-row">
         <UiBox class="mcp-detail">
-          <UiInline class="mcp-name">{{ server.name }}</UiInline>
-          <UiInline>{{ server.url }}</UiInline>
-          <UiInline>
-            {{ t(server.oauth
-              ? (server.connected ? 'mcp.oauthConnectedLabel' : 'mcp.oauth')
-              : server.hasToken ? 'mcp.bearer' : 'mcp.noAuth') }}
-          </UiInline>
+          <UiBox class="mcp-heading">
+            <UiInline class="mcp-name">{{ server.name }}</UiInline>
+            <UiInline
+              class="ui-badge"
+              :data-tone="server.oauth ? (server.connected ? 'success' : 'warning') : server.hasToken ? 'info' : 'muted'"
+            >
+              {{ t(server.oauth
+                ? (server.connected ? 'mcp.oauthConnectedLabel' : 'mcp.oauth')
+                : server.hasToken ? 'mcp.bearer' : 'mcp.noAuth') }}
+            </UiInline>
+          </UiBox>
+          <UiInline class="mcp-url">{{ server.url }}</UiInline>
         </UiBox>
         <UiBox class="mcp-actions">
           <UiButton
             v-show="server.oauth"
-            class="secondary-button"
+            class="outline-button compact-button"
             :aria-label="t(server.connected ? 'mcp.disconnectNamed' : 'mcp.connectNamed', { name: server.name })"
             :disabled="disabled || busy"
             @click="toggleConnection(server)"
@@ -54,7 +68,7 @@ const {
             {{ t(server.connected ? 'mcp.disconnect' : 'mcp.connect') }}
           </UiButton>
           <UiButton
-            class="secondary-button"
+            class="outline-button compact-button"
             :aria-label="t('mcp.editNamed', { name: server.name })"
             :disabled="disabled || busy"
             @click="edit(server)"
@@ -62,7 +76,7 @@ const {
             {{ t('mcp.edit') }}
           </UiButton>
           <UiButton
-            class="secondary-button"
+            class="outline-button compact-button danger"
             :aria-label="t('mcp.removeNamed', { name: server.name })"
             :disabled="disabled || busy"
             @click="confirmRemove(server)"
@@ -79,7 +93,7 @@ const {
       :title="dialogTitle"
       :busy="busy"
     >
-      <UiForm @submit.prevent="save">
+      <UiForm :id="formId" @submit.prevent="save">
         <UiInput
           id="mcp-server-name"
           v-model="draftName"
@@ -97,8 +111,9 @@ const {
           :label="t('mcp.auth')"
           :options="authOptions"
           :disabled="busy"
+          boundary=".drawer-panel"
         />
-        <UiBox v-show="draftAuth === 'bearer'">
+        <UiBox v-show="draftAuth === 'bearer'" class="form-fields">
           <UiInput
             id="mcp-server-token"
             v-model="draftToken"
@@ -109,7 +124,7 @@ const {
             autocomplete="new-password"
           />
         </UiBox>
-        <UiBox v-if="draftAuth === 'oauth'">
+        <UiBox v-if="draftAuth === 'oauth'" class="form-fields">
           <UiInput
             id="mcp-oauth-client-id"
             v-model="draftClientId"
@@ -136,11 +151,13 @@ const {
             {{ t('mcp.clearClientSecret') }}
           </UiCheckbox>
         </UiBox>
-        <UiBox class="form-actions">
-          <UiButton class="secondary-button" :disabled="busy" @click="open = false">{{ t('mcp.cancel') }}</UiButton>
-          <UiButton type="submit" :disabled="disabled || busy">{{ t('mcp.save') }}</UiButton>
-        </UiBox>
       </UiForm>
+      <template #footer>
+        <UiBox class="drawer-footer-actions">
+          <UiButton class="outline-button" :disabled="busy" @click="open = false">{{ t('mcp.cancel') }}</UiButton>
+          <UiButton type="submit" :form="formId" :disabled="disabled || busy">{{ t('mcp.save') }}</UiButton>
+        </UiBox>
+      </template>
     </UiSideDrawer>
     <UiConfirmDialog
       v-else
@@ -158,26 +175,36 @@ const {
 </template>
 
 <style lang="less" scoped>
-.mcp-list { list-style: none; margin: 12px 0 0; padding: 0; }
+.mcp-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mcp-list { display: grid; gap: 10px; list-style: none; margin: 0; padding: 0; }
 .mcp-row {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  gap: 8px;
-  padding-block: 10px;
-  border-top: 1px solid var(--border);
+  gap: 8px 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+  transition: border-color var(--duration-fast);
 }
-.mcp-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.mcp-row:is(:hover, :focus-within) { border-color: var(--border-hover); }
+.mcp-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.mcp-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-inline-start: auto; }
 .mcp-empty {
   display: grid;
-  place-items: center;
-  block-size: 9rem;
-  margin-block-start: 12px;
-  padding: 12px;
+  justify-items: center;
+  gap: 8px;
+  padding: 24px 16px;
+  border: 1px dashed var(--border-hover);
+  border-radius: var(--radius-lg);
   color: var(--muted);
+  font-size: 0.875rem;
   text-align: center;
 }
-.mcp-detail { display: grid; gap: 2px; min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
-.mcp-name { color: var(--foreground); font-weight: 600; }
+.mcp-empty > .ui-icon { color: var(--muted-icon); font-size: 1.35rem; }
+.mcp-detail { display: grid; flex: 1 1 14rem; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.mcp-name { color: var(--foreground); font-size: 0.875rem; font-weight: 650; }
+.mcp-url { color: var(--muted); font-size: 0.8125rem; }
 </style>

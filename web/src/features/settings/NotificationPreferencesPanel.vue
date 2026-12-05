@@ -103,21 +103,27 @@ onMounted(load)
         <UiButton type="submit" :disabled="busy || !valid">{{ t('settings.save') }}</UiButton>
       </UiBox>
     </UiForm>
-    <UiSpinner v-else-if="busy" />
-    <UiBox v-else class="form-fields">
+    <UiBox v-else-if="busy" class="preferences-loading">
+      <UiSpinner />
+    </UiBox>
+    <UiBox v-else class="preferences-state">
       <UiInline class="notification-help">{{ t('notifications.preferencesLoadFailed') }}</UiInline>
-      <UiButton class="secondary-button" @click="load">{{ t('common.retry') }}</UiButton>
+      <UiButton class="outline-button compact-button" @click="load">{{ t('common.retry') }}</UiButton>
     </UiBox>
   </UiSection>
 </template>
 
 <style lang="less" scoped>
-.quiet-hours[data-enabled='true'] {
+.quiet-hours {
   display: grid;
-  gap: 6px;
-  padding: 4px 0 10px;
-  border-radius: var(--radius-card);
-  background: var(--sidebar-bg);
+  gap: 8px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+}
+.quiet-hours[data-enabled='true'] {
+  padding-block-end: 12px;
 }
 .quiet-time-fields {
   display: grid;
@@ -125,5 +131,8 @@ onMounted(load)
   gap: 10px;
   padding-inline: 10px;
 }
-.notification-help { color: var(--muted); font-size: 0.875rem; }
+.quiet-time-fields :deep(.input) { background: var(--surface); }
+.notification-help { color: var(--muted); font-size: 0.8125rem; }
+.preferences-loading { display: flex; justify-content: center; padding: 20px 12px; }
+.preferences-state { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 </style>

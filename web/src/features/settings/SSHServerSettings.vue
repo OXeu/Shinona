@@ -6,11 +6,12 @@ import { notify } from '../../shared/notifications'
 import { useAsyncAction } from '../../shared/useAsyncAction'
 import UiConfirmDialog from '../../shared/ui/UiConfirmDialog.vue'
 import UiFilePicker from '../../shared/ui/UiFilePicker.vue'
+import UiIcon from '../../shared/ui/UiIcon.vue'
 import UiInput from '../../shared/ui/UiInput.vue'
 import UiSideDrawer from '../../shared/ui/UiSideDrawer.vue'
 import UiSecretPaste from '../../shared/ui/UiSecretPaste.vue'
 import UiTooltip from '../../shared/ui/UiTooltip.vue'
-import { UiBox, UiButton, UiForm, UiInline, UiList, UiListItem, UiSection } from '../../shared/ui/elements'
+import { UiBox, UiButton, UiForm, UiInline, UiList, UiListItem, UiSection, UiSubheading } from '../../shared/ui/elements'
 import { settingsApi } from './settingsApi'
 import type { SSHServer, SSHServerInput } from './settingsApi'
 
@@ -110,24 +111,34 @@ watch(() => props.active, (active) => {
 
 <template>
   <UiSection v-show="active" class="settings-card" :aria-label="t('ssh.servers')">
+    <UiBox class="settings-card-header">
+      <UiSubheading>{{ t('ssh.servers') }}</UiSubheading>
+      <UiButton
+        v-show="!draft"
+        class="outline-button"
+        :disabled="busy"
+        @click="edit()"
+      >
+        <UiIcon name="add-line" /> {{ t('ssh.add') }}
+      </UiButton>
+    </UiBox>
     <UiList v-show="servers.length" class="servers">
       <UiListItem v-for="server in servers" :key="server.id" class="server">
-        <UiBox>
+        <UiBox class="server-details">
           <UiInline class="server-name">{{ server.name }}</UiInline>
           <UiInline class="server-address">{{ server.user }}@{{ server.address }}</UiInline>
         </UiBox>
         <UiBox class="server-actions">
-          <UiButton class="secondary-button" :disabled="busy || readingKey" @click="testConnection(server)">
+          <UiButton class="outline-button compact-button" :disabled="busy || readingKey" @click="testConnection(server)">
             {{ t(testing === server ? 'ssh.testing' : 'ssh.test') }}
           </UiButton>
-          <UiButton class="secondary-button" :disabled="busy" @click="edit(server)">{{ t('common.edit') }}</UiButton>
-          <UiButton class="secondary-button" :disabled="busy" @click="confirmRemove(server)">
+          <UiButton class="outline-button compact-button" :disabled="busy" @click="edit(server)">{{ t('common.edit') }}</UiButton>
+          <UiButton class="outline-button compact-button danger" :disabled="busy" @click="confirmRemove(server)">
             {{ t('common.remove') }}
           </UiButton>
         </UiBox>
       </UiListItem>
     </UiList>
-    <UiButton v-show="!draft" :disabled="busy" @click="edit()">{{ t('ssh.add') }}</UiButton>
   </UiSection>
   <UiSideDrawer
     v-if="draft"
@@ -135,7 +146,7 @@ watch(() => props.active, (active) => {
     :title="t(draft.id ? 'ssh.edit' : 'ssh.add')"
     :busy="busy || readingKey"
   >
-    <UiForm @submit.prevent="save">
+    <UiForm :id="`${prefix}-form`" @submit.prevent="save">
       <UiInput
         :id="`${prefix}-name`"
         v-model="draft.name"
@@ -180,7 +191,7 @@ watch(() => props.active, (active) => {
         :disabled="busy"
         maxlength="255"
       />
-      <UiBox>
+      <UiBox class="field-group">
         <UiSecretPaste
           :id="`${prefix}-key`"
           v-model="draft.privateKey"
@@ -199,16 +210,18 @@ watch(() => props.active, (active) => {
         </UiSecretPaste>
         <UiFilePicker :label="t('ssh.selectKey')" :disabled="busy || readingKey" @select="readKey" />
       </UiBox>
-      <UiBox class="form-actions">
-        <UiButton class="secondary-button" :disabled="busy" @click="draft = undefined">{{ t('common.cancel') }}</UiButton>
-        <UiButton class="secondary-button" :disabled="busy || readingKey || !canTest" @click="testDraft">
+    </UiForm>
+    <template #footer>
+      <UiBox class="drawer-footer-actions">
+        <UiButton class="outline-button" :disabled="busy" @click="draft = undefined">{{ t('common.cancel') }}</UiButton>
+        <UiButton class="outline-button" :disabled="busy || readingKey || !canTest" @click="testDraft">
           {{ t(testing === draft ? 'ssh.testing' : 'ssh.test') }}
         </UiButton>
-        <UiButton type="submit" :disabled="busy || readingKey || !canSave">
+        <UiButton type="submit" :form="`${prefix}-form`" :disabled="busy || readingKey || !canSave">
           {{ t(busy && !testing ? 'settings.saving' : 'settings.save') }}
         </UiButton>
       </UiBox>
-    </UiForm>
+    </template>
   </UiSideDrawer>
   <UiConfirmDialog
     v-model="removeOpen"
@@ -220,10 +233,23 @@ watch(() => props.active, (active) => {
 </template>
 
 <style scoped lang="less">
-.servers { margin: 0 0 12px; padding: 0; list-style: none; }
-.server { padding: 10px 0; border-bottom: 1px solid var(--border); }
-.server, .server-actions { display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; }
+.servers { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.server {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+  transition: border-color var(--duration-fast);
+}
+.server:is(:hover, :focus-within) { border-color: var(--border-hover); }
+.server-details { display: grid; flex: 1 1 12rem; gap: 4px; min-width: 0; }
+.server-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-inline-start: auto; }
 .server-name, .server-address { display: block; overflow-wrap: anywhere; }
-.server-name { font-weight: 600; }
-.server-address { color: var(--muted); }
+.server-name { font-size: 0.875rem; font-weight: 650; }
+.server-address { color: var(--muted); font-size: 0.8125rem; }
 </style>
