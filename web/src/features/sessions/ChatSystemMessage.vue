@@ -37,13 +37,18 @@ const emit = defineEmits<{ retry: []; details: [] }>()
 <style lang="less" scoped>
 .chat-system-message {
   display: flex;
-  align-items: baseline;
-  gap: 6px;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
-  padding: 3px 10px;
+  padding: 5px 12px;
   border-radius: var(--radius-full);
   background: var(--sidebar-bg);
   color: var(--muted);
+}
+
+.chat-system-message > .ui-icon {
+  flex: none;
+  font-size: 0.95rem;
 }
 
 .chat-system-message[data-tone='error'] {
@@ -52,7 +57,10 @@ const emit = defineEmits<{ retry: []; details: [] }>()
   background: color-mix(in srgb, var(--danger) 10%, var(--surface));
 }
 
-.chat-system-message pre { font-size: 0.77rem; }
+.chat-system-message pre {
+  font-size: 0.77rem;
+  line-height: 1.4;
+}
 
 .system-message-actions {
   display: flex;

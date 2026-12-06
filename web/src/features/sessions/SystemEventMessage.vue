@@ -54,6 +54,7 @@ const reason = computed(() => {
 const metaItems = computed(() => systemMessageMetaItems(props.system, t))
 const timestamp = computed(() => props.createdAt && Number.isFinite(Date.parse(props.createdAt)) ? props.createdAt : '')
 const markdown = computed(() => {
+  if (tone.value === 'schedule') return true
   const contentType = props.system.contentType?.split(';', 1)[0]?.trim().toLowerCase()
   return tone.value === 'a2a' && contentType === 'text/markdown'
 })
@@ -177,11 +178,27 @@ const { copy } = useCopyFeedback({
   font-size: 1rem;
 }
 
-.system-event-badge,
-.system-event-time { color: var(--muted); font-size: 0.75rem; }
-.system-event-badge,
-.system-event-title { font-weight: 600; }
-.system-event-time { margin-inline-start: auto; }
+.system-event-badge {
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  color: var(--event-accent);
+  background: color-mix(in srgb, var(--event-accent) 12%, var(--surface));
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.system-event-title {
+  color: var(--foreground);
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.system-event-time {
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
 
 .system-event-reason,
 .system-event-chip {
@@ -201,9 +218,23 @@ const { copy } = useCopyFeedback({
   padding: 2px 0 0;
 }
 
-.system-event-summary { color: var(--muted); }
-.system-event-body { margin: 0; }
-pre.system-event-body { font-size: 0.8125rem; white-space: pre-wrap; }
+.system-event-summary {
+  color: var(--foreground-soft);
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+.system-event-body {
+  margin: 0;
+  color: var(--foreground);
+  font-size: 0.84rem;
+  line-height: 1.6;
+}
+pre.system-event-body {
+  font-family: var(--font-sans);
+  font-size: 0.84rem;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
 .system-event-footer { margin-top: 4px; }
 
 .system-event-toggle {
