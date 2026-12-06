@@ -16,9 +16,11 @@ import { t } from '../../shared/i18n'
 import { notify } from '../../shared/notifications'
 import UiChatFrame from '../../shared/ui/UiChatFrame.vue'
 import UiConfirmDialog from '../../shared/ui/UiConfirmDialog.vue'
-import UiIcon from '../../shared/ui/UiIcon.vue'
 import UiSpinner from '../../shared/ui/UiSpinner.vue'
 import { UiBox, UiButton, UiSection, UiSubheading } from '../../shared/ui/elements'
+import AgentComposer from '../sessions/AgentComposer.vue'
+import { sessionApi } from '../sessions/sessionApi'
+import type { ComposerAction, ComposerPayload, ImageAttachment } from '../sessions/sessionModels'
 import AgentPage from '../workbench/AgentPage.vue'
 import { useSessionStore } from '../sessions/sessionStore'
 import { useWorkbench } from '../workbench/workbench'
@@ -26,6 +28,7 @@ import PinAgentA2ADialog from './PinAgentA2ADialog.vue'
 import PinAgentConfigDialog from './PinAgentConfigDialog.vue'
 import PinAgentList from './PinAgentList.vue'
 import PinAgentNavPanel from './PinAgentNavPanel.vue'
+import PinAgentPicker from './PinAgentPicker.vue'
 import PinAgentWebhooksDialog from './PinAgentWebhooksDialog.vue'
 import type { PinAgent, PinAgentPatch } from './pinAgentApi'
 import { usePinAgentStore } from './pinAgentStore'
@@ -51,6 +54,11 @@ const dialogOpen = computed({
 })
 const saving = ref(false)
 const removing = ref(false)
+const starting = ref(false)
+const draftPrompt = ref('')
+const draftImages = ref<ImageAttachment[]>([])
+const chosenAgentId = ref('')
+const chosenAgent = computed(() => store.pinAgents.find(agent => agent.id === chosenAgentId.value) ?? store.pinAgents[0] ?? null)
 const ready = ref(false)
 const loadFailed = ref(false)
 const lookup = ref<'loading' | 'failed'>()
@@ -102,17 +110,38 @@ async function created(id: string) {
   await router.push({ name: 'pin-agent', params: { id } })
 }
 
-async function saveComposer(patch: PinAgentPatch) {
-  const agent = selected.value
-  if (!agent || saving.value || removing.value) return
+async function saveComposer(patch: PinAgentPatch, target = selected.value) {
+  if (!target || saving.value || removing.value) return
   saving.value = true
   try {
-    await store.update(agent.id, patch)
+    await store.update(target.id, patch)
     if (!scope.signal.aborted) notify.success(t('pinAgents.saved'))
   } catch (error) {
     if (!scope.signal.aborted) notify.error(messageFor(error, 'pinAgents.saveFailed'))
   } finally {
     saving.value = false
+  }
+}
+
+async function submitWelcome(_action: ComposerAction, payload: ComposerPayload) {
+  const agent = chosenAgent.value
+  if (!agent || starting.value || saving.value || removing.value) return
+  const message = draftPrompt.value.trim()
+  if ((!message && !payload.images.length) || Array.from(message).length > 8_000) {
+    notify.error(t('chat.invalidPrompt'))
+    return
+  }
+  starting.value = true
+  try {
+    await sessionApi.submit(agent.sessionId, message, payload, agent.active, scope.signal)
+    if (scope.signal.aborted) return
+    draftPrompt.value = ''
+    draftImages.value = []
+    await router.push({ name: 'pin-agent', params: { id: agent.id } })
+  } catch (error) {
+    if (!scope.signal.aborted) notify.error(messageFor(error, 'chat.submitFailed'))
+  } finally {
+    if (!scope.signal.aborted) starting.value = false
   }
 }
 
@@ -206,8 +235,60 @@ onScopeDispose(() => {
         @created="created"
       />
     </template>
-    <template #empty>
-      <UiChatFrame class="pin-welcome" :composer-visible="false" centered>
+    <template #empty="{ catalog }">
+      <UiChatFrame
+        v-if="emptyState === 'welcome'"
+        class="conversation pin-welcome"
+        composer-visible
+        centered
+      >
+        <UiBox class="conversation-intro">
+          <UiSubheading>{{ t('chat.start') }}</UiSubheading>
+        </UiBox>
+        <template #before-composer>
+          <UiBox class="welcome-project">
+            <PinAgentPicker
+              v-model="chosenAgentId"
+              :agents="store.pinAgents"
+              :disabled="listBusy || starting"
+              @create="openCreate"
+            />
+          </UiBox>
+        </template>
+        <template #composer>
+          <AgentComposer
+            v-model="draftPrompt"
+            v-model:images="draftImages"
+            :busy="starting || saving || !chosenAgent"
+            :session="null"
+            :catalog="catalog"
+            :saving-defaults="false"
+            :pin-agent="chosenAgent"
+            :pin-agent-saving="saving"
+            :draft="!!chosenAgent"
+            @send="submitWelcome"
+            @update-pin-agent="saveComposer($event, chosenAgent)"
+            @error="notify.error($event)"
+          />
+        </template>
+        <template #after-composer>
+          <UiSection v-if="store.pinAgents.length" class="welcome-recent">
+            <PinAgentList
+              :agents="store.pinAgents"
+              :busy="listBusy"
+              boundary=".welcome-recent"
+              @select="sessionSelected"
+              @action="openAction"
+            />
+          </UiSection>
+        </template>
+      </UiChatFrame>
+      <UiChatFrame
+        v-else
+        class="pin-welcome"
+        :composer-visible="false"
+        centered
+      >
         <UiBox class="conversation-intro">
           <UiSpinner v-if="emptyState === 'loading'" />
           <UiSubheading>{{ t(emptyHeadings[emptyState]) }}</UiSubheading>
@@ -219,23 +300,6 @@ onScopeDispose(() => {
         >
           {{ t('common.retry') }}
         </UiButton>
-        <UiButton
-          v-else-if="emptyState === 'welcome'"
-          class="session-nav-new pin-welcome-action"
-          :disabled="listBusy"
-          @click="openCreate"
-        >
-          <UiIcon name="add-line" /> {{ t('pinAgents.new') }}
-        </UiButton>
-        <UiSection v-if="emptyState === 'welcome' && store.pinAgents.length" class="welcome-recent">
-          <PinAgentList
-            :agents="store.pinAgents"
-            :busy="listBusy"
-            boundary=".welcome-recent"
-            @select="sessionSelected"
-            @action="openAction"
-          />
-        </UiSection>
       </UiChatFrame>
     </template>
   </AgentPage>

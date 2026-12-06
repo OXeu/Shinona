@@ -209,7 +209,11 @@ onUnmounted(() => {
                 :has-session="!!id"
               />
               <slot name="toolbar" :session="session" :catalog="catalog" />
-              <slot v-if="pinAgentMode && !pinAgent" name="empty" />
+              <slot
+                v-if="pinAgentMode && !pinAgent"
+                name="empty"
+                :catalog="catalog"
+              />
               <ChattingPanel
                 v-else
                 v-model="prompt"
