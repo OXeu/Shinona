@@ -10,7 +10,7 @@ import WorkspaceFileDialogs from './WorkspaceFileDialogs.vue'
 import WorkspaceFileRow from './WorkspaceFileRow.vue'
 import WorkspaceFileToolbar from './WorkspaceFileToolbar.vue'
 import { useWorkspaceFileActions } from './useWorkspaceFileActions'
-import { workspaceArchiveUrl, workspaceRawUrl } from './workspaceApi'
+import { workspaceRawUrl } from './workspaceApi'
 import type { WorkspaceEntry, WorkspaceList } from './workspaceApi'
 
 const props = defineProps<{
@@ -201,7 +201,6 @@ function dropFiles(event: DragEvent) {
       </UiBox>
       <WorkspaceFileToolbar
         :disabled="disabled"
-        :archive-url="workspaceArchiveUrl(sessionId, folder)"
         @mkdir="operation = 'folder'"
         @select="chooseFile"
       />
@@ -254,10 +253,9 @@ function dropFiles(event: DragEvent) {
   flex: none;
   align-items: center;
   gap: 6px;
-  min-height: 32px;
-  padding: 4px 8px;
-  border-bottom: 1px solid var(--border);
-  background: var(--sidebar-bg);
+  min-height: 34px;
+  padding: 2px 10px 4px;
+  background: transparent;
 }
 
 .files-breadcrumbs {
@@ -267,9 +265,9 @@ function dropFiles(event: DragEvent) {
   gap: 4px;
   min-width: 0;
   overflow: auto hidden;
-  padding: 2px;
+  padding: 2px 0;
   color: var(--muted);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   white-space: nowrap;
   scroll-behavior: smooth;
   scrollbar-width: thin;

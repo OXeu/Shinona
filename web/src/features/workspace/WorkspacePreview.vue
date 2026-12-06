@@ -7,6 +7,7 @@ import { HttpError } from '../../shared/http'
 import { t } from '../../shared/i18n'
 import { notify } from '../../shared/notifications'
 import UiIcon from '../../shared/ui/UiIcon.vue'
+import UiIconButton from '../../shared/ui/UiIconButton.vue'
 import UiInput from '../../shared/ui/UiInput.vue'
 import {
   UiAnchor, UiBox, UiButton, UiForm, UiHeader, UiInline, UiList, UiListItem, UiSection, UiSubheading,
@@ -120,13 +121,40 @@ onScopeDispose(() => controller.abort())
     <UiHeader class="workspace-card-header">
       <UiSubheading class="workspace-card-title">{{ t('portPreview.heading') }}</UiSubheading>
       <UiBox class="workspace-card-end">
-        <UiButton class="outline-button compact-button" :disabled="busy" @click="refreshPorts">
-          <UiIcon name="refresh-line" />
-          {{ t('portPreview.refreshPorts') }}
-        </UiButton>
+        <UiIconButton
+          class="workspace-card-icon-btn"
+          icon="refresh-line"
+          :label="t('portPreview.refreshPorts')"
+          :disabled="busy"
+          @click="refreshPorts"
+        />
       </UiBox>
     </UiHeader>
     <UiBox class="forward-content workspace-scroll">
+      <UiBox v-if="!unsupported" class="forward-manual-card">
+        <UiBox class="field-group">
+          <UiForm class="ui-form--custom forward-form" @submit.prevent="forwardManualPort">
+            <UiInput
+              :id="portId"
+              v-model="port"
+              class="forward-port-input"
+              :label="t('portPreview.manual')"
+              placeholder="3000"
+              inputmode="numeric"
+              :disabled="forwardingPort !== undefined"
+              :aria-invalid="invalidPort"
+              :aria-describedby="invalidPort ? portId + '-error' : undefined"
+            />
+            <UiButton type="submit" class="forward-submit-btn" :disabled="!validPort || busy">
+              {{ t(forwardingPort === Number(port) ? 'portPreview.connecting' : 'portPreview.connect') }}
+            </UiButton>
+          </UiForm>
+          <UiBox v-if="invalidPort" :id="portId + '-error'" class="field-error">
+            {{ t('portPreview.invalidPort') }}
+          </UiBox>
+        </UiBox>
+      </UiBox>
+
       <UiBox v-if="ports.length" class="forward-section">
         <UiSubheading class="forward-section-title">{{ t('portPreview.detectedPorts') }}</UiSubheading>
         <UiList class="forward-ports">
@@ -142,11 +170,11 @@ onScopeDispose(() => controller.abort())
                 <UiInline class="forward-port-number">:{{ entry.port }}</UiInline>
                 <UiInline v-if="entry.process" class="forward-process">{{ entry.process }}</UiInline>
               </UiBox>
-              <UiInline class="ui-badge ui-badge--mono forward-address">{{ entry.protocol }} · {{ entry.address }}</UiInline>
+              <UiInline class="ui-badge ui-badge--mono forward-address" data-tone="info">{{ entry.protocol }} · {{ entry.address }}</UiInline>
             </UiBox>
             <UiAnchor
               v-if="access?.port === entry.port && targetUrl"
-              class="outline-button compact-button"
+              class="outline-button compact-button forward-row-btn"
               :href="targetUrl"
               target="_blank"
               rel="noopener noreferrer"
@@ -156,7 +184,7 @@ onScopeDispose(() => controller.abort())
             </UiAnchor>
             <UiButton
               v-else
-              class="outline-button compact-button"
+              class="outline-button compact-button forward-row-btn"
               :disabled="busy"
               :aria-label="t('portPreview.forwardPort', { port: entry.port })"
               @click="forwardPort(entry.port)"
@@ -165,30 +193,6 @@ onScopeDispose(() => controller.abort())
             </UiButton>
           </UiListItem>
         </UiList>
-      </UiBox>
-
-      <UiBox v-if="!unsupported" class="forward-section">
-        <UiSubheading class="forward-section-title">{{ t('portPreview.manual') }}</UiSubheading>
-        <UiBox class="field-group">
-          <UiForm class="ui-form--custom forward-form" @submit.prevent="forwardManualPort">
-            <UiInput
-              :id="portId"
-              v-model="port"
-              class="compact-input"
-              :label="t('portPreview.port')"
-              inputmode="numeric"
-              :disabled="forwardingPort !== undefined"
-              :aria-invalid="invalidPort"
-              :aria-describedby="invalidPort ? portId + '-error' : undefined"
-            />
-            <UiButton type="submit" class="compact-button" :disabled="!validPort || busy">
-              {{ t(forwardingPort === Number(port) ? 'portPreview.connecting' : 'portPreview.connect') }}
-            </UiButton>
-          </UiForm>
-          <UiBox v-if="invalidPort" :id="portId + '-error'" class="field-error">
-            {{ t('portPreview.invalidPort') }}
-          </UiBox>
-        </UiBox>
       </UiBox>
 
       <UiBox v-if="access" class="forward-endpoint">
@@ -200,7 +204,7 @@ onScopeDispose(() => controller.abort())
           <UiInput
             :id="pathId"
             v-model="path"
-            class="compact-input"
+            class="forward-path-input"
             :label="t('portPreview.path')"
             spellcheck="false"
             :aria-invalid="invalidPath"
@@ -222,7 +226,7 @@ onScopeDispose(() => controller.abort())
               <UiIcon name="external-link-line" />
               {{ t('portPreview.newTab') }}
             </UiAnchor>
-            <UiButton class="outline-button compact-button" @click="copyForwardedUrl">
+            <UiButton class="outline-button compact-button forward-row-btn" @click="copyForwardedUrl">
               <UiIcon name="file-copy-line" />
               {{ t('portPreview.copyUrl') }}
             </UiButton>
@@ -231,7 +235,9 @@ onScopeDispose(() => controller.abort())
       </UiBox>
 
       <UiBox v-if="!ports.length && !access" class="workspace-empty-state">
-        <UiIcon name="global-line" />
+        <UiBox class="workspace-empty-icon">
+          <UiIcon name="global-line" />
+        </UiBox>
         <UiInline>{{ portsMessage }}</UiInline>
       </UiBox>
       <UiBox v-else-if="loadError" class="workspace-note">{{ loadError }}</UiBox>
@@ -243,8 +249,14 @@ onScopeDispose(() => controller.abort())
 .forward-content {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
+  padding: 4px 10px 12px;
+}
+
+.forward-manual-card {
   padding: 12px;
+  border-radius: var(--radius-card);
+  background: var(--surface-2);
 }
 
 .forward-section,
@@ -255,7 +267,8 @@ onScopeDispose(() => controller.abort())
 }
 
 .forward-section-title {
-  color: var(--foreground-soft);
+  padding-inline: 2px;
+  color: var(--muted);
   font-size: 0.75rem;
   font-weight: 600;
 }
@@ -273,12 +286,20 @@ onScopeDispose(() => controller.abort())
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
-  padding: 8px 10px;
+  padding: 10px 12px;
   border-radius: var(--radius-card);
   background: var(--surface-2);
 }
 
 .forward-port--active {
+  background: var(--selection-bg);
+}
+
+.forward-row-btn {
+  background: var(--surface);
+}
+
+.forward-row-btn:hover:not(:disabled) {
   background: var(--selection-bg);
 }
 
@@ -313,14 +334,14 @@ onScopeDispose(() => controller.abort())
 }
 
 .forward-port-number {
-  font-size: 0.8125rem;
+  font-size: 0.84rem;
   font-weight: 700;
 }
 
 .forward-process {
   overflow: hidden;
   color: var(--foreground-soft);
-  font-size: 0.75rem;
+  font-size: 0.78rem;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -333,23 +354,43 @@ onScopeDispose(() => controller.abort())
 .forward-form {
   display: flex;
   align-items: end;
-  gap: 6px;
+  gap: 8px;
 }
 
 .forward-form :deep(.field) {
-  flex: 0 1 8rem;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
 .forward-content :deep(.field label) {
-  margin-bottom: 4px;
-  color: var(--foreground-soft);
-  font-size: 0.75rem;
+  margin-bottom: 5px;
+  color: var(--foreground);
+  font-size: 0.78rem;
+  font-weight: 600;
 }
 
-.forward-form > .compact-button {
+.forward-manual-card :deep(.input),
+.forward-endpoint :deep(.input) {
+  height: 36px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  font-size: 0.84rem;
+}
+
+.forward-manual-card :deep(.input:hover:where(:not(:disabled))),
+.forward-endpoint :deep(.input:hover:where(:not(:disabled))) {
+  background: var(--surface-hover);
+}
+
+.forward-submit-btn {
   flex: none;
-  height: 30px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: var(--radius-md);
+  font-size: 0.82rem;
 }
 
 .forward-endpoint {
@@ -360,10 +401,10 @@ onScopeDispose(() => controller.abort())
 }
 
 .forward-url {
-  padding: 7px 8px;
-  border-radius: var(--radius-sm);
-  background: var(--sidebar-bg);
-  font-size: 0.75rem;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  font-size: 0.76rem;
   overflow-wrap: anywhere;
   user-select: text;
 }
@@ -372,7 +413,7 @@ onScopeDispose(() => controller.abort())
 
 .forward-open-button {
   gap: 6px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background: var(--primary);
   color: var(--on-primary);
   font-weight: 600;

@@ -16,7 +16,7 @@
 
 .workspace-switcher {
   flex: none;
-  padding: 8px 8px 6px;
+  padding: 8px 10px 4px;
 }
 
 .workspace-tabs {
@@ -40,11 +40,11 @@
   flex: none;
   align-items: center;
   gap: 5px;
-  min-height: 30px;
-  padding: 4px 10px;
-  border-radius: var(--radius-sm);
+  min-height: 32px;
+  padding: 5px 10px;
+  border-radius: var(--radius-md);
   white-space: nowrap;
-  font-size: 0.75rem;
+  font-size: 0.8rem;
 }
 
 .workspace-tab:hover:where(:not(:disabled)),
@@ -92,16 +92,15 @@
   display: flex;
   flex: none;
   align-items: center;
-  gap: 6px;
-  min-height: 36px;
-  padding: 4px 8px;
-  border-bottom: 1px solid var(--border);
-  font-size: 0.75rem;
+  gap: 8px;
+  min-height: 40px;
+  padding: 6px 10px;
+  font-size: 0.8125rem;
 }
 
 .workspace-card-title {
   color: var(--foreground);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -110,7 +109,7 @@
   min-width: 0;
   overflow: hidden;
   color: var(--muted);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -161,7 +160,7 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-  padding: 4px;
+  padding: 4px 8px 8px;
 }
 
 .workspace-changes > .workspace-changes-split {
@@ -174,7 +173,7 @@
 .workspace-empty-state,
 .workspace-note {
   color: var(--muted);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
 }
 
 .workspace-empty-card {
@@ -186,27 +185,38 @@
   flex: 1 1 auto;
   align-content: center;
   justify-items: center;
-  gap: 6px;
-  padding: 12px;
+  gap: 10px;
+  padding: 24px 16px;
   text-align: center;
   overflow-wrap: anywhere;
 }
 
-.workspace-empty-state .ui-icon {
+.workspace-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-full);
+  background: var(--surface-2);
   color: var(--muted-icon);
-  font-size: 1.125rem;
+  font-size: 1.15rem;
+}
+
+.workspace-empty-state > .ui-icon {
+  color: var(--muted-icon);
+  font-size: 1.35rem;
 }
 
 .workspace-note {
   display: block;
-  padding: 6px 8px;
+  padding: 6px 10px;
   overflow-wrap: anywhere;
 }
 
 .workspace-rows {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -215,14 +225,14 @@
 .workspace-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   width: 100%;
   min-width: 0;
-  min-height: 28px;
-  padding: 3px 8px;
-  border-radius: var(--radius-sm);
+  min-height: 34px;
+  padding: 5px 10px;
+  border-radius: var(--radius-md);
   text-align: start;
-  font-size: 0.78rem;
+  font-size: 0.84rem;
 }
 
 .workspace-ellipsis {

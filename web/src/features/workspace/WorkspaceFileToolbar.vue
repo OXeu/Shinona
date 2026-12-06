@@ -2,9 +2,9 @@
 import { t } from '../../shared/i18n'
 import UiFilePicker from '../../shared/ui/UiFilePicker.vue'
 import UiIcon from '../../shared/ui/UiIcon.vue'
-import { UiAnchor, UiBox, UiButton } from '../../shared/ui/elements'
+import { UiBox, UiButton } from '../../shared/ui/elements'
 
-defineProps<{ disabled: boolean; archiveUrl: string }>()
+defineProps<{ disabled: boolean }>()
 const emit = defineEmits<{ select: [file: File]; mkdir: [] }>()
 </script>
 
@@ -20,10 +20,6 @@ const emit = defineEmits<{ select: [file: File]; mkdir: [] }>()
       <UiIcon name="folder-add-line" />
       {{ t('repository.newFolder') }}
     </UiButton>
-    <UiAnchor class="outline-button compact-button" :href="archiveUrl" download>
-      <UiIcon name="download-2-line" />
-      {{ t('repository.downloadFolder') }}
-    </UiAnchor>
   </UiBox>
 </template>
 
@@ -35,13 +31,18 @@ const emit = defineEmits<{ select: [file: File]; mkdir: [] }>()
   flex: none;
   flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
-  padding: 4px 8px;
-  border-bottom: 1px solid var(--border);
+  gap: 6px;
+  padding: 2px 10px 8px;
 }
 
-.files-toolbar :deep(.secondary-button) {
+.files-toolbar :deep(.secondary-button),
+.files-toolbar > .outline-button {
   .outline-button();
   .compact-button();
+  height: 30px;
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: var(--radius-md);
+  font-size: 0.78rem;
 }
 </style>

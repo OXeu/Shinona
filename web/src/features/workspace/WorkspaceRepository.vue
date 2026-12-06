@@ -9,8 +9,9 @@ const WorkspacePreview = defineAsyncComponent(() => import('./WorkspacePreview.v
 import { nextTick, ref, useTemplateRef } from 'vue'
 
 import { t } from '../../shared/i18n'
+import UiIcon from '../../shared/ui/UiIcon.vue'
 import UiIconButton from '../../shared/ui/UiIconButton.vue'
-import { UiBox, UiHeader, UiSubheading } from '../../shared/ui/elements'
+import { UiBox, UiHeader, UiInline, UiSubheading } from '../../shared/ui/elements'
 import WorkspaceChangesPanel from './WorkspaceChanges.vue'
 import WorkspaceFiles from './WorkspaceFiles.vue'
 import WorkspaceHistory from './WorkspaceHistory.vue'
@@ -105,7 +106,12 @@ defineExpose({ inspection, closeInspection, confirmInspectionLeave, refresh: res
           />
         </UiBox>
       </UiHeader>
-      <UiBox class="workspace-empty-state">{{ state }}</UiBox>
+      <UiBox class="workspace-empty-state">
+        <UiBox class="workspace-empty-icon">
+          <UiIcon :name="view === 'files' ? 'folder-open-line' : view === 'history' ? 'history-line' : 'git-branch-line'" />
+        </UiBox>
+        <UiInline>{{ state }}</UiInline>
+      </UiBox>
     </UiBox>
     <UiBox v-else-if="loadMessage" class="workspace-note">{{ loadMessage }}</UiBox>
     <WorkspaceChangesPanel

@@ -213,20 +213,20 @@ defineExpose({
 }
 
 .change-tree-row {
-  --change-indent: min(calc(var(--tree-depth) * 12px), 35%);
+  --change-indent: min(calc(var(--tree-depth) * 14px), 35%);
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   min-width: 0;
-  min-height: 28px;
-  padding-inline-start: calc(2px + var(--change-indent));
+  min-height: 34px;
+  padding-inline-start: calc(4px + var(--change-indent));
 }
 
 .change-folder-row,
-.change-file-row { padding-inline-start: 5px; }
+.change-file-row { padding-inline-start: 6px; }
 
 .change-folder-row {
-  font-size: 0.76rem;
+  font-size: 0.82rem;
   font-weight: 600;
 }
 

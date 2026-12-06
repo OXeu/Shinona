@@ -145,8 +145,7 @@ function copyHash(hash: string) {
 <style lang="less" scoped>
 .history-toolbar {
   flex: none;
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--border);
+  padding: 2px 10px 8px;
 }
 
 .history-list-body,
@@ -158,12 +157,12 @@ function copyHash(hash: string) {
 .history-item {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 2px;
-  padding: 6px 8px;
+  gap: 3px;
+  padding: 8px 10px;
 }
 
 .history-item-subject {
-  font-size: 0.78rem;
+  font-size: 0.83rem;
   font-weight: 550;
 }
 
