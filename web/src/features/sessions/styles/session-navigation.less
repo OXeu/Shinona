@@ -31,7 +31,7 @@
 
 .session-nav-new:disabled {
   color: var(--muted);
-  background: transparent;
+  background: var(--surface-2);
 }
 
 .session-nav-tools {
@@ -54,10 +54,13 @@
   z-index: 1;
   inset-block: 8px;
   inset-inline-end: var(--session-nav-tools-inline-padding);
+  display: flex;
+  align-items: center;
   inline-size: 32px;
   overflow: clip;
   visibility: hidden;
   border-radius: var(--radius-lg);
+  background: var(--surface-2);
   transition: inline-size var(--duration-fast) ease-out, visibility 0s linear var(--duration-fast);
 }
 
@@ -67,16 +70,44 @@
   transition-delay: 0s;
 }
 
-.session-nav-search .search-field {
-  height: 100%;
-  padding-block: 0;
-  padding-inline: 8px 36px;
+.session-nav-search:focus-within {
+  box-shadow: inset 0 0 0 2px var(--focus-ring);
 }
 
-.session-nav-search-close {
+.session-nav-search .search-field {
+  min-height: 0;
+  height: 100%;
+  padding-block: 0;
+  padding-inline: 10px 34px;
+  border-radius: inherit;
+  background: transparent;
+}
+
+.session-nav-search .search-field:focus-within {
+  outline: none;
+}
+
+.session-nav-search .search-field input {
+  height: 100%;
+  line-height: normal;
+}
+
+.session-nav-search .session-nav-search-close {
   position: absolute;
-  inset-block-start: 0;
-  inset-inline-end: 1px;
+  inset-block: 0;
+  inset-inline-end: 2px;
+  margin-block: auto;
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+}
+
+.session-nav-search .session-nav-search-close:hover:not(:disabled) {
+  background: var(--selection-bg);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -47,10 +47,9 @@ const emit = defineEmits<{ retry: []; details: [] }>()
 }
 
 .chat-system-message[data-tone='error'] {
-  border: 1px solid color-mix(in srgb, var(--danger) 25%, var(--border));
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   color: var(--danger);
-  background: color-mix(in srgb, var(--danger) 6%, var(--background));
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface));
 }
 
 .chat-system-message pre { font-size: 0.77rem; }

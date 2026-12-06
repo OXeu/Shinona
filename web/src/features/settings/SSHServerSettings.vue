@@ -180,7 +180,7 @@ watch(() => props.active, (active) => {
         :disabled="busy"
         maxlength="255"
       />
-      <UiBox>
+      <UiBox class="ssh-key-field">
         <UiSecretPaste
           :id="`${prefix}-key`"
           v-model="draft.privateKey"
@@ -220,10 +220,28 @@ watch(() => props.active, (active) => {
 </template>
 
 <style scoped lang="less">
-.servers { margin: 0 0 12px; padding: 0; list-style: none; }
-.server { padding: 10px 0; border-bottom: 1px solid var(--border); }
+.servers {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.server {
+  padding: 10px 12px;
+  border-radius: var(--radius-card);
+  background: var(--surface-2);
+}
 .server, .server-actions { display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; }
+.server-actions .secondary-button { background: var(--surface); }
+.server-actions .secondary-button:hover:not(:disabled) { background: var(--selection-bg); }
 .server-name, .server-address { display: block; overflow-wrap: anywhere; }
 .server-name { font-weight: 600; }
 .server-address { color: var(--muted); }
+.ssh-key-field {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.ssh-key-field > :first-child { width: 100%; }
 </style>

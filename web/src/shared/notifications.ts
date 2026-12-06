@@ -15,11 +15,23 @@ function createNotifications() {
     lifetime.timer = setTimeout(() => state.dismiss(id), lifetime.remaining)
   }
 
+  function resumeAll() {
+    if (!paused) return
+    paused = false
+    for (const [id, lifetime] of lifetimes) schedule(id, lifetime)
+    state.setPaused(false)
+  }
+
   state.$onAction(({ name, args }) => {
     if (name === 'dismiss') {
       const lifetime = lifetimes.get(args[0])
       clearTimeout(lifetime?.timer)
       lifetimes.delete(args[0])
+      if (lifetimes.size === 0 && paused) {
+        paused = false
+        state.setPaused(false)
+      }
+      return
     }
     if (name !== 'setPaused' || paused === args[0]) return
     paused = args[0]
@@ -29,7 +41,15 @@ function createNotifications() {
     }
   }, true)
 
+  if (typeof window !== 'undefined') {
+    window.addEventListener('blur', resumeAll)
+  }
+
   function show(type: keyof typeof durations, message: string) {
+    if (lifetimes.size === 0 && paused) {
+      paused = false
+      state.setPaused(false)
+    }
     const id = state.show(type, message)
     clearTimeout(lifetimes.get(id)?.timer)
     const lifetime = { remaining: durations[type], deadline: 0 }

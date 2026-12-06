@@ -65,15 +65,27 @@ function choose(option: string, close: (restoreFocus?: boolean) => void) {
 </template>
 
 <style lang="less" scoped>
-.choice-dropdown { display: block; }
+.choice-dropdown {
+  display: inline-block;
+  width: fit-content;
+  max-width: 100%;
+  align-self: flex-start;
+}
+.choice-dropdown :deep(> .dropdown-trigger) {
+  display: inline-flex;
+  width: 100%;
+  max-width: 100%;
+}
 .choice-trigger {
   display: flex;
+  width: 100%;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
-  padding: 8px 10px;
+  padding: 8px 12px;
   border-radius: var(--radius-lg);
+  color: var(--foreground);
   background: var(--surface-2);
 }
 .choice-trigger > :first-child {
@@ -82,14 +94,17 @@ function choose(option: string, close: (restoreFocus?: boolean) => void) {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.choice-trigger > .ui-icon { flex: none; }
+.choice-trigger > .ui-icon {
+  flex: none;
+  color: var(--foreground-soft);
+}
 .choice-dropdown:hover .choice-trigger { background: var(--selection-bg); }
 .choice-text .choice-dropdown { display: inline-block; }
 .choice-text .choice-trigger {
   gap: 4px;
   padding: 2px 0;
   border: 0;
-  color: var(--muted);
+  color: var(--foreground-soft);
   background: transparent;
 }
 .choice-text .choice-dropdown:hover .choice-trigger { color: var(--foreground); }

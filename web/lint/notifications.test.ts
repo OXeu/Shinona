@@ -48,6 +48,15 @@ test('a repeated error refreshes its timer and a paused notification keeps its r
   assert.deepEqual(state.toasts, [])
 })
 
+test('clearing all toasts resets a stuck pause state so later notifications still auto-dismiss', ({ mock }) => {
+  notify.success('First toast')
+  state.setPaused(true)
+  state.dismiss(state.toasts[0]!.id)
+  notify.error('Next toast')
+  mock.timers.tick(6_000)
+  assert.deepEqual(state.toasts, [])
+})
+
 test('the shared toast host follows nested drawers and restores the previous dialog', () => {
   const host = useToastHost(createPinia())
   const drawer = new EventTarget() as unknown as HTMLDialogElement

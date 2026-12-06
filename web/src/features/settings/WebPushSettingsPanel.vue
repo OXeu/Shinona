@@ -149,7 +149,7 @@ onMounted(load)
         </UiButton>
       </UiBox>
       <UiBox v-if="status" class="push-status">
-        <UiInline class="ui-badge push-status-badge" :data-tone="!browserUnavailable && current ? 'success' : 'muted'">
+        <UiInline class="push-status-text" :data-subscribed="!browserUnavailable && !!current || undefined">
           {{ t(browserStatus) }}
         </UiInline>
         <UiInline class="push-detail">
@@ -191,7 +191,7 @@ onMounted(load)
 </template>
 
 <style lang="less" scoped>
-.push-actions, .push-row, .push-status, .push-device-heading {
+.push-actions, .push-row, .push-device-heading {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -203,8 +203,17 @@ onMounted(load)
   background: var(--primary-hover);
   color: var(--on-primary);
 }
-.push-status { flex-basis: 100%; }
-.push-status-badge { white-space: normal; }
+.push-status {
+  display: grid;
+  flex-basis: 100%;
+  gap: 4px;
+}
+.push-status-text {
+  color: var(--foreground-soft);
+  font-size: 0.8125rem;
+  font-weight: 550;
+}
+.push-status-text[data-subscribed='true'] { color: var(--success); }
 .push-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .push-row {
   padding: 10px;

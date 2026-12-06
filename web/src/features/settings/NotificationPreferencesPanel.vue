@@ -119,6 +119,15 @@ onMounted(load)
   border-radius: var(--radius-card);
   background: var(--sidebar-bg);
 }
+.quiet-hours[data-enabled='true'] :deep(.input) {
+  background: var(--surface);
+}
+.quiet-hours[data-enabled='true'] :deep(.input:hover:where(:not(:disabled))) {
+  background: var(--surface-hover);
+}
+.quiet-hours[data-enabled='true'] :deep(.ui-switch:hover:not(:disabled)) {
+  background: var(--selection-bg);
+}
 .quiet-time-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));

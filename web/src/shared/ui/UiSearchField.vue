@@ -30,6 +30,7 @@ defineExpose({ focus: () => input.value?.focus({ preventScroll: true }) })
 <style lang="less" scoped>
 .input.search-field--compact {
   height: 30px;
+  min-height: 0;
   padding: 0 8px;
   border-radius: var(--radius-sm);
   background: var(--sidebar-bg);

@@ -176,15 +176,15 @@ onMounted(load)
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 10px;
+  padding: 10px 12px;
   border-radius: var(--radius-card);
   background: var(--surface-2);
-  transition: border-color var(--duration-fast);
 }
-.channel-row:hover { border-color: var(--border-hover); }
 .channel-meta { display: grid; flex: 1 1 12rem; min-width: 0; gap: 4px; overflow-wrap: anywhere; }
 .channel-name { font-weight: 650; }
 .channel-actions { justify-content: flex-end; max-inline-size: 100%; margin-inline-start: auto; }
+.channel-actions .outline-button { background: var(--surface); }
+.channel-actions .outline-button:hover:not(:disabled) { background: var(--selection-bg); }
 .channel-detail { color: var(--muted); font-size: 0.8125rem; }
 .channel-error { color: var(--danger); }
 </style>

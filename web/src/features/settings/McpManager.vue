@@ -158,17 +158,26 @@ const {
 </template>
 
 <style lang="less" scoped>
-.mcp-list { list-style: none; margin: 12px 0 0; padding: 0; }
+.mcp-list {
+  display: grid;
+  gap: 8px;
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
 .mcp-row {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
-  padding-block: 10px;
-  border-top: 1px solid var(--border);
+  padding: 10px 12px;
+  border-radius: var(--radius-card);
+  background: var(--surface-2);
 }
-.mcp-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.mcp-row .secondary-button { background: var(--surface); }
+.mcp-row .secondary-button:hover:not(:disabled) { background: var(--selection-bg); }
+.mcp-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .mcp-empty {
   display: grid;
   place-items: center;

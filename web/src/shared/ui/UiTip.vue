@@ -22,9 +22,8 @@ defineProps<{
   align-items: flex-start;
   gap: 8px;
   padding: 10px 12px;
-  border: 1px solid color-mix(in srgb, var(--tip-tone) 34%, var(--border));
   border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--tip-tone) 7%, var(--surface));
+  background: color-mix(in srgb, var(--tip-tone) 9%, var(--surface));
 }
 .ui-tip[data-tone='warning'] { --tip-tone: var(--warning); }
 .ui-tip[data-tone='accent'] { --tip-tone: var(--accent); }

@@ -4,6 +4,22 @@
   height: 100dvh;
 }
 
+.ui-toast-host {
+  right: max(1.25rem, env(safe-area-inset-right));
+  bottom: max(1.25rem, env(safe-area-inset-bottom));
+}
+
+.ui-toast-list {
+  // Keep padding wider than the toast shadow so overflow scrolling never clips it.
+  margin: -1.5rem -1.25rem -1.25rem -1.5rem;
+  padding: 1.5rem 1.25rem 1.25rem 1.5rem;
+  pointer-events: none;
+}
+
+.ui-toast {
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.14), 0 1px 3px rgb(0 0 0 / 0.08);
+}
+
 .app-shell .workspace-brand-link {
   min-height: 36px;
   padding-inline: 3px;
@@ -50,11 +66,29 @@
 .workspace-auth-utilities .dropdown-menu { z-index: 6; }
 
 @media (min-width: 768px) {
+  .app-shell[data-mode='workspace'] {
+    transition: grid-template-columns 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .app-shell .workspace-sidebar {
+    overflow-x: hidden;
+  }
+
+  .app-shell .workspace-brand-link,
+  .app-shell .workspace-nav-link,
+  .app-shell .workspace-account .dropdown-block > .btn {
+    white-space: nowrap;
+  }
+
   .app-shell[data-sidebar-collapsed='true'] {
     .workspace-sidebar-header { flex-direction: column; }
     .workspace-brand { display: block; }
     .app-brand-name { display: none; }
   }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-shell[data-mode='workspace'] { transition: none; }
 }
 
 @media (width < 768px) {

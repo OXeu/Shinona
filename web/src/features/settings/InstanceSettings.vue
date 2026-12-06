@@ -107,6 +107,7 @@ function save() {
 <template>
   <UiSection
     v-show="group && (section === 'mcp' ? mcp : props.fields.length)"
+    class="settings-card"
     :aria-label="group ? t(group.label) : undefined"
   >
     <McpManager
@@ -209,7 +210,7 @@ function save() {
 </template>
 
 <style lang="less" scoped>
-.provider-fields { border-top: 1px solid var(--border); padding-block-start: var(--form-field-gap); }
+.provider-fields { padding-block-start: 4px; }
 :deep(.settings-input-actions) { display: flex; flex-wrap: wrap; gap: 4px; }
 :deep(.settings-field .settings-input-actions > .secondary-button) { margin-block-start: 6px; }
 .connection-details :deep(summary) { display: flex; align-items: center; gap: 4px; color: var(--muted); padding-block: 6px; }

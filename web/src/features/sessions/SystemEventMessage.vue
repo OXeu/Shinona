@@ -142,11 +142,9 @@ const { copy } = useCopyFeedback({
   width: min(100%, 38rem);
   min-width: 0;
   margin-inline-end: auto;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-inline-start: 3px solid var(--event-accent);
+  padding: 12px 14px;
   border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--event-accent) 6%, var(--background));
+  background: color-mix(in srgb, var(--event-accent) 7%, var(--surface));
   overflow-wrap: anywhere;
 }
 
@@ -188,22 +186,19 @@ const { copy } = useCopyFeedback({
 .system-event-reason,
 .system-event-chip {
   padding: 1px 7px;
-  border: 1px solid var(--border);
   border-radius: var(--radius-full);
   color: var(--muted);
-  background: var(--background);
+  background: var(--surface);
   font-size: 0.75rem;
 }
 
 .system-event-reason {
-  border-color: color-mix(in srgb, var(--event-accent) 28%, var(--border));
   color: var(--foreground-soft);
 }
 
 .system-event-content {
   min-width: 0;
-  padding: 8px 0 0;
-  border-top: 1px solid var(--border);
+  padding: 2px 0 0;
 }
 
 .system-event-summary { color: var(--muted); }

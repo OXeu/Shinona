@@ -63,6 +63,8 @@ const descriptionId = useId()
 }
 
 .ui-switch--bare {
+  display: inline-flex;
+  flex: none;
   width: auto;
   min-height: 28px;
   padding: 2px;
@@ -90,6 +92,8 @@ const descriptionId = useId()
   display: flex;
   align-items: center;
   flex: 0 0 2.75rem;
+  width: 2.75rem;
+  min-width: 2.75rem;
   height: 1.5rem;
   padding-inline: 2px;
   border-radius: var(--radius-full);

@@ -161,10 +161,9 @@ function openDestination(entry: AppNotification) {
 .inbox-body { margin: 0; color: var(--foreground-soft); white-space: pre-wrap; }
 .inbox-time { color: var(--muted); font-size: 0.8125rem; }
 .inbox-links { margin-block-start: 4px; }
-.inbox-links .outline-button { height: auto; border-radius: var(--radius-full); }
+.inbox-links .outline-button { height: auto; border-radius: var(--radius-full); background: var(--surface); }
 .inbox-links .outline-button:hover {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
 }
 .inbox-actions { flex: none; }
 .inbox-delete:is(:hover, :focus-visible):not(:disabled) { color: var(--danger); }

@@ -213,19 +213,21 @@ function addProject(close: (restoreFocus?: boolean) => void) {
   height: 32px;
   max-width: 17rem;
   align-items: center;
-  gap: 4px;
-  padding-inline: 8px;
+  gap: 5px;
+  padding-inline: 10px;
   border-radius: var(--radius-card);
-  color: var(--muted);
+  color: var(--foreground);
   background: var(--surface-2);
   font-size: 0.875rem;
 }
+
+.project-trigger > .ui-icon:last-child { color: var(--foreground-soft); }
 
 .project-dropdown--compact .project-trigger { max-width: 7.5rem; }
 
 .project-trigger:hover {
   color: var(--foreground);
-  background: var(--sidebar-bg);
+  background: var(--selection-bg);
 }
 
 .project-dropdown[open] .project-trigger {

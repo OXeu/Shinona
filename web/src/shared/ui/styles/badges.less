@@ -15,14 +15,18 @@
   white-space: nowrap;
 
   &[data-tone='accent'] { --badge-color: var(--accent); }
-  &[data-tone='info'] { --badge-color: var(--link); }
   &[data-tone='success'] { --badge-color: var(--success); }
   &[data-tone='warning'] { --badge-color: var(--warning); }
   &[data-tone='danger'] { --badge-color: var(--danger); }
 
-  &:is([data-tone='accent'], [data-tone='info'], [data-tone='success'], [data-tone='warning'], [data-tone='danger']) {
+  &:is([data-tone='accent'], [data-tone='success'], [data-tone='warning'], [data-tone='danger']) {
     background: color-mix(in srgb, var(--badge-color) 12%, var(--surface));
     color: color-mix(in srgb, var(--badge-color) 85%, var(--foreground));
+  }
+
+  &[data-tone='info'] {
+    background: var(--surface);
+    color: var(--foreground-soft);
   }
 
   &[data-tone='muted'] {

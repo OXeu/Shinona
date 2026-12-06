@@ -138,7 +138,7 @@ function toggleMenu(event: MouseEvent) {
     close()
     return
   }
-  openMenu(summary.value, event.detail > 0 ? event.clientX : undefined)
+  openMenu(summary.value)
 }
 
 function closeOutside(event: PointerEvent) {

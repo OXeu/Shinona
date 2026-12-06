@@ -5,10 +5,10 @@ const NotificationCenterDialog = defineAsyncComponent(() => import('./Notificati
 </script>
 
 <script setup lang="ts">
+import Button from '@oxeu/center-common/ui/Button.vue'
 import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
 
 import { t } from '../../shared/i18n'
-import UiIconButton from '../../shared/ui/UiIconButton.vue'
 import { UiBox, UiInline } from '../../shared/ui/elements'
 import { usePageWake } from '../../shared/usePageWake'
 import { useNotificationStore } from './notificationStore'
@@ -50,9 +50,12 @@ onScopeDispose(() => {
 
 <template>
   <UiBox class="notification-trigger">
-    <UiIconButton
+    <Button
+      variant="ghost"
+      content="icon"
       icon="notification-3-line"
-      :label="label"
+      :aria-label="label"
+      :title="label"
       aria-haspopup="dialog"
       @click="openCenter"
     />
