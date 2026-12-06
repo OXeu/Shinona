@@ -294,7 +294,7 @@ passed in `X-Forwarded-Prefix`.
   and webhooks. Shinona issues signed URLs that expire after 15 minutes. Route `/preview/` on that host to Shinona.
 - Share `SHINONA_PREVIEW_SIGNING_SECRET` across replicas that serve isolated previews. It accepts a hex or raw secret.
   When unset, each instance generates its own secret.
-- Set `SHINONA_PREVIEW_DISABLE_WS=true` to disable preview proxy WebSocket upgrades for HTTP-only or serverless deployments.
+- Set `SHINONA_PREVIEW_DISABLE_WS=true` to disable preview proxy WebSocket upgrades when the reverse proxy only supports HTTP.
 
 Capture a provisioned project sandbox with `POST /api/v1/projects/{id}/snapshots`. E2B uses its snapshot API where supported and
 SSH-backed Docker saves a container image. Each account can keep up to 20 snapshots. Applying a snapshot sets the target project's
@@ -341,7 +341,7 @@ Set the bot credential for replies, the App ID for Feishu, and the provider's we
 After rotating the callback token, register the new URL with the provider.
 
 Telegram also supports `long_poll`. Remove the bot's Telegram webhook and set `SHINONA_CHATOPS_ENABLE_LONG_POLL=true` on a
-continuously running Shinona process. It defaults to `false` for SCF and other serverless deployments.
+single, continuously running Shinona process. It defaults to `false`. Use webhooks instead of long polling in multi-instance deployments.
 
 Configure at least one of the user and chat allowlists with provider IDs. A message must pass each configured list.
 Admin users bypass the user list and can bypass the chat list in direct messages. Accepted turns use `READ_ONLY` by default.
@@ -472,9 +472,9 @@ The database stores conversations, thinking previews, and tool previews. Prompts
 The API listens on `SHINONA_ADDR`. Each interactive terminal runs inside its project sandbox, which retains up to 256 KiB of output history
 per terminal. The browser uses adaptive HTTP short polling (`GET /api/terminal/v1/poll`) for output and also receives available output with
 input replies (`/api/terminal/v1/input`). After authentication, warm polls read a per-instance rolling in-memory output buffer without
-database or sandbox exec calls. A background worker feeds the buffer and stops after 30 seconds without a poll. Any SCF instance can serve
-terminal requests. A cold poll, including after a switch to an instance without a cached entry, verifies session ownership and returns
-`starting` without waiting for the local worker to fetch output. OIDC sign-in throttling uses per-process state.
+database or sandbox exec calls. A background worker feeds the buffer and stops after 30 seconds without a poll. Any Shinona instance
+sharing the database can serve terminal requests. A cold poll, including after a switch to an instance without a cached entry, verifies
+session ownership and returns `starting` without waiting for the local worker to fetch output. OIDC sign-in throttling uses per-process state.
 
 Existing pre-login runs stay private until an operator assigns them. Stop the server, use the same database, and run `go run ./cmd/shinona adopt-legacy USER_ID`. Each old run becomes its own conversation. Old unfinished runs are imported as failed. The command preserves completed prompts and results.
 
@@ -484,51 +484,61 @@ Shinona uses the [Apache License 2.0](../LICENSE). See [Contributing](../CONTRIB
 
 ## Deploy
 
-[The deploy workflow](../.github/workflows/deploy.yml) runs on a `self-hosted` runner to build and check an archive for Tencent Cloud SCF.
-It triggers on pushes to `main` and manual runs. With `SCF_DEPLOY_ENABLED=true` on `main`, it deploys a single HTTP function
-that runs the HTTP server and embedded step workers.
+Use the [Dockerfile](../Dockerfile) to build the image and [docker-compose.ab.yml](../docker-compose.ab.yml) to deploy it with router-ab
+v2 on Linux amd64. The multi-stage build loads the pinned center-common checkout, builds and compresses `web/dist` with Node.js 24,
+and compiles a SQLite-enabled Linux amd64 binary with `CGO_ENABLED=1` and `-tags embedweb`. The Bookworm-based runtime provides the
+matching glibc for the CGO build, serves the embedded web app, and runs the HTTP server and step workers in one process.
 
-The workflow builds `web/dist` with Node.js 24 and compiles a static Linux amd64 binary with `CGO_ENABLED=0` and
-`-tags "nosqlite embedweb"`. It tests the deployment script and embedded frontend and checks that the binary refuses SQLite paths.
-A MySQL startup probe runs `scf_bootstrap` and verifies that SPA routes and bundles return HTTP `200` and unknown API, auth, and asset
-routes return `404`.
-The archive contains `shinona` and `scf_bootstrap` and must be under 50,000,000 bytes. A default Go build includes SQLite and omits
-the embedded web assets.
+Build the image with Docker BuildKit using the Compose file.
 
-The [deploy script](../.github/scf/deploy.py) uploads the archive to COS at `shinona/<sha256>.zip` and deploys the HTTP function from that
-object. It checks the bucket region, accepts a blank region, and aborts on a reported mismatch or a non-retryable COS error. It skips the
-upload if the digest object already has the expected size. Uploads use 1 MiB parts, two threads, a 90-second SDK timeout, five SDK retries,
-and up to six upload attempts. The script verifies the uploaded size using COS object metadata.
+```sh
+docker compose -f docker-compose.ab.yml build
+```
 
-The script creates the function if it is missing, using the configured VPC, environment, memory, and timeout, and enables public networking.
-For an existing function, it polls `GetFunction` for an idle state, updates the code from COS, waits for `Active`, and then updates the
-configuration and waits again. It can retry deployment from `UpdateFailed`.
+Configure router-ab to route traffic to the `shinona` service on port `8780`. Supply the following startup values in the deployment's
+container environment for both slots. The Compose file does not publish host ports or load the checkout's `.env` into the container.
 
-Configure the GitHub Actions variables below.
-
-| Variable | Meaning |
+| Setting | Value |
 | --- | --- |
-| `SCF_DEPLOY_ENABLED` | `true` enables deployment on `main` |
-| `SCF_REGION` | Function region, such as `ap-guangzhou` |
-| `SCF_FUNCTION_NAME` | HTTP function to create or update |
-| `SCF_VPC_ID` | VPC that reaches the MySQL instance |
-| `SCF_SUBNET_ID` | Subnet in that VPC |
-| `SCF_COS_BUCKET` | Full COS bucket name with `-<APPID>`, such as `build-artifacts-1305064538` (the deploy script strips `-<APPID>` for SCF) |
-| `SCF_COS_REGION` | COS region; the function region is used when empty |
-| `SCF_COS_ACCELERATE` | `true` uses `cos.accelerate.myqcloud.com` (requires Global Acceleration enabled on the bucket); defaults to `false` |
-| `SCF_NAMESPACE` | Optional SCF namespace; defaults to `default` |
-| `SCF_RUNTIME` | Runtime for a new HTTP function, defaulting to `Go1` |
-| `SCF_MEMORY_SIZE` | HTTP function memory in MB (64 or 128–3072 in steps of 128), defaulting to `64` |
-| `SCF_TIMEOUT` | HTTP function execution timeout in seconds (1–900), defaulting to `300` |
+| `SHINONA_DATABASE` | Defaults to the SQLite file `/data/shinona.db`. Also accepts external MySQL or PostgreSQL URLs, such as `mysql://user:password@host:3306/shinona` or `postgres://user:password@host:5432/shinona`. |
+| `SHINONA_WEB_ORIGIN` | The exact public HTTPS origin users open in their browser, such as `https://shinona.example.com`. |
+| `SHINONA_ADDR` | Defaults to `0.0.0.0:8780` in the image. Keep the listener on port `8780` for routing and health checks. |
+| `SHINONA_TRUSTED_PROXIES` | The CIDR networks of the trusted reverse proxies. Have the proxy append the client address to `X-Forwarded-For`. |
+| `SHINONA_OAUTH_ISSUER`, `SHINONA_OAUTH_CLIENT_ID`, `SHINONA_OAUTH_CLIENT_SECRET` | OIDC startup values for sign-in. Register the callback at `SHINONA_WEB_ORIGIN` + `/auth/oauth/callback`. |
+| `E2B_API_KEY`, `SHINONA_E2B_TEMPLATE` | E2B startup values when using the E2B sandbox provider. For self-hosted E2B, also configure the control-plane and proxy URLs with `SHINONA_E2B_BASE_URL` and `SHINONA_E2B_PROXY_URL` as needed. |
+| `TZ` | Defaults to `Asia/Shanghai` (UTC+8) in the image. |
 
-Configure the GitHub Actions secrets below.
+Keep the public origin and runtime configuration consistent across slots, and preserve the public request host at the reverse proxy.
+See [.env.example](../.env.example) for optional startup values. Administrators can also configure OIDC and sandbox settings in the web app.
 
-| Secret | Meaning |
-| --- | --- |
-| `TENCENT_SECRET_ID`, `TENCENT_SECRET_KEY` | Deployment credentials the workflow uses for the Tencent SCF and COS APIs |
-| `SCF_RUNTIME_ENV` | Function runtime environment, one `KEY=VALUE` per line |
-| `SCF_DEPLOY_VARS` | Optional complete replacement for `SCF_RUNTIME_ENV` in the same format. It takes precedence when set. |
+By default, SQLite runs in WAL mode and stores its database and sidecar files in the `shinona-data:/data` named volume. router-ab manages
+a separate volume directory for each A/B slot. Ensure the mounted `/data` directory is writable by UID and GID `10001`.
+Configure the following router-ab project snapshot settings (not Compose keys):
 
-The deploy script requires `SHINONA_DATABASE` to contain a MySQL URL, such as `mysql://user:password@host:3306/shinona`, and `SHINONA_WEB_ORIGIN` to contain the browser origin for the HTTP function. MySQL must be reachable through the configured VPC and subnet. The database account needs privileges to create the schema and apply migrations. Function instances share MySQL across cold starts. The script defaults `TZ` to `Asia/Shanghai` (UTC+8), skips empty optional values (`KEY=`), and filters Tencent credential names such as `TENCENT_SECRET_ID` and `TENCENTCLOUD_SECRETID` out of the supplied runtime settings.
+```json
+{
+  "volumeCopies": ["shinona-data"],
+  "sqliteCopies": ["/data/shinona.db"]
+}
+```
 
-[The HTTP bootstrap](../.github/scf/scf_bootstrap) defaults `SHINONA_ADDR` to `0.0.0.0:9000` and runs `shinona`. The server checks the request host against `SHINONA_WEB_ORIGIN`, with a loopback exception for local development.
+During a rollout, router-ab copies the selected volume to the stopped target slot, excluding the SQLite database and its sidecars from
+the regular file copy. It uses SQLite's online backup API to take a consistent database snapshot, including uncheckpointed WAL changes,
+while the source slot is running. The two slots do not share a live SQLite database; writes after the snapshot are not replicated.
+Plan the traffic cutover and background work accordingly to avoid losing post-snapshot changes.
+
+When using an external MySQL or PostgreSQL URL instead, omit the SQLite snapshot entry. The database must be reachable from both slots,
+and the database account needs privileges to create tables and apply migrations. The two slots share that external database. During a
+rollout, both instances can run at the same time; step workers use renewable [database leases](#architecture-and-limits) to claim work
+and resume from saved checkpoints. For either database configuration, keep Telegram long polling disabled
+(`SHINONA_CHATOPS_ENABLE_LONG_POLL=false`) and use webhooks instead. Share `SHINONA_PREVIEW_SIGNING_SECRET` when using isolated previews,
+and use the same VAPID keys on both slots when enabling Web Push.
+
+Both the Docker image and the Compose service check `GET /auth/session` at `http://127.0.0.1:8780/auth/session` every 10 seconds.
+The endpoint returns HTTP `200` without signing in. Let the new slot become healthy before switching traffic to it.
+
+The Compose service runs as UID and GID `10001`, drops all Linux capabilities, prevents privilege escalation, and uses a read-only root
+filesystem with a 128 MiB temporary filesystem at `/tmp` and a writable named volume at `/data`. It has no fixed container name,
+published host ports, host network mode, or host bind mounts in the Compose file. router-ab manages the routing, slot lifecycle, and
+volume mappings. Durable application state stays in the SQLite volume or configured external database, and project workspaces stay in
+their configured sandbox providers, not in the application container.

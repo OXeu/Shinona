@@ -55,8 +55,9 @@ OIDC 账号预建、旧版升级、局域网预览、MCP 和工作区配置见[�
 
 ## 部署
 
-`SHINONA_DATABASE` 支持 SQLite 文件路径、MySQL URL 和 PostgreSQL URL。Shinona 在同一进程中提供 HTTP 服务并运行内嵌的步骤工作程序。
-部署到腾讯云 SCF 时，Shinona 作为单个 HTTP 函数运行，并使用 MySQL 存储数据。详见[部署指南（英文）](docs/guide.md#deploy)。
+Shinona 在同一进程中提供 HTTP 服务并运行内嵌的步骤工作程序。[Dockerfile](Dockerfile) 使用 `CGO_ENABLED=1` 和 `-tags embedweb` 构建支持 SQLite 的 Linux amd64 二进制文件。
+使用 Docker 部署时，可通过 [docker-compose.ab.yml](docker-compose.ab.yml) 接入 router-ab。`SHINONA_DATABASE` 默认为 `/data/shinona.db`，存储在 `shinona-data:/data` 卷中。
+配置 router-ab 的 `volumeCopies` 和 `sqliteCopies`，可在 A/B 槽位之间在线创建 SQLite 快照。`SHINONA_DATABASE` 也支持外部 MySQL 或 PostgreSQL 数据库 URL。详见[部署指南（英文）](docs/guide.md#deploy)。
 
 ## 星标历史
 

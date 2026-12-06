@@ -55,8 +55,11 @@ See the [guide](docs/guide.md) for OIDC account pre-creation, upgrades, LAN prev
 
 ## Deployment
 
-`SHINONA_DATABASE` accepts a SQLite path, a MySQL URL, or a PostgreSQL URL. Shinona serves HTTP and runs its embedded step workers in one
-process. On Tencent Cloud SCF, Shinona deploys as a single HTTP function backed by MySQL. See the [deployment guide](docs/guide.md#deploy).
+Shinona serves HTTP and runs its embedded step workers in one process. The [Dockerfile](Dockerfile) builds a SQLite-enabled Linux amd64
+binary with `CGO_ENABLED=1` and `-tags embedweb`. Deploy it with Docker and [docker-compose.ab.yml](docker-compose.ab.yml) for router-ab.
+`SHINONA_DATABASE` defaults to `/data/shinona.db`, stored in the `shinona-data:/data` volume. Configure router-ab's `volumeCopies` and
+`sqliteCopies` for online SQLite snapshots between A/B slots. `SHINONA_DATABASE` also accepts external MySQL or PostgreSQL URLs.
+See the [deployment guide](docs/guide.md#deploy).
 
 ## Star History
 

@@ -1,0 +1,23 @@
+services:
+  shinona:
+    build:
+      context: .
+    restart: unless-stopped
+    user: "10001:10001"
+    volumes:
+      - shinona-data:/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m,noexec,nosuid,nodev
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--noproxy", "*", "http://127.0.0.1:8780/auth/session"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+volumes:
+  shinona-data:

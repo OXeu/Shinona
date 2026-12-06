@@ -1,0 +1,12 @@
+.git
+.tmp
+web/node_modules
+web/dist
+.env
+.env.*
+*.db
+*.db-shm
+*.db-wal
+/shinona
+/bin
+/benchmarks
