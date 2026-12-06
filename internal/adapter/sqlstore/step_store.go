@@ -125,10 +125,15 @@ func checkFinalSteering(tx *gorm.DB, id string) error {
 }
 
 func terminalStepColumns(status run.Status, now time.Time) map[string]any {
-	return map[string]any{
+	updates := map[string]any{
 		"status": status, "updated_at": now, "lease_owner": nil, "lease_expires_at": nil, "stop_requested_at": nil,
-		"live_context": nil, "checkpoint_parts": nil,
+		"live_context": nil,
 	}
+	// Keep checkpoint_parts on failure so retrying the turn resumes from its last clean step.
+	if status != run.Failed {
+		updates["checkpoint_parts"] = nil
+	}
+	return updates
 }
 
 func finishStep(tx, query *gorm.DB, item row, updates map[string]any) error {

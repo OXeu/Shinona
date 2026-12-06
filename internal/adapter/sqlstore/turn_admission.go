@@ -3,6 +3,7 @@ package sqlstore
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"slices"
 	"time"
@@ -35,24 +36,8 @@ func (r *ConversationStore) TurnAdmission(ctx context.Context, ownerID, sessionI
 }
 
 func (r *ConversationStore) Enqueue(ctx context.Context, item run.Run, firstTitle string, queue bool) (run.Run, error) {
-	return r.enqueue(ctx, item, firstTitle, queue, nil)
-}
-
-func (r *ConversationStore) EnqueueRetry(ctx context.Context, item run.Run, options run.RetryOptions) (run.Run, error) {
-	return r.enqueue(ctx, item, "", false, &options)
-}
-
-func (r *ConversationStore) enqueue(ctx context.Context, item run.Run, firstTitle string,
-	queue bool, retry *run.RetryOptions,
-) (run.Run, error) {
 	defer timing.Start(ctx, engineOf(r.db)+"_enqueue")()
-	var attachments, copied []runAttachmentRow
-	var err error
-	if retry == nil {
-		attachments, err = decodeRunAttachments(item.ID, item.Payload.Images)
-	} else {
-		copied, err = r.readRetryAttachments(ctx, item)
-	}
+	attachments, err := decodeRunAttachments(item.ID, item.Payload.Images)
 	if err != nil {
 		return item, err
 	}
@@ -61,29 +46,33 @@ func (r *ConversationStore) enqueue(ctx context.Context, item run.Run, firstTitl
 		if err != nil {
 			return err
 		}
-		if retry == nil {
-			err = reserveTurnSequence(tx, session, item, firstTitle, queue)
-		} else {
-			err = prepareRetry(tx, session, &item, *retry)
-		}
-		if err != nil {
+		if err := reserveTurnSequence(tx, session, item, firstTitle, queue); err != nil {
 			return err
 		}
-
 		item.Sequence = session.TurnCount + 1
 		if err := insertQueuedTurn(tx, item); err != nil {
 			return err
 		}
-		if retry == nil {
-			return insertRunAttachments(tx, attachments)
-		}
-		if err := copyRunAttachments(tx, item.RetryOf, item.ID, item.Payload.Images, copied); err != nil {
+		return insertRunAttachments(tx, attachments)
+	})
+	return item, err
+}
+
+func (r *ConversationStore) EnqueueRetry(ctx context.Context, item run.Run, options run.RetryOptions) (run.Run, error) {
+	defer timing.Start(ctx, engineOf(r.db)+"_enqueue_retry")()
+	stored, err := r.readRetryAttachments(ctx, item)
+	if err != nil {
+		return item, err
+	}
+	err = r.coordinationTransaction(ctx, func(tx *gorm.DB) error {
+		session, err := lockTurnSession(tx, item.OwnerID, item.SessionID)
+		if err != nil {
 			return err
 		}
-		return tx.Model(&session).UpdateColumns(queuedSessionUpdates(session, item, firstTitle)).Error
+		return requeueFailedTurn(tx, session, &item, options, stored)
 	})
 	if err == nil && len(item.Payload.Images) != 0 {
-		encodeRunAttachments(item.Payload.Images, copied)
+		encodeRunAttachments(item.Payload.Images, stored)
 	}
 	return item, err
 }
@@ -116,12 +105,33 @@ func reserveTurnSequence(tx *gorm.DB, session sessionRow, item run.Run, firstTit
 	return nil
 }
 
-func prepareRetry(tx *gorm.DB, session sessionRow, item *run.Run, retry run.RetryOptions) error {
+type retryTurnRow struct {
+	ID               string
+	Sequence         int
+	Status           run.Status
+	Prompt           string
+	Payload          []byte
+	Parts            []byte
+	CheckpointParts  []byte
+	Steering         []byte
+	AgentMessages    []byte
+	CompactedContext []byte
+	StepIndex        int
+	ContextTokens    int
+	ContextWindow    int
+	TokenUsage       []byte
+	CreatedAt        time.Time
+	StartedAt        *time.Time
+}
+
+func requeueFailedTurn(tx *gorm.DB, session sessionRow, item *run.Run, retry run.RetryOptions, stored []runAttachmentRow) error {
 	if err := checkTurnAdmission(tx, session, *item, false); err != nil {
 		return err
 	}
-	var previous transcriptRow
-	err := conversationTurns(tx, item.OwnerID, item.SessionID).Select("id", "sequence", "status", "prompt", "payload").
+	var previous retryTurnRow
+	err := lockRows(conversationTurns(tx, item.OwnerID, item.SessionID)).
+		Select(`id, sequence, status, prompt, payload, parts, checkpoint_parts, steering,
+			agent_messages, compacted_context, step_index, context_tokens, context_window, token_usage, created_at, started_at`).
 		Take(&previous, "id = ?", item.RetryOf).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return run.ErrRetryTurn
@@ -129,15 +139,104 @@ func prepareRetry(tx *gorm.DB, session sessionRow, item *run.Run, retry run.Retr
 	if err != nil {
 		return err
 	}
-	if err := describeSession(session).CheckRetry(previous.Run.Sequence, previous.Run.Status); err != nil {
+	if err := describeSession(session).CheckRetry(previous.Sequence, previous.Status); err != nil {
 		return err
 	}
-	original, err := previous.turn()
+	var payload run.Payload
+	if len(previous.Payload) != 0 {
+		if err := json.Unmarshal(previous.Payload, &payload); err != nil {
+			return err
+		}
+	}
+	payload.Options = retry.Apply(payload.Options)
+	if err := ensureRunAttachments(tx, previous.ID, payload.Images, stored); err != nil {
+		return err
+	}
+	stripped := payload
+	stripped.Images = slices.Clone(payload.Images)
+	for i := range stripped.Images {
+		stripped.Images[i].Data = ""
+	}
+	payloadJSON, err := json.Marshal(stripped)
 	if err != nil {
 		return err
 	}
-	item.Prompt, item.Payload = original.Prompt, original.Payload
-	item.Payload.Options = retry.Apply(item.Payload.Options)
+	parts, hasCheckpoint, err := restoredRetryParts(previous)
+	if err != nil {
+		return err
+	}
+	updates := map[string]any{
+		"status": run.Queued, "policy": item.Policy, "backend": item.Backend, "payload": string(payloadJSON),
+		"output": "", "lease_owner": nil, "lease_expires_at": nil, "stop_requested_at": nil,
+		"live_context": nil, "updated_at": item.UpdatedAt, "live_revision": nextLiveRevision(),
+	}
+	if err := setRunJSON(updates, "parts", parts, len(parts) == 0); err != nil {
+		return err
+	}
+	if hasCheckpoint {
+		if err := setRunJSON(updates, "checkpoint_parts", parts, false); err != nil {
+			return err
+		}
+	} else {
+		updates["checkpoint_parts"] = nil
+	}
+	if err := requireRunningUpdate(conversationTurns(tx, item.OwnerID, item.SessionID).
+		Where("id = ? AND status = ?", previous.ID, run.Failed).UpdateColumns(updates)); err != nil {
+		return err
+	}
+	if err := sessionScope(tx, item.OwnerID).Where("id = ?", session.ID).UpdateColumn("updated_at", item.UpdatedAt).Error; err != nil {
+		return err
+	}
+	return hydrateRetriedTurn(item, previous, payload, parts)
+}
+
+func restoredRetryParts(previous retryTurnRow) ([]run.TurnPart, bool, error) {
+	if len(previous.CheckpointParts) != 0 {
+		var parts []run.TurnPart
+		if err := json.Unmarshal(previous.CheckpointParts, &parts); err != nil {
+			return nil, false, err
+		}
+		return parts, true, nil
+	}
+	if len(previous.AgentMessages) == 0 && len(previous.CompactedContext) == 0 {
+		return nil, false, nil
+	}
+	var parts []run.TurnPart
+	if len(previous.Parts) != 0 {
+		if err := json.Unmarshal(previous.Parts, &parts); err != nil {
+			return nil, false, err
+		}
+		parts = slices.DeleteFunc(parts, func(part run.TurnPart) bool { return part.Kind == "failure" })
+	}
+	return parts, true, nil
+}
+
+func hydrateRetriedTurn(item *run.Run, previous retryTurnRow, payload run.Payload, parts []run.TurnPart) error {
+	item.ID = previous.ID
+	item.Sequence = previous.Sequence
+	item.RetryOf = ""
+	item.Prompt = previous.Prompt
+	item.Payload = payload
+	item.Status = run.Queued
+	item.Output = ""
+	item.Parts = parts
+	item.StepIndex = previous.StepIndex
+	item.ContextTokens = previous.ContextTokens
+	item.ContextWindow = previous.ContextWindow
+	item.CreatedAt = previous.CreatedAt
+	item.StartedAt = previous.StartedAt
+	if len(previous.Steering) != 0 {
+		if err := json.Unmarshal(previous.Steering, &item.Steering); err != nil {
+			return err
+		}
+	}
+	if len(previous.TokenUsage) != 0 {
+		var usage run.TokenUsage
+		if err := json.Unmarshal(previous.TokenUsage, &usage); err != nil {
+			return err
+		}
+		item.TokenUsage = &usage
+	}
 	return nil
 }
 

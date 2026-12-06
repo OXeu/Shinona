@@ -128,8 +128,9 @@ export function useSessionTranscript(
     const entry = session.value
     if (scope.signal.aborted || entry?.id !== scope.id) return
     scope.invalidate()
-    if (entry.turns.some((item) => item.id === turn.id)) return
-    entry.turns.push(turn)
+    const index = entry.turns.findIndex((item) => item.id === turn.id)
+    if (index >= 0) entry.turns.splice(index, 1, turn)
+    else entry.turns.push(turn)
     entry.turnCount = Math.max(entry.turnCount, turn.sequence)
     entry.active = true
     entry.unread = false

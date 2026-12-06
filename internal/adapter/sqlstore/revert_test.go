@@ -67,8 +67,8 @@ func TestConcurrentTurnEditsKeepAdmissionAndHistoryChecksAtomic(t *testing.T) {
 		return err
 	})
 	state, err := stores[0].TranscriptState(ctx, owner, sessionID)
-	if err != nil || state == nil || state.Session.TurnCount != 2 || !state.Session.Active {
-		t.Fatalf("retry did not become the single active head: %+v, %v", state, err)
+	if err != nil || state == nil || state.HeadID != item.ID || state.Session.TurnCount != 1 || !state.Session.Active {
+		t.Fatalf("retry did not re-queue the existing head in place: %+v, %v", state, err)
 	}
 	if err := stores[0].RequestStop(ctx, owner, sessionID, state.HeadID, now); err != nil {
 		t.Fatal(err)
@@ -79,6 +79,9 @@ func TestConcurrentTurnEditsKeepAdmissionAndHistoryChecksAtomic(t *testing.T) {
 	if _, err := stores[0].EnqueueRetry(ctx, run.Run{ID: "invalid-retry", OwnerID: owner, SessionID: sessionID, RetryOf: state.HeadID},
 		run.RetryOptions{}); !errors.Is(err, run.ErrRetryTurn) {
 		t.Fatalf("ineligible retry attempted to decode the payload: %v", err)
+	}
+	if err := stores[0].db.Exec("UPDATE runs SET payload = ? WHERE id = ?", "{}", state.HeadID).Error; err != nil {
+		t.Fatal(err)
 	}
 	editConcurrently(run.ErrHistoryChanged, func(_ int, store *ConversationStore) error {
 		_, err := store.RevertTurn(ctx, owner, sessionID, item.ID, state.HeadID, now)

@@ -5,7 +5,6 @@ import { useCopyFeedback } from '../../shared/useCopyFeedback'
 import { t } from '../../shared/i18n'
 import { notify } from '../../shared/notifications'
 import UiChatFrame from '../../shared/ui/UiChatFrame.vue'
-import UiChoiceDropdown from '../../shared/ui/UiChoiceDropdown.vue'
 import UiDialog from '../../shared/ui/UiDialog.vue'
 import UiIconButton from '../../shared/ui/UiIconButton.vue'
 import UiVirtualColumn from '../../shared/ui/UiVirtualColumn.vue'
@@ -74,7 +73,6 @@ type Message = { id: string } & (
 const failureDialogOpen = ref(false)
 const failureDetail = ref('')
 const failureTurnId = ref('')
-const retryModel = ref('')
 const { copy, copied: copiedId, clear: clearCopied } = useCopyFeedback({
   success: 'chat.messageCopied',
   failure: 'chat.copyMessageFailed',
@@ -83,12 +81,8 @@ const { copy, copied: copiedId, clear: clearCopied } = useCopyFeedback({
   onError: (message) => emit('error', 'copy', message),
 })
 const composer = useTemplateRef('composer')
-const retryModels = computed(() => [
-  { value: '', label: t('chat.retryCurrentModel') },
-  ...props.catalog.models.map(({ id }) => ({ value: id, label: id })),
-])
 const canRetryFromDetails = computed(() => !!failureTurnId.value &&
-  props.session?.turns.at(-1)?.id === failureTurnId.value && retryModels.value.length > 1)
+  props.session?.turns.at(-1)?.id === failureTurnId.value)
 watch(() => props.session?.id, () => {
   failureDialogOpen.value = false
   clearCopied()
@@ -101,19 +95,18 @@ function failurePart(turn: Turn) {
 function showFailureDetails(turn: Turn) {
   failureDetail.value = failurePart(turn)?.output || t('chat.failureDetailsUnavailable')
   failureTurnId.value = turn.id
-  retryModel.value = ''
   failureDialogOpen.value = true
 }
 
-function retry(turnId: string, model?: string) {
+function retry(turnId: string) {
   const options = composer.value?.runOptions
-  if (options) emit('retry', turnId, { ...options, model: model || options.model })
+  if (options) emit('retry', turnId, options)
 }
 
 function retryFromDetails() {
   if (!canRetryFromDetails.value || props.busy || props.session?.active) return
   failureDialogOpen.value = false
-  retry(failureTurnId.value, retryModel.value)
+  retry(failureTurnId.value)
 }
 
 function failureMessage(turn: Turn) {
@@ -139,7 +132,7 @@ function systemEventCopied() {
 }
 
 function appendTurn(rows: Message[], turn: Turn) {
-  if (turn.status === 'QUEUED') return
+  if (turn.status === 'QUEUED' && !turn.startedAt) return
   if (turn.system) {
     rows.push({ id: 'system-event/' + turn.id, kind: 'system-event', system: turn.system, text: turn.prompt, createdAt: turn.createdAt })
   } else {
@@ -321,9 +314,6 @@ const messages = computed(() => {
   <UiDialog v-model="failureDialogOpen" :label="t('chat.failureDetails')">
     <UiSubheading>{{ t('chat.failureDetails') }}</UiSubheading>
     <UiPre class="failure-detail">{{ failureDetail }}</UiPre>
-    <UiBox v-show="canRetryFromDetails">
-      <UiChoiceDropdown v-model="retryModel" :label="t('chat.retryModel')" :options="retryModels" />
-    </UiBox>
     <UiBox class="form-actions">
       <UiButton class="secondary-button" @click="failureDialogOpen = false">{{ t('common.close') }}</UiButton>
       <UiButton

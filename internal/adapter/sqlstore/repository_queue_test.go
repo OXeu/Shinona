@@ -62,14 +62,76 @@ func TestRetryCopiesStoredAttachmentsInSQLite(t *testing.T) {
 		t.Fatal(err)
 	}
 	queued, err := repo.Conversations.EnqueueRetry(ctx, retry, run.RetryOptions{Model: "another-model"})
-	if err != nil || queued.Prompt != original.Prompt || queued.Payload.Options.Model != "another-model" || !slices.Equal(queued.Payload.Images, images) {
-		t.Fatalf("retry changed the prompt, options or images: %+v, %v", queued, err)
+	if err != nil || queued.ID != original.ID || queued.Sequence != 1 || queued.Prompt != original.Prompt ||
+		queued.Payload.Options.Model != "another-model" || !slices.Equal(queued.Payload.Images, images) {
+		t.Fatalf("retry changed the turn identity, prompt, options or images: %+v, %v", queued, err)
 	}
 	for index, want := range []string{"stored", "legacy"} {
-		attachment, err := repo.Conversations.Attachment(ctx, retry.OwnerID, retry.SessionID, retry.ID, index)
+		attachment, err := repo.Conversations.Attachment(ctx, retry.OwnerID, retry.SessionID, queued.ID, index)
 		if err != nil || attachment == nil || string(attachment.Data) != want {
 			t.Fatalf("retry image %d was not persisted: %+v, %v", index, attachment, err)
 		}
+	}
+}
+
+func TestRetryResumesFailedTurnFromSavedHistory(t *testing.T) {
+	ctx := t.Context()
+	repo, err := Open(ctx, dbtest.DSN(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = repo.Close() })
+	seedAccounts(t, repo, "owner")
+	newSession(t, repo, "owner", "session")
+
+	now := time.Now().UTC()
+	turn := run.Run{ID: "turn-1", OwnerID: "owner", SessionID: "session", Prompt: "inspect files", Status: run.Queued, CreatedAt: now, UpdatedAt: now}
+	if _, err := repo.Conversations.Enqueue(ctx, turn, turn.Prompt, false); err != nil {
+		t.Fatal(err)
+	}
+	claimed := claimRuntimeTurn(t, repo.Conversations, turn.ID, "worker-1", now, time.Hour)
+	savedParts := []run.TurnPart{{Kind: "tool", Tool: "read", Status: "done"}}
+	checkpoint := run.StepCheckpoint{
+		StepIndex:     1,
+		Parts:         savedParts,
+		AgentMessages: []byte(`[{"role":"assistant","content":[]}]`),
+		ContextTokens: 321,
+		ContextWindow: 4096,
+	}
+	if err := repo.Conversations.SaveStepCheckpoint(ctx, claimed.ID, "worker-1", checkpoint); err != nil {
+		t.Fatal(err)
+	}
+	failedParts := append(slices.Clone(savedParts), run.TurnPart{Kind: "failure", Text: "model", Output: "502 bad gateway"})
+	failedResult := run.Result{
+		Parts: failedParts, AgentMessages: checkpoint.AgentMessages,
+		ContextTokens: checkpoint.ContextTokens, ContextWindow: checkpoint.ContextWindow,
+	}
+	if err := repo.Conversations.CompleteStep(ctx, claimed.ID, "worker-1", run.Completion{
+		Status: run.Failed, UpdatedAt: now.Add(time.Second), Result: failedResult,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	retried, err := repo.Conversations.EnqueueRetry(ctx, run.Run{
+		ID: "ignored-new-id", OwnerID: "owner", SessionID: "session", RetryOf: turn.ID,
+		Status: run.Queued, CreatedAt: now.Add(2 * time.Second), UpdatedAt: now.Add(2 * time.Second),
+	}, run.RetryOptions{Model: "next-model"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if retried.ID != turn.ID || retried.Sequence != 1 || retried.Status != run.Queued ||
+		!slices.Equal(retried.Parts, savedParts) || retried.Payload.Options.Model != "next-model" {
+		t.Fatalf("retried turn = %+v, want original turn restored to saved parts", retried)
+	}
+	resumed := claimRuntimeTurn(t, repo.Conversations, turn.ID, "worker-2", now.Add(3*time.Second), time.Hour)
+	if resumed.Checkpoint == nil || resumed.Checkpoint.StepIndex != 1 ||
+		string(resumed.Checkpoint.AgentMessages) != string(checkpoint.AgentMessages) ||
+		!slices.Equal(resumed.Checkpoint.Parts, savedParts) {
+		t.Fatalf("resumed retry lost saved checkpoint history: %+v", resumed.Checkpoint)
+	}
+	state, err := repo.Conversations.TranscriptState(ctx, "owner", "session")
+	if err != nil || state == nil || state.Session.TurnCount != 1 || state.HeadID != turn.ID {
+		t.Fatalf("retry created an extra turn: %+v, %v", state, err)
 	}
 }
 

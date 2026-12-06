@@ -98,7 +98,7 @@ const turns = computed(() => {
   return earlierTurn ? [earlierTurn, ...turns] : turns
 })
 const active = computed(() => turns.value.find((turn) => turn.status === 'RUNNING'))
-const queued = computed(() => turns.value.filter((turn) => turn.status === 'QUEUED')
+const queued = computed(() => turns.value.filter((turn) => turn.status === 'QUEUED' && !turn.startedAt)
   .sort((a, b) => a.sequence - b.sequence))
 const pending = computed<PendingMessage[]>(() => {
   const turn = active.value

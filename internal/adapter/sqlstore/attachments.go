@@ -46,41 +46,33 @@ func insertRunAttachments(db *gorm.DB, records []runAttachmentRow) error {
 	return db.Create(&records).Error
 }
 
-func copyRunAttachments(db *gorm.DB, source, destination string, images []run.Image, stored []runAttachmentRow) error {
+func ensureRunAttachments(db *gorm.DB, turnID string, images []run.Image, stored []runAttachmentRow) error {
 	if len(images) == 0 {
 		return nil
 	}
-	// The original bytes were read before the writer transaction. Copy the
-	// immutable stored attachments within SQLite without loading them again.
 	for _, attachment := range stored {
 		if attachment.Position < 0 || attachment.Position >= len(images) {
-			return fmt.Errorf("invalid attachment position for turn %s", source)
+			return fmt.Errorf("invalid attachment position for turn %s", turnID)
 		}
 		if len(attachment.Content) == 0 {
-			return fmt.Errorf("empty image %d for turn %s", attachment.Position+1, source)
-		}
-	}
-	if len(stored) != 0 {
-		if err := db.Exec(`INSERT INTO run_attachments (turn_id, position, content)
-			SELECT ?, position, content FROM run_attachments WHERE turn_id = ?`, destination, source).Error; err != nil {
-			return err
+			return fmt.Errorf("empty image %d for turn %s", attachment.Position+1, turnID)
 		}
 	}
 	if len(stored) == len(images) {
 		return nil
 	}
-	// Migration normally moved all images to run_attachments. Preserve inline
-	// bytes at any positions the copy did not fill.
+	// Migration normally moved all images to run_attachments. Persist any legacy
+	// inline image data missing from the attachment table before stripping payload.
 	inline := slices.Clone(images)
 	for _, attachment := range stored {
 		inline[attachment.Position].Data = ""
 	}
 	for i, image := range images {
 		if image.Data == "" && !slices.ContainsFunc(stored, func(attachment runAttachmentRow) bool { return attachment.Position == i }) {
-			return fmt.Errorf("missing image %d for turn %s", i+1, source)
+			return fmt.Errorf("missing image %d for turn %s", i+1, turnID)
 		}
 	}
-	records, err := decodeRunAttachments(destination, inline)
+	records, err := decodeRunAttachments(turnID, inline)
 	if err != nil {
 		return err
 	}

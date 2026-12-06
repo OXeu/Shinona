@@ -201,9 +201,10 @@ func TestWorkerSendsConversationHistoryToModel(t *testing.T) {
 			}
 			selection := run.Options{Model: "fixture-alternative", Permission: run.Workspace, Thinking: "high", MCPServers: []string{}}
 			item, err = service.RetryTurn(ctx, "owner", session.ID, failedID, run.RetryOptions{Selection: &selection})
-			if err == nil && (item.Prompt != rejected.text || !slices.Equal(item.Payload.Images, payload.Images) || item.Payload.Options.Thinking != selection.Thinking ||
+			if err == nil && (item.ID != failedID || item.Sequence != 2 || item.Prompt != rejected.text ||
+				!slices.Equal(item.Payload.Images, payload.Images) || item.Payload.Options.Thinking != selection.Thinking ||
 				item.Payload.Options.Permission != selection.Permission || item.Payload.Options.Model != selection.Model) {
-				t.Fatal("retry lost the original prompt, attachments, or options")
+				t.Fatal("retry lost the original turn identity, prompt, attachments, or options")
 			}
 		case turn.status == run.Failed:
 			item, err = service.Submit(ctx, "owner", session.ID, turn.prompt, payload, false)
@@ -233,6 +234,10 @@ func TestWorkerSendsConversationHistoryToModel(t *testing.T) {
 	}
 	if _, err := service.RetryTurn(ctx, "owner", session.ID, failedID, run.RetryOptions{}); !errors.Is(err, run.ErrRetryTurn) {
 		t.Fatalf("retry of an older failure affected the current history: %v", err)
+	}
+	finalTranscript, err := service.Transcript(ctx, "owner", session.ID)
+	if err != nil || len(finalTranscript.Turns) != 3 {
+		t.Fatalf("retry should reuse the failed turn without duplicating it: turns=%d, err=%v", len(finalTranscript.Turns), err)
 	}
 }
 
