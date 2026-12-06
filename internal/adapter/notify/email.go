@@ -155,7 +155,7 @@ func validateEmailSubject(subject string) error {
 }
 
 func (s *Service) sendSMTP(ctx context.Context, ch pinagent.NotificationChannel, message deliveryMessage) error {
-	endpoint, err := s.endpointURL(ch.Kind, ch.Endpoint)
+	endpoint, err := s.endpointURL(ctx, ch.OwnerID, ch.Kind, ch.Endpoint)
 	if err != nil {
 		return err
 	}
@@ -171,7 +171,7 @@ func (s *Service) sendSMTP(ctx context.Context, ch pinagent.NotificationChannel,
 		return err
 	}
 
-	conn, err := s.dialSMTP(ctx, endpoint.Host)
+	conn, err := s.dialSMTP(ctx, ch.OwnerID, endpoint.Host)
 	if err != nil {
 		return smtpFailure(ctx, "connection", err)
 	}
@@ -192,8 +192,8 @@ func (s *Service) sendSMTP(ctx context.Context, ch pinagent.NotificationChannel,
 	return submitSMTP(ctx, client, target, endpoint.Hostname(), ch.Secret, data)
 }
 
-func (s *Service) dialSMTP(ctx context.Context, address string) (net.Conn, error) {
-	if !s.AllowPrivateEndpoints {
+func (s *Service) dialSMTP(ctx context.Context, owner, address string) (net.Conn, error) {
+	if !s.allowsPrivate(ctx, owner) {
 		return httpclient.DialPublic(ctx, "tcp", address)
 	}
 	if s.SMTPDialContext != nil {

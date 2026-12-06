@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -288,4 +289,50 @@ type blockingLookup struct{}
 func (blockingLookup) GetPinAgent(ctx context.Context, _, _ string) (pinagent.Agent, error) {
 	<-ctx.Done()
 	return pinagent.Agent{}, ctx.Err()
+}
+
+func TestProviderPrivateEndpointsForOwner(t *testing.T) {
+	var hits atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		_, _ = io.WriteString(w, `{"ok":true,"code":0,"tenant_access_token":"test"}`)
+	}))
+	defer server.Close()
+	s := &Service{
+		TelegramBaseURL: server.URL, FeishuBaseURL: server.URL, SlackBaseURL: server.URL,
+		AllowPrivateForOwner: func(_ context.Context, owner string) bool { return owner == testOwner },
+	}
+	ctx := t.Context()
+	for _, provider := range []string{telegram, feishu, slack} {
+		t.Run(provider, func(t *testing.T) {
+			ch := pinagent.ChatOpsChannel{OwnerID: testOwner, Provider: provider, BotToken: testBot}
+			msg := InboundMessage{ChatID: "1"}
+			if err := s.reply(ctx, ch, msg, "hello"); err != nil {
+				t.Fatalf("allowed reply: %v", err)
+			}
+			for _, owner := range []string{"other-owner", ""} {
+				ch.OwnerID = owner
+				if err := s.reply(ctx, ch, msg, "hello"); !errors.Is(err, httpclient.ErrPrivateEndpoint) {
+					t.Errorf("disallowed reply for owner %q: %v", owner, err)
+				}
+			}
+		})
+	}
+	if hits.Load() != 4 {
+		t.Fatalf("received %d provider requests, want 4", hits.Load())
+	}
+}
+
+func TestProviderClientSelectionForOwner(t *testing.T) {
+	s := &Service{
+		AllowPrivateForOwner: func(_ context.Context, owner string) bool { return owner == testOwner },
+	}
+	ctx := t.Context()
+	allowed := s.providerClient(ctx, testOwner)
+	if allowed != s.privateClient || s.providerClient(ctx, "other-owner") != s.publicClient || allowed == s.publicClient {
+		t.Fatal("owner policies did not select separate clients")
+	}
+	if s.providerClient(ctx, "") != s.publicClient {
+		t.Fatal("ownerless request selected the private client")
+	}
 }

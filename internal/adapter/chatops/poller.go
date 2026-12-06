@@ -74,7 +74,7 @@ func (s *Service) pollTelegram(ctx context.Context, ch pinagent.ChatOpsChannel) 
 		OK     bool             `json:"ok"`
 		Result []telegramUpdate `json:"result"`
 	}
-	if err := s.requestJSON(ctx, http.MethodGet, endpoint, "", nil, &result); err != nil {
+	if err := s.requestJSON(ctx, ch.OwnerID, http.MethodGet, endpoint, "", nil, &result); err != nil {
 		return err
 	}
 	if !result.OK {

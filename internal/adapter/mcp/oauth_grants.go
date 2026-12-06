@@ -124,7 +124,8 @@ func (o *OAuth) refresh(ctx context.Context, owner string, server settings.MCPSe
 	if grant.Token.Valid() {
 		return grant.Token, nil
 	}
-	token, err := grant.refreshToken(ctx, oauthHTTP(server.URL))
+	allowPrivate := o.allowsPrivate(ctx, owner)
+	token, err := grant.refreshToken(ctx, oauthHTTP(server.URL, allowPrivate))
 	if err != nil {
 		return o.refreshFailure(ctx, owner, server, previous, err)
 	}

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -13,7 +14,9 @@ import (
 
 	"github.com/OXeu/shinona/internal/adapter/e2b"
 	"github.com/OXeu/shinona/internal/adapter/httpauth"
+	"github.com/OXeu/shinona/internal/adapter/oidc"
 	"github.com/OXeu/shinona/internal/adapter/rest"
+	"github.com/OXeu/shinona/internal/auth"
 	"github.com/OXeu/shinona/internal/run"
 	"github.com/OXeu/shinona/internal/sandbox"
 	"github.com/OXeu/shinona/internal/settings"
@@ -40,12 +43,13 @@ type instanceSettings struct {
 }
 
 type runtimeConfig struct {
-	revision  int64
-	overrides settings.Values
-	values    settings.Values
-	auth      httpauth.Config
-	e2b       run.Target
-	ssh       run.Target
+	revision          int64
+	overrides         settings.Values
+	values            settings.Values
+	auth              httpauth.Config
+	e2b               run.Target
+	ssh               run.Target
+	allowAdminPrivate bool
 }
 
 var _ rest.InstanceSettings = (*instanceSettings)(nil)
@@ -83,6 +87,11 @@ func (r *instanceSettings) initialize(ctx context.Context) error {
 
 func (r *instanceSettings) prepare(ctx context.Context, overrides settings.Values, previous *runtimeConfig) (*runtimeConfig, error) {
 	values := settings.Effective(r.defaults, overrides)
+	allowAdminPrivate, err := allowAdminPrivateEndpoints(values)
+	if err != nil {
+		return nil, err
+	}
+	values[settings.AllowAdminPrivateEndpoints] = strconv.FormatBool(allowAdminPrivate)
 	e2bDefaults, err := e2bSandboxDefaults(values)
 	if err != nil {
 		return nil, err
@@ -110,10 +119,11 @@ func (r *instanceSettings) prepare(ctx context.Context, overrides settings.Value
 		}
 	}
 	var oauth httpauth.OAuthProvider
-	if previous != nil && sameSettings(previous.values, values, settings.OAuthIssuer, settings.OAuthClientID, settings.OAuthSecret) {
+	if previous != nil && sameSettings(previous.values, values, settings.OAuthIssuer, settings.OAuthClientID, settings.OAuthSecret,
+		settings.AllowAdminPrivateEndpoints) {
 		oauth = previous.auth.OAuth
 	} else {
-		oauth, err = oauthProvider(ctx, values, r.origin)
+		oauth, err = oauthProvider(ctx, values, r.origin, allowAdminPrivate)
 		if err != nil {
 			return nil, err
 		}
@@ -123,7 +133,47 @@ func (r *instanceSettings) prepare(ctx context.Context, overrides settings.Value
 	}, "\x00")))
 	authConfig := httpauth.Config{OAuth: oauth, Secure: r.origin.Scheme == "https",
 		FlowVersion: hex.EncodeToString(fingerprint[:])}
-	return &runtimeConfig{overrides: overrides, values: values, e2b: e2bTarget, ssh: sshTarget, auth: authConfig}, nil
+	return &runtimeConfig{overrides: overrides, values: values, e2b: e2bTarget, ssh: sshTarget, auth: authConfig,
+		allowAdminPrivate: allowAdminPrivate}, nil
+}
+
+func allowAdminPrivateEndpoints(values settings.Values) (bool, error) {
+	value := strings.TrimSpace(values[settings.AllowAdminPrivateEndpoints])
+	if value == "" {
+		return false, nil
+	}
+	allowPrivate, err := strconv.ParseBool(value)
+	if err != nil {
+		return false, settings.Invalid("INVALID_SETTING_VALUE", "allow admin private endpoints must be a boolean")
+	}
+	return allowPrivate, nil
+}
+
+func oauthProvider(ctx context.Context, values settings.Values, origin *url.URL, allowPrivate bool) (httpauth.OAuthProvider, error) {
+	issuer, id, secret := values[settings.OAuthIssuer], values[settings.OAuthClientID], values[settings.OAuthSecret]
+	if issuer == "" && id == "" && secret == "" {
+		return nil, nil
+	}
+	if issuer == "" || id == "" || secret == "" {
+		return nil, settings.Invalid("MISSING_OAUTH_CONFIG", "OAuth requires an issuer, client ID, and client secret")
+	}
+	if err := auth.ValidateOIDCIssuer(issuer); err != nil {
+		return nil, settings.Invalid("INVALID_OAUTH_ISSUER", err.Error())
+	}
+	discovery, stop := context.WithTimeout(ctx, 8*time.Second)
+	defer stop()
+	callback := origin.String() + "/auth/oauth/callback"
+	var provider *oidc.Provider
+	var err error
+	if allowPrivate {
+		provider, err = oidc.NewAllowingPrivate(discovery, issuer, id, secret, callback)
+	} else {
+		provider, err = oidc.New(discovery, issuer, id, secret, callback)
+	}
+	if err != nil {
+		return nil, settings.Invalid("OAUTH_DISCOVERY_FAILED", "could not discover the OAuth issuer")
+	}
+	return provider, nil
 }
 
 func sameSettings(a, b settings.Values, keys ...settings.Key) bool {
@@ -188,6 +238,10 @@ func (r *instanceSettings) Mode() string { return r.Resolve("").Name }
 func (r *instanceSettings) Host() string { return r.origin.Host }
 
 func (r *instanceSettings) Auth() httpauth.Config { return r.ensureFresh().auth }
+
+func (r *instanceSettings) AllowAdminPrivateEndpoints() bool {
+	return r.ensureFresh().allowAdminPrivate
+}
 
 func (r *instanceSettings) Fields() []settings.Field {
 	config := r.ensureFresh()

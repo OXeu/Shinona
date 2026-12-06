@@ -35,6 +35,8 @@ const (
 	SSHKeyPath         Key = "sshKeyPath"
 	SSHHostFingerprint Key = "sshHostFingerprint"
 	SSHTemplate        Key = "sshTemplate"
+
+	AllowAdminPrivateEndpoints Key = "allowAdminPrivateEndpoints"
 )
 
 const (
@@ -75,6 +77,7 @@ var definitions = []definition{
 	{key: SSHKeyPath, env: "SHINONA_SSH_KEY_PATH"},
 	{key: SSHHostFingerprint, env: "SHINONA_SSH_HOST_FINGERPRINT"},
 	{key: SSHTemplate, env: "SHINONA_SSH_TEMPLATE", fallback: DefaultSSHImage},
+	{key: AllowAdminPrivateEndpoints, env: "SHINONA_ALLOW_ADMIN_PRIVATE_ENDPOINTS", fallback: "false"},
 }
 
 type Values map[Key]string

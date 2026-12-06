@@ -65,7 +65,7 @@ func (s *Service) CreateChannel(ctx context.Context, owner string, input CreateC
 		ID: uuid.New().String(), OwnerID: owner, Name: input.Name, Kind: input.Kind, Endpoint: input.Endpoint,
 		Secret: input.Secret, Target: input.Target, Enabled: input.Enabled,
 	}
-	if err := s.validateChannel(&ch); err != nil {
+	if err := s.validateChannel(ctx, &ch); err != nil {
 		return pinagent.NotificationChannel{}, err
 	}
 	saved, err := s.Channels.CreateNotificationChannel(ctx, ch)
@@ -86,7 +86,7 @@ func (s *Service) UpdateChannel(
 		return pinagent.NotificationChannel{}, err
 	}
 	updated := input.apply(ch)
-	if err := s.validateChannel(&updated); err != nil {
+	if err := s.validateChannel(ctx, &updated); err != nil {
 		return pinagent.NotificationChannel{}, err
 	}
 	if err := requireFreshSecret(ch, updated, input.Secret); err != nil {
@@ -130,7 +130,7 @@ func (input UpdateChannelInput) apply(ch pinagent.NotificationChannel) pinagent.
 	return ch
 }
 
-func (s *Service) validateChannel(ch *pinagent.NotificationChannel) error {
+func (s *Service) validateChannel(ctx context.Context, ch *pinagent.NotificationChannel) error {
 	ch.Name = strings.TrimSpace(ch.Name)
 	if ch.Name == "" || !utf8.ValidString(ch.Name) || utf8.RuneCountInString(ch.Name) > 80 {
 		return fmt.Errorf("%w: channel name must contain 1 to 80 characters", pinagent.ErrInvalid)
@@ -148,7 +148,7 @@ func (s *Service) validateChannel(ch *pinagent.NotificationChannel) error {
 	default:
 		return fmt.Errorf("%w: unknown notification channel kind", pinagent.ErrInvalid)
 	}
-	endpoint, err := s.endpointURL(ch.Kind, ch.Endpoint)
+	endpoint, err := s.endpointURL(ctx, ch.OwnerID, ch.Kind, ch.Endpoint)
 	if err != nil {
 		return err
 	}
@@ -168,12 +168,12 @@ func validTelegramToken(secret string) bool {
 	return secret != "" && strings.Trim(secret, tokenCharacters) == ""
 }
 
-func (s *Service) endpointURL(kind, raw string) (*url.URL, error) {
+func (s *Service) endpointURL(ctx context.Context, owner, kind, raw string) (*url.URL, error) {
 	target, err := canonicalEndpoint(kind, raw)
 	if err != nil {
 		return nil, err
 	}
-	if s.AllowPrivateEndpoints {
+	if s.allowsPrivate(ctx, owner) {
 		return target, nil
 	}
 	if kind == kindSMTP {
@@ -181,11 +181,11 @@ func (s *Service) endpointURL(kind, raw string) (*url.URL, error) {
 			return nil, fmt.Errorf("%w: %w", pinagent.ErrInvalid, err)
 		}
 	} else {
-		if target.Scheme != "https" {
-			return nil, fmt.Errorf("%w: notification endpoint must use HTTPS", pinagent.ErrInvalid)
-		}
 		if err := httpclient.CheckEndpoint(target.String()); err != nil {
 			return nil, fmt.Errorf("%w: %w", pinagent.ErrInvalid, err)
+		}
+		if target.Scheme != "https" {
+			return nil, fmt.Errorf("%w: notification endpoint must use HTTPS", pinagent.ErrInvalid)
 		}
 	}
 	return target, nil

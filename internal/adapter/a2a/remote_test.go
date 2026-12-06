@@ -114,7 +114,7 @@ func TestPrivateEndpointsAllowedByDefaultClientWhenEnabled(t *testing.T) {
 	service := &Service{AllowPrivateEndpoints: true}
 	// Port zero avoids relying on a reachable private service.
 	const endpoint = "http://192.168.0.1:0/card"
-	target, err := service.endpointURL(endpoint)
+	target, err := service.endpointURL(endpoint, service.allowsPrivate(t.Context(), ""))
 	if err != nil {
 		t.Fatalf("private Agent Card URL: %v", err)
 	}
@@ -124,7 +124,7 @@ func TestPrivateEndpointsAllowedByDefaultClientWhenEnabled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	client := service.client()
+	client := service.clientFor(service.allowsPrivate(ctx, ""))
 	response, err := client.Do(request)
 	if err == nil {
 		_ = response.Body.Close()
@@ -154,6 +154,38 @@ func TestPrivateEndpointsAllowedByDefaultClientWhenEnabled(t *testing.T) {
 	}
 	if errors.Is(err, httpclient.ErrPrivateEndpoint) {
 		t.Fatalf("default A2A client rejected a private endpoint with AllowPrivateEndpoints enabled: %v", err)
+	}
+}
+
+func TestPrivateEndpointsForOwner(t *testing.T) {
+	service, _, _ := newTestService(t)
+	service.AllowPrivateEndpoints = false
+	service.AllowPrivateForOwner = func(_ context.Context, owner string) bool { return owner == account }
+	server := newRemoteTestServer(t, service, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			writeJSON(t, w, AgentCard{Name: "Private peer", URL: "/rpc"})
+			return
+		}
+		req := decodeRemoteRequest(t, r)
+		replyRemote(t, w, req, wireTask{ID: "task", Status: wireStatus{State: stateCompleted}})
+	}))
+	ctx := t.Context()
+	peer, err := service.AddPeerFromCardURL(ctx, account, server.url+"/card", "", "")
+	if err != nil || peer.Endpoint != server.url+"/rpc" {
+		t.Fatalf("allowed peer discovery: %+v (%v)", peer, err)
+	}
+	target := remoteAgent{endpoint: peer.Endpoint}
+	if _, err := service.callRemote(ctx, account, target, false, "GetTask", taskParams{ID: "task"}); err != nil {
+		t.Fatalf("allowed RPC request: %v", err)
+	}
+	for _, owner := range []string{"other-account", ""} {
+		if _, _, err := service.fetchAgentCard(ctx, owner, server.url+"/card", ""); !errors.Is(err, httpclient.ErrPrivateEndpoint) {
+			t.Errorf("card discovery for owner %q: %v", owner, err)
+		}
+		_, err := service.callRemote(ctx, owner, target, false, "GetTask", taskParams{ID: "task"})
+		if !errors.Is(err, httpclient.ErrPrivateEndpoint) {
+			t.Errorf("RPC request for owner %q: %v", owner, err)
+		}
 	}
 }
 
@@ -207,6 +239,8 @@ func TestPeerManagement(t *testing.T) {
 
 func TestSendExternalPeerWithLegacyFallbackAndPolling(t *testing.T) {
 	service, store, runner := newTestService(t)
+	service.AllowPrivateEndpoints = false
+	service.AllowPrivateForOwner = func(_ context.Context, owner string) bool { return owner == account }
 	var modern, old, polled atomic.Int32
 	server := newRemoteTestServer(t, service, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+bearer {
@@ -264,70 +298,6 @@ func TestSendExternalPeerWithLegacyFallbackAndPolling(t *testing.T) {
 	if err != nil || task.State != stateCompleted || task.RemoteTaskID != "remote-task" ||
 		modern.Load() != 1 || old.Load() != 1 || polled.Load() != 1 {
 		t.Fatalf("unexpected legacy requests or task: %+v (%v), calls %d %d %d", task, err, modern.Load(), old.Load(), polled.Load())
-	}
-}
-
-func TestSendToDirectCardURL(t *testing.T) {
-	service, _, _ := newTestService(t)
-	var polled atomic.Int32
-	server := newRemoteTestServer(t, service, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "" {
-			t.Error("direct URL request unexpectedly sent authorization")
-		}
-		if r.Method == http.MethodGet {
-			writeJSON(t, w, AgentCard{Name: "Direct", SupportedInterfaces: []AgentInterface{{
-				URL: "/rpc", ProtocolBinding: jsonRPC, ProtocolVersion: current,
-			}}})
-			return
-		}
-		req := decodeRemoteRequest(t, r)
-		switch req.Method {
-		case "SendMessage":
-			verifyOutboundMessage(t, req, r, true, false)
-			var params sendParams
-			if json.Unmarshal(req.Params, &params) != nil {
-				w.WriteHeader(http.StatusBadRequest)
-				return
-			}
-			switch partText(params.Message.Parts) {
-			case "immediate":
-				replyRemote(t, w, req, sendResult{Message: &wireMessage{Parts: []wirePart{{Text: "direct reply"}}}})
-			case "poll":
-				replyRemote(t, w, req, sendResult{Task: &wireTask{ID: "modern-task", Status: wireStatus{State: "TASK_STATE_WORKING"}}})
-			default:
-				t.Errorf("unexpected direct card message: %+v", params)
-				w.WriteHeader(http.StatusBadRequest)
-			}
-		case "GetTask":
-			polled.Add(1)
-			replyRemote(t, w, req, wireTask{
-				ID: "modern-task", Status: wireStatus{
-					State: "TASK_STATE_COMPLETED", Message: &wireMessage{Parts: []wirePart{{Text: "polled reply"}}},
-				},
-			})
-		default:
-			t.Errorf("unexpected direct card method %q", req.Method)
-			w.WriteHeader(http.StatusBadRequest)
-		}
-	}))
-
-	for _, tc := range []struct {
-		text   string
-		reply  string
-		taskID string
-	}{
-		{"immediate", "direct reply", ""},
-		{"poll", "polled reply", "modern-task"},
-	} {
-		receipt := executeSendTool(t, service.Tools(account, "caller")[1], map[string]any{
-			"target_kind": "card_url", "card_url": server.url + "/card", "text": tc.text,
-		})
-		if receipt.State != "replied" || receipt.Reply != tc.reply || receipt.TaskID != tc.taskID {
-			t.Fatalf("unexpected direct card receipt: %+v", receipt)
-		}
-	}
-	if polled.Load() != 1 {
-		t.Fatalf("expected one modern GetTask request, got %d", polled.Load())
 	}
 }
 

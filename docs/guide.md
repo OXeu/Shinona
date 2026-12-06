@@ -66,10 +66,15 @@ Set the listen address with `SHINONA_ADDR`, the database with `SHINONA_DATABASE`
 
 OIDC sign-in limits are per IPv4 address or IPv6 /64 network. If you run Shinona behind a reverse proxy, set `SHINONA_TRUSTED_PROXIES` to the proxy's CIDR range and have the proxy append the client address to `X-Forwarded-For`.
 
-**Sandbox** and **Shinona SSO** configure the instance. These settings use saved instance overrides first, then the startup environment,
-then built-in defaults. **Use startup value** removes an individual override. A validated instance change takes effect in the saving
+**Sandbox**, **Shinona SSO**, and **Network** configure the instance. These settings use saved instance overrides first, then the
+startup environment, then built-in defaults. **Use startup value** removes an individual override. A validated instance change takes effect in the saving
 process immediately. Other Shinona instances sharing the database check the saved revision on their next settings access after a
 five-second cache TTL. Concurrent requests can keep using the current configuration while a refresh is in progress.
+
+In self-hosted deployments, **Settings → Network** lets operators allow active super administrator accounts to connect to
+private and local network endpoints for **MCP servers**, **Model**, personal **SSH servers**, **OIDC**, and **Pin Agent** integrations.
+The startup setting is `SHINONA_ALLOW_ADMIN_PRIVATE_ENDPOINTS`, which defaults to `false`. Regular accounts remain restricted
+to public network addresses under this setting; existing explicit model and SSH endpoint allowlists are unaffected.
 
 Each account configures its own **Model** and **MCP servers**. Those endpoints use public network addresses by default. An operator can allow specific private model endpoints by listing their HTTPS origins in `SHINONA_TRUSTED_MODEL_ORIGINS`. After upgrading from shared settings, enter the model and MCP settings for each account.
 
@@ -302,7 +307,10 @@ provider and template for future provisioning. If the effective provider or temp
 
 ## Pin Agent integrations
 
-Shinona connects to remote A2A Agent Cards and JSON-RPC endpoints on public network addresses. In trusted deployments that embed the A2A adapter, setting `AllowPrivateEndpoints` explicitly permits private addresses, including non-loopback private networks, at URL validation and when dialing through the adapter's default HTTP client.
+By default, Shinona connects to remote A2A Agent Cards and JSON-RPC endpoints on public network addresses. Active super
+administrators can use private endpoints when the operator enables the option under [Settings → Network](#settings).
+In trusted deployments that embed the A2A adapter, setting `AllowPrivateEndpoints` explicitly permits private addresses,
+including non-loopback private networks, at URL validation and when dialing through the adapter's default HTTP client.
 
 Rotating a webhook replaces the URL token and, when configured, its bearer or signing secret in one atomic update. If persistence fails, the previous URL and secret remain valid. Trigger bodies larger than 256 KiB return HTTP 413. The body limit uses the underlying HTTP response writer so the server closes an over-limit HTTP/1.x connection even when middleware wraps that writer.
 

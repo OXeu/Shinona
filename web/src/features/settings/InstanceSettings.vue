@@ -8,7 +8,8 @@ import { notify } from '../../shared/notifications'
 import UiChoiceDropdown from '../../shared/ui/UiChoiceDropdown.vue'
 import UiDisclosure from '../../shared/ui/UiDisclosure.vue'
 import UiIcon from '../../shared/ui/UiIcon.vue'
-import { UiBox, UiButton, UiForm, UiSection, UiSubheading } from '../../shared/ui/elements'
+import UiSwitch from '../../shared/ui/UiSwitch.vue'
+import { UiBox, UiButton, UiForm, UiInline, UiSection, UiSubheading } from '../../shared/ui/elements'
 import InstanceSettingField from './InstanceSettingField.vue'
 import McpManager from './McpManager.vue'
 import type { McpSettings } from './mcpSettingsApi'
@@ -28,6 +29,7 @@ const groups: Partial<Record<string, { label: MessageKey; fields: Record<string,
   oauth: { label: 'auth.oauth', fields: {
     oauthIssuer: 'settings.issuer', oauthClientId: 'settings.clientId', oauthClientSecret: 'settings.clientSecret',
   } },
+  network: { label: 'settings.network', fields: {} },
 }
 const e2bFields: Record<string, MessageKey> = {
   e2bApiKey: 'settings.e2bKey', e2bTemplate: 'settings.e2bTemplate', e2bBaseUrl: 'settings.e2bBaseUrl',
@@ -58,6 +60,14 @@ const timeoutOptions = computed(() => [
 ])
 const modelsField = computed(() => props.fields.find((field) => field.key === 'modelId'))
 const selectedModel = computed(() => drafts.modelId === undefined ? modelsField.value?.value ?? '' : drafts.modelId ?? '')
+const allowAdminPrivateField = computed(() => props.fields.find((field) => field.key === 'allowAdminPrivateEndpoints'))
+const allowAdminPrivatePendingReset = computed(() => drafts.allowAdminPrivateEndpoints === null)
+const allowAdminPrivate = computed(() =>
+  (drafts.allowAdminPrivateEndpoints ?? allowAdminPrivateField.value?.value) === 'true',
+)
+const showNetworkReset = computed(() =>
+  Boolean(allowAdminPrivateField.value?.overridden) && !allowAdminPrivatePendingReset.value,
+)
 const fetching = ref(false)
 const fetched = ref<{ value: string; label: string }[]>([])
 const fetchRequest = new AbortController()
@@ -75,6 +85,14 @@ function updateDraft(key: string, next: string | null | undefined) {
 
 function edit(field: SettingField, next: string) {
   updateDraft(field.key, next === (field.value ?? '') ? undefined : next)
+}
+
+function toggleAllowAdminPrivate(next: boolean) {
+  if (allowAdminPrivateField.value) edit(allowAdminPrivateField.value, next ? 'true' : 'false')
+}
+
+function resetAllowAdminPrivate() {
+  updateDraft('allowAdminPrivateEndpoints', null)
 }
 
 async function fetchModels() {
@@ -202,6 +220,33 @@ function save() {
           </UiButton>
         </UiBox>
       </UiBox>
+      <UiBox
+        v-if="section === 'network' && allowAdminPrivateField"
+        class="settings-field network-setting"
+        :data-reset-pending="allowAdminPrivatePendingReset || undefined"
+      >
+        <UiSwitch
+          class="network-switch"
+          :model-value="allowAdminPrivate"
+          :label="t('settings.allowAdminPrivateEndpoints')"
+          :description="t('settings.allowAdminPrivateEndpointsDescription')"
+          :disabled="saving || fetching"
+          @update:model-value="toggleAllowAdminPrivate"
+        />
+        <UiBox v-if="showNetworkReset || allowAdminPrivatePendingReset" class="settings-input-actions network-setting-actions">
+          <UiButton
+            v-if="showNetworkReset"
+            class="secondary-button"
+            :disabled="saving || fetching"
+            @click="resetAllowAdminPrivate"
+          >
+            {{ t('settings.useStartup') }}
+          </UiButton>
+          <UiInline v-if="allowAdminPrivatePendingReset" class="settings-card-description">
+            {{ t('settings.startupPending') }}
+          </UiInline>
+        </UiBox>
+      </UiBox>
       <UiBox class="form-actions">
         <UiButton type="submit" :disabled="!dirty || saving || fetching">{{ t(saving ? 'settings.saving' : 'settings.save') }}</UiButton>
       </UiBox>
@@ -215,4 +260,10 @@ function save() {
 :deep(.settings-field .settings-input-actions > .secondary-button) { margin-block-start: 6px; }
 .connection-details :deep(summary) { display: flex; align-items: center; gap: 4px; color: var(--muted); padding-block: 6px; }
 .connection-details[open] :deep(summary .ui-icon) { transform: rotate(90deg); }
+.network-switch { margin-inline: -10px; width: calc(100% + 20px); border-radius: var(--radius-sm); }
+.network-switch :deep(.ui-switch-text) { gap: 4px; font-weight: 500; }
+.network-switch :deep(.ui-switch-description) { line-height: 1.5; }
+.network-setting[data-reset-pending] .network-switch :deep(.ui-switch-track) { opacity: 0.6; }
+.network-setting-actions { align-items: center; margin-block-start: 6px; }
+.network-setting-actions > .secondary-button { margin-block-start: 0; }
 </style>

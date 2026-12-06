@@ -34,6 +34,7 @@ type Service struct {
 	Origin                func() string
 	EnableLongPoll        bool
 	AllowPrivateEndpoints bool
+	AllowPrivateForOwner  func(context.Context, string) bool
 	TelegramBaseURL       string
 	FeishuBaseURL         string
 	SlackBaseURL          string
@@ -46,8 +47,9 @@ type Service struct {
 	mutations keylock.Locks[string]
 	polls     keylock.Locks[string]
 
-	clientOnce sync.Once
-	client     *http.Client
+	clientOnce    sync.Once
+	publicClient  *http.Client
+	privateClient *http.Client
 
 	watchMu  sync.Mutex
 	closed   bool
@@ -168,4 +170,8 @@ func (s *Service) Wait() {
 	s.closed = true
 	s.watchMu.Unlock()
 	s.watchers.Wait()
+}
+
+func (s *Service) allowsPrivate(ctx context.Context, owner string) bool {
+	return s.AllowPrivateEndpoints || (owner != "" && s.AllowPrivateForOwner != nil && s.AllowPrivateForOwner(ctx, owner))
 }

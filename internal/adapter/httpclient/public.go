@@ -50,6 +50,12 @@ func CheckEndpoint(raw string) error {
 	return CheckHost(target.Hostname())
 }
 
+// CheckURL validates the URL without applying a public-address policy.
+func CheckURL(raw string) error {
+	_, err := endpointURL(raw)
+	return err
+}
+
 func endpointURL(raw string) (*url.URL, error) {
 	target, err := url.Parse(raw)
 	if err != nil {
@@ -152,6 +158,11 @@ func httpsAuthority(u *url.URL) string {
 // PublicTransport optionally permits loopback for development adapters.
 func PublicTransport(timeout time.Duration, loopback bool) *http.Transport {
 	return directTransport(publicDialer(timeout, loopback))
+}
+
+// Direct returns a client using DirectTransport that does not follow redirects.
+func Direct() *http.Client {
+	return NoRedirectClient(&http.Client{Transport: DirectTransport(defaultDialTimeout)})
 }
 
 // DirectTransport dials public and private endpoints without a proxy.

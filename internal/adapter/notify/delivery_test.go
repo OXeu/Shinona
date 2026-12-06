@@ -238,3 +238,33 @@ func TestDispatchRecordsCanceledDelivery(t *testing.T) {
 		t.Fatalf("canceled channel state = %+v, %v", ch, err)
 	}
 }
+
+func TestWebhookPrivateEndpointsForOwner(t *testing.T) {
+	s, _ := testService(t)
+	s.AllowPrivateForOwner = func(_ context.Context, owner string) bool { return owner == testOwner }
+	var hits atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	ctx := t.Context()
+	input := CreateChannelInput{Name: "Private webhook", Kind: kindWebhook, Endpoint: server.URL, Enabled: true}
+	ch, err := s.CreateChannel(ctx, testOwner, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.post(ctx, ch, deliveryMessage{Title: "Test"}); err != nil {
+		t.Fatalf("allowed delivery: %v", err)
+	}
+	if _, err := s.CreateChannel(ctx, otherOwner, input); !errors.Is(err, httpclient.ErrPrivateEndpoint) {
+		t.Fatalf("disallowed creation: %v", err)
+	}
+	ch.OwnerID = otherOwner
+	if err := s.post(ctx, ch, deliveryMessage{Title: "Test"}); !errors.Is(err, httpclient.ErrPrivateEndpoint) {
+		t.Fatalf("disallowed delivery: %v", err)
+	}
+	if hits.Load() != 1 {
+		t.Fatalf("received %d deliveries, want 1", hits.Load())
+	}
+}

@@ -19,21 +19,21 @@ import (
 	"github.com/OXeu/shinona/internal/timing"
 )
 
-func discoverOAuth(ctx context.Context, server settings.MCPServer, redirect, metadataURL string) (oauthGrant, error) {
-	client := oauthHTTP(server.URL)
-	resourceURL, err := checkedOAuthURL(server.URL, isLoopbackURL(server.URL))
+func discoverOAuth(ctx context.Context, server settings.MCPServer, redirect, metadataURL string, allowPrivate bool) (oauthGrant, error) {
+	client := oauthHTTP(server.URL, allowPrivate)
+	local := isLoopbackURL(server.URL)
+	resourceURL, err := checkedOAuthURL(server.URL, local, allowPrivate)
 	if err != nil {
 		return oauthGrant{}, err
 	}
 	resourceLookup := timing.Start(ctx, "mcp_oauth_resource")
-	resource, scopes, err := protectedResource(ctx, client, resourceURL)
+	resource, scopes, err := protectedResource(ctx, client, resourceURL, allowPrivate)
 	resourceLookup()
 	if err != nil {
 		return oauthGrant{}, err
 	}
 	issuer := resource.AuthorizationServers[0]
-	local := isLoopbackURL(server.URL)
-	if _, err := checkedOAuthURL(issuer, local); err != nil {
+	if _, err := checkedOAuthURL(issuer, local, allowPrivate); err != nil {
 		return oauthGrant{}, err
 	}
 	issuerLookup := timing.Start(ctx, "mcp_oauth_issuer")
@@ -46,11 +46,11 @@ func discoverOAuth(ctx context.Context, server settings.MCPServer, redirect, met
 		return oauthGrant{}, errors.New("the authorization server must publish metadata and support PKCE S256")
 	}
 	for _, endpoint := range []string{metadata.AuthorizationEndpoint, metadata.TokenEndpoint} {
-		if _, err := checkedOAuthURL(endpoint, local); err != nil {
+		if _, err := checkedOAuthURL(endpoint, local, allowPrivate); err != nil {
 			return oauthGrant{}, err
 		}
 	}
-	clientID, secret, style, err := oauthClient(ctx, client, metadata, server.OAuth, redirect, metadataURL, local)
+	clientID, secret, style, err := oauthClient(ctx, client, metadata, server.OAuth, redirect, metadataURL, local, allowPrivate)
 	if err != nil {
 		return oauthGrant{}, err
 	}
@@ -66,7 +66,7 @@ func discoverOAuth(ctx context.Context, server settings.MCPServer, redirect, met
 }
 
 func oauthClient(ctx context.Context, client *http.Client, metadata *oauthex.AuthServerMeta,
-	configured *settings.MCPOAuthConfig, redirect, metadataURL string, local bool,
+	configured *settings.MCPOAuthConfig, redirect, metadataURL string, local, allowPrivate bool,
 ) (string, string, oauth2.AuthStyle, error) {
 	if configured != nil && configured.ClientID != "" {
 		return configuredOAuthClient(configured, metadata.TokenEndpointAuthMethodsSupported)
@@ -77,7 +77,7 @@ func oauthClient(ctx context.Context, client *http.Client, metadata *oauthex.Aut
 	if metadata.RegistrationEndpoint == "" {
 		return "", "", 0, ErrOAuthClientRequired
 	}
-	if _, err := checkedOAuthURL(metadata.RegistrationEndpoint, local); err != nil {
+	if _, err := checkedOAuthURL(metadata.RegistrationEndpoint, local, allowPrivate); err != nil {
 		return "", "", 0, err
 	}
 	grantTypes := []string{"authorization_code"}
@@ -128,7 +128,7 @@ func configuredOAuthClient(configured *settings.MCPOAuthConfig, methods []string
 	}
 }
 
-func protectedResource(ctx context.Context, client *http.Client, resource *url.URL,
+func protectedResource(ctx context.Context, client *http.Client, resource *url.URL, allowPrivate bool,
 ) (*oauthex.ProtectedResourceMetadata, []string, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
@@ -152,7 +152,7 @@ func protectedResource(ctx context.Context, client *http.Client, resource *url.U
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
-		if _, err := checkedOAuthURL(location.metadata, local); err != nil {
+		if _, err := checkedOAuthURL(location.metadata, local, allowPrivate); err != nil {
 			continue
 		}
 		metadata, err := oauthex.GetProtectedResourceMetadata(ctx, location.metadata, location.audience, client)
@@ -199,10 +199,16 @@ func isLoopbackURL(raw string) bool {
 	return err == nil && httpclient.IsLoopbackHost(u.Hostname())
 }
 
-func checkedOAuthURL(raw string, local bool) (*url.URL, error) {
+func checkedOAuthURL(raw string, local, allowPrivate bool) (*url.URL, error) {
 	u, err := url.Parse(raw)
 	if err != nil || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
 		return nil, errors.New("invalid MCP OAuth URL")
+	}
+	if allowPrivate {
+		if u.Scheme != "https" && u.Scheme != "http" {
+			return nil, errors.New("invalid MCP OAuth URL")
+		}
+		return u, nil
 	}
 	loopback := httpclient.IsLoopbackHost(u.Hostname())
 	localHTTP := u.Scheme == "http" && local && loopback
@@ -212,8 +218,13 @@ func checkedOAuthURL(raw string, local bool) (*url.URL, error) {
 	return u, nil
 }
 
-func oauthHTTP(resource string) *http.Client {
-	transport := httpclient.PublicTransport(5*time.Second, isLoopbackURL(resource))
+func oauthHTTP(resource string, allowPrivate bool) *http.Client {
+	var transport *http.Transport
+	if allowPrivate {
+		transport = httpclient.DirectTransport(5 * time.Second)
+	} else {
+		transport = httpclient.PublicTransport(5*time.Second, isLoopbackURL(resource))
+	}
 	transport.DisableKeepAlives = true
 	return httpclient.NoRedirectClient(&http.Client{Transport: transport, Timeout: 7 * time.Second})
 }

@@ -81,6 +81,7 @@ func (r *runtime) pinAgentServices(ctx context.Context, store *sqlstore.PinAgent
 	agents := &a2a.Service{
 		Agents: store, Peers: store, Tasks: store, Targets: store, Runner: runs,
 		Origin: r.origin.String, Lifetime: ctx, Logger: logger,
+		AllowPrivateForOwner: r.allowPrivateEndpoints,
 	}
 	hooks := &webhook.Service{
 		Agents: store, Webhooks: store, Submitter: runs, Origin: r.webhookOrigin.String, Logger: logger,
@@ -88,11 +89,13 @@ func (r *runtime) pinAgentServices(ctx context.Context, store *sqlstore.PinAgent
 	chat := &chatops.Service{
 		Agents: store, Channels: store, Runner: runs, Origin: r.webhookOrigin.String,
 		EnableLongPoll: r.pinSettings.enableLongPoll, Lifetime: ctx, Logger: logger,
+		AllowPrivateForOwner: r.allowPrivateEndpoints,
 	}
 	notifications := &notify.Service{
 		Agents: store, Channels: store, Notifications: store, WebPush: store, Origin: r.origin.String,
 		VAPIDPublicKey: r.pinSettings.vapidPublicKey, VAPIDPrivateKey: r.pinSettings.vapidPrivateKey,
-		VAPIDSubject: r.pinSettings.vapidSubject,
+		VAPIDSubject:         r.pinSettings.vapidSubject,
+		AllowPrivateForOwner: r.allowPrivateEndpoints,
 	}
 	schedules := &schedule.Service{
 		Agents: store, Schedules: store, Runs: store, Runner: runs, Artifacts: runs, Notifier: scheduleNotifier{notifications},

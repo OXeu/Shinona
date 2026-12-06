@@ -64,7 +64,7 @@ func (s *Service) UpdatePeer(
 }
 
 func (s *Service) refreshPeer(ctx context.Context, peer *pinagent.A2APeer) error {
-	card, endpoint, err := s.FetchAgentCard(ctx, peer.CardURL, peer.AuthToken)
+	card, endpoint, err := s.fetchAgentCard(ctx, peer.OwnerID, peer.CardURL, peer.AuthToken)
 	if err != nil {
 		return err
 	}

@@ -22,12 +22,10 @@ import (
 	"github.com/OXeu/shinona/internal/adapter/e2b"
 	"github.com/OXeu/shinona/internal/adapter/httpauth"
 	"github.com/OXeu/shinona/internal/adapter/notify"
-	"github.com/OXeu/shinona/internal/adapter/oidc"
 	"github.com/OXeu/shinona/internal/adapter/preview"
 	"github.com/OXeu/shinona/internal/adapter/rest"
 	"github.com/OXeu/shinona/internal/adapter/sqlstore"
 	"github.com/OXeu/shinona/internal/adapter/sshsandbox"
-	"github.com/OXeu/shinona/internal/auth"
 	"github.com/OXeu/shinona/internal/run"
 	"github.com/OXeu/shinona/internal/sandbox"
 	"github.com/OXeu/shinona/internal/settings"
@@ -362,26 +360,6 @@ func parseOrigin(value, variable string) (*url.URL, error) {
 		return nil, fmt.Errorf("%s %s", variable, requirement)
 	}
 	return origin, nil
-}
-
-func oauthProvider(ctx context.Context, values settings.Values, origin *url.URL) (httpauth.OAuthProvider, error) {
-	issuer, id, secret := values[settings.OAuthIssuer], values[settings.OAuthClientID], values[settings.OAuthSecret]
-	if issuer == "" && id == "" && secret == "" {
-		return nil, nil
-	}
-	if issuer == "" || id == "" || secret == "" {
-		return nil, settings.Invalid("MISSING_OAUTH_CONFIG", "OAuth requires an issuer, client ID, and client secret")
-	}
-	if err := auth.ValidateOIDCIssuer(issuer); err != nil {
-		return nil, settings.Invalid("INVALID_OAUTH_ISSUER", err.Error())
-	}
-	discovery, stop := context.WithTimeout(ctx, 8*time.Second)
-	defer stop()
-	provider, err := oidc.New(discovery, issuer, id, secret, origin.String()+"/auth/oauth/callback")
-	if err != nil {
-		return nil, settings.Invalid("OAUTH_DISCOVERY_FAILED", "could not discover the OAuth issuer")
-	}
-	return provider, nil
 }
 
 func listenAddress(environment environment) (string, error) {

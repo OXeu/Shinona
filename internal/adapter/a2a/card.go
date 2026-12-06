@@ -94,7 +94,12 @@ func BuildAgentCard(origin string, agent pinagent.Agent) AgentCard {
 }
 
 func (s *Service) FetchAgentCard(ctx context.Context, cardURL, authToken string) (AgentCard, string, error) {
-	base, err := s.endpointURL(strings.TrimSpace(cardURL))
+	return s.fetchAgentCard(ctx, "", cardURL, authToken)
+}
+
+func (s *Service) fetchAgentCard(ctx context.Context, owner, cardURL, authToken string) (AgentCard, string, error) {
+	allowPrivate := s.allowsPrivate(ctx, owner)
+	base, err := s.endpointURL(strings.TrimSpace(cardURL), allowPrivate)
 	if err != nil {
 		return AgentCard{}, "", fmt.Errorf("agent card URL: %w", err)
 	}
@@ -105,7 +110,7 @@ func (s *Service) FetchAgentCard(ctx context.Context, cardURL, authToken string)
 		return AgentCard{}, "", fmt.Errorf("create agent card request: %w", err)
 	}
 	var card AgentCard
-	if err := s.readRemoteJSON(req, authToken, cardBodyLimit, &card); err != nil {
+	if err := s.readRemoteJSON(req, allowPrivate, authToken, cardBodyLimit, &card); err != nil {
 		return AgentCard{}, "", fmt.Errorf("fetch agent card: %w", err)
 	}
 	address := card.rpcEndpoint()
@@ -116,7 +121,7 @@ func (s *Service) FetchAgentCard(ctx context.Context, cardURL, authToken string)
 	if err != nil {
 		return AgentCard{}, "", fmt.Errorf("%w: malformed agent endpoint", pinagent.ErrInvalid)
 	}
-	endpoint, err := s.endpointURL(resolved.String())
+	endpoint, err := s.endpointURL(resolved.String(), allowPrivate)
 	if err != nil {
 		return AgentCard{}, "", fmt.Errorf("agent endpoint: %w", err)
 	}
@@ -158,13 +163,13 @@ func isJSONRPC(binding string) bool {
 	return strings.EqualFold(strings.ReplaceAll(strings.TrimSpace(binding), "-", ""), jsonRPC)
 }
 
-func (s *Service) endpointURL(raw string) (*url.URL, error) {
+func (s *Service) endpointURL(raw string, allowPrivate bool) (*url.URL, error) {
 	target, err := url.Parse(raw)
 	if err != nil || target.Hostname() == "" || target.User != nil ||
 		(target.Scheme != "https" && target.Scheme != "http") {
 		return nil, fmt.Errorf("%w: %w", pinagent.ErrInvalid, httpclient.ErrInvalidEndpoint)
 	}
-	if !s.AllowPrivateEndpoints {
+	if !allowPrivate {
 		if err := httpclient.CheckEndpoint(raw); err != nil {
 			return nil, fmt.Errorf("%w: %w", pinagent.ErrInvalid, err)
 		}

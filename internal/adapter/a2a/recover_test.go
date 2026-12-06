@@ -187,6 +187,8 @@ func TestRecoverExternalOutboundTasks(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			service, store, runner := newTestService(t)
+			service.AllowPrivateEndpoints = false
+			service.AllowPrivateForOwner = func(_ context.Context, owner string) bool { return owner == account }
 			requests := make(chan string, 10)
 			var polls atomic.Int32
 			server := newRemoteTestServer(t, service, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

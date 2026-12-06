@@ -122,13 +122,13 @@ func (s *Service) sendExternal(
 	if err != nil {
 		return SendReceipt{}, err
 	}
-	id, outcome, old := s.sendRemote(ctx, target, task.ID, task.RequestText, md, req.Wait)
+	id, outcome, old := s.sendRemote(ctx, task.OwnerID, target, task.ID, task.RequestText, md, req.Wait)
 	task.RemoteTaskID = id
 	if outcome.state != "" {
 		return s.finishOutbound(ctx, task, outcome)
 	}
 	await := func(ctx context.Context) taskOutcome {
-		return s.pollRemote(ctx, target, id, old)
+		return s.pollRemote(ctx, task.OwnerID, target, id, old)
 	}
 	if req.Wait {
 		return s.finishOutbound(ctx, task, await(ctx))
@@ -156,7 +156,7 @@ func (s *Service) externalTarget(ctx context.Context, owner string, req SendRequ
 		return remoteAgent{endpoint: peer.Endpoint, token: peer.AuthToken}, peer.Name, nil
 	case "card_url":
 		cardURL := strings.TrimSpace(req.CardURL)
-		card, endpoint, err := s.FetchAgentCard(ctx, cardURL, "")
+		card, endpoint, err := s.fetchAgentCard(ctx, owner, cardURL, "")
 		if err != nil {
 			return remoteAgent{}, "", err
 		}

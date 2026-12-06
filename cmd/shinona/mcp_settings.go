@@ -16,9 +16,15 @@ import (
 )
 
 type mcpRuntime struct {
-	repo   settings.MCPRepository
-	oauth  *mcp.OAuth
-	client *http.Client
+	repo         settings.MCPRepository
+	oauth        *mcp.OAuth
+	client       *http.Client
+	directClient *http.Client
+	allowPrivate func(context.Context, string) bool
+}
+
+func (r *mcpRuntime) allowsPrivate(ctx context.Context, owner string) bool {
+	return owner != "" && r.allowPrivate != nil && r.allowPrivate(ctx, owner)
 }
 
 func (r *mcpRuntime) tools(ctx context.Context, owner string) (*mcp.Servers, error) {
@@ -26,7 +32,11 @@ func (r *mcpRuntime) tools(ctx context.Context, owner string) (*mcp.Servers, err
 	if err != nil {
 		return nil, err
 	}
-	return mcp.NewServers(servers, r.client, r.oauth), nil
+	client := r.client
+	if r.allowsPrivate(ctx, owner) && r.directClient != nil {
+		client = r.directClient
+	}
+	return mcp.NewServers(servers, client, r.oauth), nil
 }
 
 func (r *mcpRuntime) accountMCP(ctx context.Context, owner string) (settings.MCPConfig, error) {
@@ -43,7 +53,9 @@ func (r *mcpRuntime) lookupMCP(ctx context.Context, owner, name string) (setting
 	}
 	for _, server := range servers {
 		if server.Name == name {
-			// User OAuth discovery must not opt into loopback network access.
+			if r.allowsPrivate(ctx, owner) {
+				return server, httpclient.CheckURL(server.URL) == nil, nil
+			}
 			return server, httpclient.CheckEndpoint(server.URL) == nil, nil
 		}
 	}
@@ -83,8 +95,10 @@ func (r *mcpRuntime) SaveMCPServer(ctx context.Context, input settings.MCPServer
 		if err != nil {
 			return nil, err
 		}
-		if err := httpclient.CheckEndpoint(strings.TrimSpace(input.URL)); err != nil {
-			return nil, settings.Invalid("PRIVATE_ENDPOINT", err.Error())
+		if !r.allowsPrivate(ctx, auth.CurrentUser(ctx).ID) {
+			if err := httpclient.CheckEndpoint(strings.TrimSpace(input.URL)); err != nil {
+				return nil, settings.Invalid("PRIVATE_ENDPOINT", err.Error())
+			}
 		}
 		return next, nil
 	})

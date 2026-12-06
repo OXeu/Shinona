@@ -25,12 +25,12 @@ type remoteAgent struct {
 	token    string
 }
 
-func (s *Service) readRemoteJSON(req *http.Request, token string, limit int64, dst any) error {
+func (s *Service) readRemoteJSON(req *http.Request, allowPrivate bool, token string, limit int64, dst any) error {
 	req.Header.Set("Accept", "application/json")
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	resp, err := s.client().Do(req)
+	resp, err := s.clientFor(allowPrivate).Do(req)
 	if err != nil {
 		return remoteRequestError(req.Context(), err)
 	}
@@ -64,9 +64,10 @@ func remoteRequestError(ctx context.Context, err error) error {
 }
 
 func (s *Service) callRemote(
-	ctx context.Context, target remoteAgent, old bool, method string, params any,
+	ctx context.Context, owner string, target remoteAgent, old bool, method string, params any,
 ) (rpcResponse, error) {
-	endpoint, err := s.endpointURL(target.endpoint)
+	allowPrivate := s.allowsPrivate(ctx, owner)
+	endpoint, err := s.endpointURL(target.endpoint, allowPrivate)
 	if err != nil {
 		return rpcResponse{}, err
 	}
@@ -93,7 +94,7 @@ func (s *Service) callRemote(
 	}
 	req.Header.Set(a2aVersion, version)
 	var response rpcResponse
-	if err := s.readRemoteJSON(req, target.token, rpcBodyLimit, &response); err != nil {
+	if err := s.readRemoteJSON(req, allowPrivate, target.token, rpcBodyLimit, &response); err != nil {
 		return rpcResponse{}, err
 	}
 	var replyID string
@@ -108,14 +109,14 @@ func (s *Service) callRemote(
 }
 
 func (s *Service) sendRemote(
-	ctx context.Context, target remoteAgent, id, text string, md callMetadata, wait bool,
+	ctx context.Context, owner string, target remoteAgent, id, text string, md callMetadata, wait bool,
 ) (string, taskOutcome, bool) {
 	immediate := !wait
 	params := sendParams{
 		Message:       wireMessage{Role: "ROLE_USER", MessageID: id, Parts: []wirePart{textPart(text, false)}, Metadata: &md},
 		Configuration: sendConfig{ReturnImmediately: &immediate},
 	}
-	response, err := s.callRemote(ctx, target, false, "SendMessage", params)
+	response, err := s.callRemote(ctx, owner, target, false, "SendMessage", params)
 	if err != nil {
 		return "", remoteFailure(err), false
 	}
@@ -124,7 +125,7 @@ func (s *Service) sendRemote(
 		params.Message.Kind, params.Message.Role = "message", "user"
 		params.Message.Parts = []wirePart{textPart(text, true)}
 		params.Configuration = sendConfig{Blocking: &wait}
-		response, err = s.callRemote(ctx, target, true, "message/send", params)
+		response, err = s.callRemote(ctx, owner, target, true, "message/send", params)
 		if err != nil {
 			return "", remoteFailure(err), old
 		}
@@ -204,7 +205,7 @@ func remoteTaskOutcome(task wireTask) taskOutcome {
 	}
 }
 
-func (s *Service) pollRemote(ctx context.Context, target remoteAgent, id string, old bool) taskOutcome {
+func (s *Service) pollRemote(ctx context.Context, owner string, target remoteAgent, id string, old bool) taskOutcome {
 	ticker := time.NewTicker(pollInterval)
 	defer ticker.Stop()
 	method := "GetTask"
@@ -212,7 +213,7 @@ func (s *Service) pollRemote(ctx context.Context, target remoteAgent, id string,
 		method = "tasks/get"
 	}
 	for {
-		response, err := s.callRemote(ctx, target, old, method, taskParams{ID: id})
+		response, err := s.callRemote(ctx, owner, target, old, method, taskParams{ID: id})
 		if err != nil {
 			return remoteFailure(err)
 		}

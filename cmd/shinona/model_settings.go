@@ -22,19 +22,22 @@ import (
 const modelEndpointCacheSize = 128
 
 type modelRuntime struct {
-	repo    settings.ModelRepository
-	client  *http.Client
-	policy  httpclient.ModelPolicy
-	cache   *responsecache.Cache[string, modelEndpoint]
-	owners  keylock.Locks[string]
-	mcp     *mcpRuntime
-	plugins pigo.PluginToolSource
+	repo         settings.ModelRepository
+	client       *http.Client
+	directClient *http.Client
+	allowPrivate func(context.Context, string) bool
+	policy       httpclient.ModelPolicy
+	cache        *responsecache.Cache[string, modelEndpoint]
+	owners       keylock.Locks[string]
+	mcp          *mcpRuntime
+	plugins      pigo.PluginToolSource
 }
 
 type modelEndpoint struct {
-	base     string
-	key      string
-	endpoint *pigo.Endpoint
+	base         string
+	key          string
+	allowPrivate bool
+	endpoint     *pigo.Endpoint
 }
 
 func newModelRuntime(repo settings.ModelRepository, policy httpclient.ModelPolicy, mcpSettings *mcpRuntime) *modelRuntime {
@@ -42,6 +45,10 @@ func newModelRuntime(repo settings.ModelRepository, policy httpclient.ModelPolic
 		repo: repo, client: policy.Client(), policy: policy, mcp: mcpSettings,
 		cache: responsecache.New[string, modelEndpoint](modelEndpointCacheSize, modelEndpointCacheSize),
 	}
+}
+
+func (m *modelRuntime) allowsPrivate(ctx context.Context, owner string) bool {
+	return owner != "" && m.allowPrivate != nil && m.allowPrivate(ctx, owner)
 }
 
 func (m *modelRuntime) settings(ctx context.Context, owner string) (settings.Values, error) {
@@ -74,11 +81,12 @@ func (m *modelRuntime) load(ctx context.Context, owner string) (settings.Values,
 		return values, endpoint, err
 	}
 	base, key := values[settings.ModelBaseURL], values[settings.ModelAPIKey]
-	endpoint, err = m.endpoint(base, key)
+	allowPrivate := m.allowsPrivate(ctx, owner)
+	endpoint, err = m.endpoint(base, key, allowPrivate)
 	if err != nil {
 		return nil, nil, err
 	}
-	m.cache.Put(owner, modelEndpoint{base: base, key: key, endpoint: endpoint}, 1)
+	m.cache.Put(owner, modelEndpoint{base: base, key: key, allowPrivate: allowPrivate, endpoint: endpoint}, 1)
 	return values, endpoint, nil
 }
 
@@ -91,19 +99,29 @@ func (m *modelRuntime) loadCached(ctx context.Context, owner string) (settings.V
 	if base == "" {
 		return values, nil, true, nil
 	}
+	allowPrivate := m.allowsPrivate(ctx, owner)
 	cached, ok := m.cache.Get(owner)
-	if ok && cached.base == base && cached.key == key {
+	if ok && cached.base == base && cached.key == key && cached.allowPrivate == allowPrivate {
 		return values, cached.endpoint, true, nil
 	}
 	return values, nil, false, nil
 }
 
-func (m *modelRuntime) endpoint(base, key string) (*pigo.Endpoint, error) {
-	endpoint, err := pigo.NewEndpoint(base, key, m.client)
+func (m *modelRuntime) endpoint(base, key string, allowPrivate bool) (*pigo.Endpoint, error) {
+	client := m.client
+	if allowPrivate && m.directClient != nil {
+		client = m.directClient
+	}
+	endpoint, err := pigo.NewEndpoint(base, key, client)
 	if err != nil {
 		return nil, settings.Invalid("INVALID_MODEL_BASE_URL", err.Error())
 	}
-	if err := m.policy.CheckEndpoint(base); err != nil {
+	if allowPrivate {
+		err = httpclient.CheckURL(base)
+	} else {
+		err = m.policy.CheckEndpoint(base)
+	}
+	if err != nil {
 		return nil, settings.Invalid("PRIVATE_ENDPOINT", err.Error())
 	}
 	return endpoint, nil
@@ -139,7 +157,7 @@ func (m *modelRuntime) UpdateModelSettings(ctx context.Context, changes []settin
 		delete(next, settings.ModelAPIKey)
 	}
 	if base != "" {
-		if _, err := m.endpoint(base, next[settings.ModelAPIKey]); err != nil {
+		if _, err := m.endpoint(base, next[settings.ModelAPIKey], m.allowsPrivate(ctx, owner)); err != nil {
 			return nil, err
 		}
 	}
@@ -171,7 +189,7 @@ func (m *modelRuntime) validateAgent(ctx context.Context, owner string) error {
 		return err
 	}
 	if !found {
-		endpoint, err = m.endpoint(values[settings.ModelBaseURL], values[settings.ModelAPIKey])
+		endpoint, err = m.endpoint(values[settings.ModelBaseURL], values[settings.ModelAPIKey], m.allowsPrivate(ctx, owner))
 		if err != nil {
 			return err
 		}
@@ -225,7 +243,8 @@ func (m *modelRuntime) ComposerOptions(ctx context.Context) (rest.ComposerOption
 }
 
 func (m *modelRuntime) FetchModels(ctx context.Context, base, key *string) ([]rest.ModelInfo, error) {
-	values, endpoint, err := m.load(ctx, auth.CurrentUser(ctx).ID)
+	owner := auth.CurrentUser(ctx).ID
+	values, endpoint, err := m.load(ctx, owner)
 	if err != nil {
 		return nil, err
 	}
@@ -241,7 +260,7 @@ func (m *modelRuntime) FetchModels(ctx context.Context, base, key *string) ([]re
 		token = savedKey
 	}
 	if endpoint == nil || !sameModelBase(target, savedBase) || token != savedKey {
-		endpoint, err = m.endpoint(target, token)
+		endpoint, err = m.endpoint(target, token, m.allowsPrivate(ctx, owner))
 		if err != nil {
 			return nil, err
 		}

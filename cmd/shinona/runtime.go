@@ -13,6 +13,7 @@ import (
 	"github.com/OXeu/shinona/internal/adapter/mcp"
 	"github.com/OXeu/shinona/internal/adapter/rest"
 	"github.com/OXeu/shinona/internal/adapter/sqlstore"
+	"github.com/OXeu/shinona/internal/auth"
 	"github.com/OXeu/shinona/internal/settings"
 )
 
@@ -22,6 +23,7 @@ type runtimeRepository interface {
 	settings.MCPRepository
 	settings.SSHRepository
 	mcp.OAuthStore
+	IsActiveAdmin(context.Context, string) (bool, error)
 }
 
 type runtime struct {
@@ -29,8 +31,20 @@ type runtime struct {
 	*modelRuntime
 	*mcpRuntime
 	*sshRuntime
+	repo          runtimeRepository
 	webhookOrigin *url.URL
 	pinSettings   pinAgentSettings
+}
+
+func (r *runtime) allowPrivateEndpoints(ctx context.Context, owner string) bool {
+	if owner == "" || !r.AllowAdminPrivateEndpoints() {
+		return false
+	}
+	if user := auth.CurrentUser(ctx); user.ID == owner {
+		return user.Admin && !user.Disabled
+	}
+	admin, err := r.repo.IsActiveAdmin(ctx, owner)
+	return err == nil && admin
 }
 
 func (r *runtime) restSettings() rest.Settings {
@@ -100,8 +114,10 @@ func newRuntime(ctx context.Context, repo runtimeRepository, workspaces e2b.Work
 		return nil, err
 	}
 	publicHTTP := httpclient.Public()
-	mcpSettings := &mcpRuntime{repo: repo, oauth: mcp.NewOAuth(repo, origin.String()), client: publicHTTP}
+	directHTTP := httpclient.Direct()
+	mcpSettings := &mcpRuntime{repo: repo, oauth: mcp.NewOAuth(repo, origin.String()), client: publicHTTP, directClient: directHTTP}
 	models := newModelRuntime(repo, modelPolicy, mcpSettings)
+	models.directClient = directHTTP
 	instance := &instanceSettings{
 		repo: repo, defaults: settings.Defaults(environment.lookup), origin: origin,
 		e2bStore: workspaces, e2bCleanup: workspaceCleanup, buildSSH: sshSettings.sshSandboxProvider,
@@ -114,8 +130,13 @@ func newRuntime(ctx context.Context, repo runtimeRepository, workspaces e2b.Work
 	if err := instance.initialize(ctx); err != nil {
 		return nil, err
 	}
-	return &runtime{
+	r := &runtime{
 		instanceSettings: instance, modelRuntime: models, mcpRuntime: mcpSettings, sshRuntime: sshSettings,
-		webhookOrigin: webhookOrigin, pinSettings: pins,
-	}, nil
+		repo: repo, webhookOrigin: webhookOrigin, pinSettings: pins,
+	}
+	mcpSettings.allowPrivate = r.allowPrivateEndpoints
+	mcpSettings.oauth.SetAllowPrivate(r.allowPrivateEndpoints)
+	models.allowPrivate = r.allowPrivateEndpoints
+	sshSettings.allowPrivate = r.allowPrivateEndpoints
+	return r, nil
 }

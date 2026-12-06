@@ -60,7 +60,7 @@ func (s *Service) SubscribeWebPush(ctx context.Context, owner string, input Subs
 	if owner == "" {
 		return pinagent.WebPushSubscription{}, fmt.Errorf("%w: owner is required", pinagent.ErrInvalid)
 	}
-	endpoint, err := s.endpointURL("", input.Endpoint)
+	endpoint, err := s.endpointURL(ctx, owner, "", input.Endpoint)
 	if err != nil {
 		return pinagent.WebPushSubscription{}, err
 	}
@@ -199,7 +199,7 @@ func webPushBodyPrefix(body string, end int) string {
 }
 
 func (s *Service) postWebPush(ctx context.Context, subscription pinagent.WebPushSubscription, plaintext []byte) (int, error) {
-	endpoint, err := s.endpointURL("", subscription.Endpoint)
+	endpoint, err := s.endpointURL(ctx, subscription.OwnerID, "", subscription.Endpoint)
 	if err != nil {
 		return 0, err
 	}
@@ -224,7 +224,7 @@ func (s *Service) postWebPush(ctx context.Context, subscription pinagent.WebPush
 	request.Header.Set("Content-Encoding", "aes128gcm")
 	request.Header.Set("Content-Type", "application/octet-stream")
 	request.Header.Set("TTL", "86400")
-	response, err := s.deliveryHTTPClient().Do(request)
+	response, err := s.deliveryHTTPClient(ctx, subscription.OwnerID).Do(request)
 	if err != nil {
 		return 0, safeDeliveryError(ctx, err)
 	}

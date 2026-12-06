@@ -52,6 +52,7 @@ type Service struct {
 	Origin                func() string
 	HTTPClient            *http.Client
 	AllowPrivateEndpoints bool
+	AllowPrivateForOwner  func(context.Context, string) bool
 	Timeout               time.Duration
 	AsyncTimeout          time.Duration
 	MaxHops               int
@@ -153,13 +154,17 @@ func (s *Service) lockTask(ctx context.Context, id string) (func(), error) {
 var publicClient = httpclient.Public()
 var privateClient = &http.Client{Transport: httpclient.DirectTransport(defaultTimeout)}
 
-func (s *Service) client() *http.Client {
+func (s *Service) clientFor(allowPrivate bool) *http.Client {
 	client := s.HTTPClient
 	if client == nil {
 		client = publicClient
-		if s.AllowPrivateEndpoints {
+		if allowPrivate {
 			client = privateClient
 		}
 	}
 	return httpclient.NoRedirectClient(client)
+}
+
+func (s *Service) allowsPrivate(ctx context.Context, owner string) bool {
+	return s.AllowPrivateEndpoints || (owner != "" && s.AllowPrivateForOwner != nil && s.AllowPrivateForOwner(ctx, owner))
 }

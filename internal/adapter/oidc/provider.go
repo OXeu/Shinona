@@ -44,6 +44,12 @@ func New(ctx context.Context, issuer, clientID, secret, redirect string) (*Provi
 	return newProvider(ctx, issuer, clientID, secret, redirect, client, checkEndpoint)
 }
 
+// NewAllowingPrivate permits operator-configured private HTTPS endpoints.
+func NewAllowingPrivate(ctx context.Context, issuer, clientID, secret, redirect string) (*Provider, error) {
+	client := httpclient.NoRedirectClient(&http.Client{Transport: httpclient.DirectTransport(30 * time.Second), Timeout: 10 * time.Second})
+	return newProvider(ctx, issuer, clientID, secret, redirect, client, checkHTTPS)
+}
+
 // NewWithClient allows tests to inject a transport for their identity provider.
 func NewWithClient(ctx context.Context, issuer, clientID, secret, redirect string, client *http.Client) (*Provider, error) {
 	return newProvider(ctx, issuer, clientID, secret, redirect, client, func(string) error { return nil })
@@ -93,6 +99,14 @@ func checkEndpoint(raw string) error {
 	target, err := url.Parse(raw)
 	if err != nil || target.Scheme != "https" || target.Fragment != "" {
 		return errors.New("OIDC endpoints must use HTTPS")
+	}
+	return nil
+}
+
+func checkHTTPS(raw string) error {
+	target, err := url.Parse(raw)
+	if err != nil || target.Scheme != "https" || target.Hostname() == "" || target.User != nil || target.Fragment != "" {
+		return errors.New("OIDC endpoints must use HTTPS without credentials or fragments")
 	}
 	return nil
 }

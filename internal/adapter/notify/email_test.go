@@ -155,18 +155,18 @@ func TestSMTPEndpointAndHeaderValidation(t *testing.T) {
 		{"smtps://mail.example.test", "smtps://mail.example.test:465"},
 		{"[2606:4700::1111]:587", "smtp://[2606:4700::1111]:587"},
 	} {
-		u, err := s.endpointURL(kindSMTP, tc.raw)
+		u, err := s.endpointURL(t.Context(), testOwner, kindSMTP, tc.raw)
 		if err != nil || u.String() != tc.canonical {
 			t.Errorf("SMTP endpoint %q = %v, %v", tc.raw, u, err)
 		}
 	}
 	for _, endpoint := range []string{"127.0.0.1:587", "smtps://[::1]", "smtp://localhost."} {
-		if _, err := s.endpointURL(kindSMTP, endpoint); !errors.Is(err, httpclient.ErrPrivateEndpoint) {
+		if _, err := s.endpointURL(t.Context(), testOwner, kindSMTP, endpoint); !errors.Is(err, httpclient.ErrPrivateEndpoint) {
 			t.Errorf("private SMTP endpoint %q yielded %v", endpoint, err)
 		}
 	}
 	for _, endpoint := range []string{"", "http://example.test", "smtp://user:pass@example.test", "example.test:0", "example.test:65536"} {
-		if _, err := s.endpointURL(kindSMTP, endpoint); !errors.Is(err, pinagent.ErrInvalid) {
+		if _, err := s.endpointURL(t.Context(), testOwner, kindSMTP, endpoint); !errors.Is(err, pinagent.ErrInvalid) {
 			t.Errorf("invalid SMTP endpoint %q yielded %v", endpoint, err)
 		}
 	}
@@ -341,4 +341,38 @@ func fakeSMTPConversation(conn net.Conn, mode, username, password string, config
 		}
 	}
 	return body, nil
+}
+
+func TestSMTPPrivateEndpointsForOwner(t *testing.T) {
+	s, _ := testService(t)
+	s.AllowPrivateForOwner = func(_ context.Context, owner string) bool { return owner == testOwner }
+	endpoint, messages := fakeSMTPServer(t, "relay", "", "", nil)
+	ctx := t.Context()
+	input := CreateChannelInput{Name: "Private SMTP", Kind: kindSMTP, Endpoint: endpoint, Target: emailPair}
+	ch, err := s.CreateChannel(ctx, testOwner, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.sendSMTP(ctx, ch, deliveryMessage{Title: "Test"}); err != nil {
+		t.Fatalf("allowed SMTP delivery: %v", err)
+	}
+	if _, err := s.CreateChannel(ctx, otherOwner, input); !errors.Is(err, httpclient.ErrPrivateEndpoint) {
+		t.Fatalf("disallowed SMTP creation: %v", err)
+	}
+	ch.OwnerID = otherOwner
+	if err := s.sendSMTP(ctx, ch, deliveryMessage{Title: "Test"}); !errors.Is(err, httpclient.ErrPrivateEndpoint) {
+		t.Fatalf("disallowed SMTP delivery: %v", err)
+	}
+	conn, err := s.dialSMTP(ctx, otherOwner, endpoint)
+	if conn != nil {
+		_ = conn.Close()
+	}
+	if !errors.Is(err, httpclient.ErrPrivateEndpoint) {
+		t.Fatalf("disallowed SMTP dial: %v", err)
+	}
+	select {
+	case <-messages:
+	case <-time.After(5 * time.Second):
+		t.Fatal("SMTP server did not receive mail")
+	}
 }

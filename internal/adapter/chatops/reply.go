@@ -60,7 +60,7 @@ func (s *Service) replyTelegram(ctx context.Context, ch pinagent.ChatOpsChannel,
 	for chunk := range telegramChunks(text) {
 		payload.Text = chunk
 		var result botAPIResult
-		if err := s.postJSON(ctx, endpoint, "", payload, &result); err != nil {
+		if err := s.postJSON(ctx, ch.OwnerID, endpoint, "", payload, &result); err != nil {
 			return err
 		}
 		if !result.OK {
@@ -99,7 +99,7 @@ func (s *Service) replyFeishu(ctx context.Context, ch pinagent.ChatOpsChannel, m
 	base := strings.TrimRight(cmp.Or(s.FeishuBaseURL, feishuBaseURL), "/")
 	credentials := map[string]string{"app_id": ch.AppID, "app_secret": ch.BotToken}
 	var auth feishuResult
-	if err := s.postJSON(ctx, base+"/open-apis/auth/v3/tenant_access_token/internal", "", credentials, &auth); err != nil {
+	if err := s.postJSON(ctx, ch.OwnerID, base+"/open-apis/auth/v3/tenant_access_token/internal", "", credentials, &auth); err != nil {
 		return err
 	}
 	if auth.Code != 0 || auth.TenantAccessToken == "" {
@@ -119,7 +119,7 @@ func (s *Service) replyFeishu(ctx context.Context, ch pinagent.ChatOpsChannel, m
 		endpoint += "/" + url.PathEscape(msg.MessageID) + "/reply"
 	}
 	var result feishuResult
-	if err := s.postJSON(ctx, endpoint, auth.TenantAccessToken, payload, &result); err != nil {
+	if err := s.postJSON(ctx, ch.OwnerID, endpoint, auth.TenantAccessToken, payload, &result); err != nil {
 		return err
 	}
 	if result.Code != 0 {
@@ -138,7 +138,7 @@ func (s *Service) replySlack(ctx context.Context, ch pinagent.ChatOpsChannel, ms
 	}
 	base := strings.TrimRight(cmp.Or(s.SlackBaseURL, slackBaseURL), "/")
 	var result botAPIResult
-	if err := s.postJSON(ctx, base+"/api/chat.postMessage", ch.BotToken, payload, &result); err != nil {
+	if err := s.postJSON(ctx, ch.OwnerID, base+"/api/chat.postMessage", ch.BotToken, payload, &result); err != nil {
 		return err
 	}
 	if !result.OK {
@@ -151,10 +151,10 @@ type botAPIResult struct {
 	OK bool `json:"ok"`
 }
 
-func (s *Service) postJSON(ctx context.Context, endpoint, bearer string, payload, result any) error {
+func (s *Service) postJSON(ctx context.Context, owner, endpoint, bearer string, payload, result any) error {
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return errors.New("encode ChatOps API request")
 	}
-	return s.requestJSON(ctx, http.MethodPost, endpoint, bearer, bytes.NewReader(body), result)
+	return s.requestJSON(ctx, owner, http.MethodPost, endpoint, bearer, bytes.NewReader(body), result)
 }

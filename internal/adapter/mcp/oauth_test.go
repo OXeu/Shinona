@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -18,6 +20,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 	"golang.org/x/oauth2"
 
+	"github.com/OXeu/shinona/internal/adapter/httpclient"
 	"github.com/OXeu/shinona/internal/adapter/sqlstore"
 	"github.com/OXeu/shinona/internal/auth"
 	"github.com/OXeu/shinona/internal/dbtest"
@@ -587,7 +590,7 @@ func TestClientMetadataDocumentIsUsedBeforeDynamicRegistration(t *testing.T) {
 	}
 	clientID, secret, style, err := oauthClient(t.Context(), nil, &oauthex.AuthServerMeta{
 		ClientIDMetadataDocumentSupported: true, RegistrationEndpoint: "https://auth.example.test/register",
-	}, nil, oauth.redirect, oauth.clientMetadata, false)
+	}, nil, oauth.redirect, oauth.clientMetadata, false, false)
 	if err != nil || clientID != document["client_id"] || secret != "" || style != oauth2.AuthStyleInParams {
 		t.Fatalf("could not use client metadata document: %s, %v", clientID, err)
 	}
@@ -600,8 +603,126 @@ func TestConfiguredOAuthClientTakesPrecedence(t *testing.T) {
 	}
 	configured := &settings.MCPOAuthConfig{ClientID: "registered", ClientSecret: "fixture"}
 	clientID, secret, style, err := oauthClient(t.Context(), nil, metadata, configured,
-		"https://shinona.example/auth/mcp/callback", "https://shinona.example/auth/mcp/client.json", false)
+		"https://shinona.example/auth/mcp/callback", "https://shinona.example/auth/mcp/client.json", false, false)
 	if err != nil || clientID != configured.ClientID || secret != configured.ClientSecret || style != oauth2.AuthStyleInParams {
 		t.Fatalf("configured client was not selected: %q, %v", clientID, err)
 	}
+}
+
+func TestOAuthAllowPrivateForOwner(t *testing.T) {
+	oauth := NewOAuth(nil, "https://shinona.example.test")
+	ctx := t.Context()
+	if oauth.allowsPrivate(ctx, "owner") {
+		t.Fatal("private access enabled without a policy")
+	}
+	oauth.SetAllowPrivate(func(got context.Context, owner string) bool {
+		if got != ctx || owner == "" {
+			t.Fatal("policy called without the requesting context or owner")
+		}
+		return owner == "owner"
+	})
+	for _, owner := range []string{"owner", "other", ""} {
+		if got := oauth.allowsPrivate(ctx, owner); got != (owner == "owner") {
+			t.Errorf("allowsPrivate(%q) = %v", owner, got)
+		}
+	}
+	oauth.SetAllowPrivate(nil)
+	if oauth.allowsPrivate(ctx, "owner") {
+		t.Fatal("private access enabled after clearing the policy")
+	}
+}
+
+func TestCheckedOAuthURL(t *testing.T) {
+	for _, tc := range []struct {
+		raw                 string
+		local               bool
+		publicOK, privateOK bool
+	}{
+		{"https://auth.example.test/token", false, true, true},
+		{"http://auth.example.test/token", false, false, true},
+		{"https://192.168.0.1/token", false, true, true},
+		{"http://192.168.0.1/token", false, false, true},
+		{"https://127.0.0.1/token", false, false, true},
+		{"http://127.0.0.1/token", false, false, true},
+		{"http://127.0.0.1/token", true, true, true},
+		{"http://192.168.0.1/token", true, false, true},
+		{"https://user:password@auth.example.test/token", false, false, false},
+		{"https://auth.example.test/token#fragment", false, false, false},
+		{"https:///token", false, false, false},
+		{"ftp://auth.example.test/token", false, false, false},
+		{"https://%", false, false, false},
+	} {
+		for _, allowPrivate := range []bool{false, true} {
+			want := tc.publicOK
+			if allowPrivate {
+				want = tc.privateOK
+			}
+			target, err := checkedOAuthURL(tc.raw, tc.local, allowPrivate)
+			if (err == nil) != want || (target != nil) != want {
+				t.Errorf("checkedOAuthURL(%q, %v, %v) = %v, %v; want accepted=%v",
+					tc.raw, tc.local, allowPrivate, target, err, want)
+			}
+		}
+	}
+}
+
+func TestOAuthHTTP(t *testing.T) {
+	const resource = "https://mcp.example.test"
+	oauth := NewOAuth(nil, resource)
+	oauth.SetAllowPrivate(func(_ context.Context, owner string) bool { return owner == "owner" })
+	for _, owner := range []string{"owner", "other", ""} {
+		t.Run(owner, func(t *testing.T) {
+			client := oauthHTTP(resource, oauth.allowsPrivate(t.Context(), owner))
+			transport, ok := client.Transport.(*http.Transport)
+			if !ok || !transport.DisableKeepAlives || transport.Proxy != nil || client.Timeout != 7*time.Second {
+				t.Fatal("unexpected OAuth HTTP transport settings")
+			}
+			if err := client.CheckRedirect(nil, nil); !errors.Is(err, http.ErrUseLastResponse) {
+				t.Fatalf("redirect policy returned %v", err)
+			}
+		})
+	}
+
+	t.Run("endpoint access", func(t *testing.T) {
+		listener, err := net.Listen("tcp4", "127.0.0.1:0")
+		if errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.EACCES) {
+			t.Skipf("loopback sockets unavailable: %v", err)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		fixture := &httptest.Server{Listener: listener, Config: &http.Server{
+			Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusNoContent)
+			}),
+		}}
+		fixture.Start()
+		t.Cleanup(fixture.Close)
+		for _, tc := range []struct {
+			owner, resource string
+			allowed         bool
+		}{
+			{"owner", resource, true},
+			{"other", resource, false},
+			{"", resource, false},
+			{"other", fixture.URL, true}, // Preserve local development access.
+		} {
+			client := oauthHTTP(tc.resource, oauth.allowsPrivate(t.Context(), tc.owner))
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, fixture.URL, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			response, err := client.Do(req)
+			if response != nil {
+				_ = response.Body.Close()
+			}
+			if tc.allowed {
+				if err != nil || response.StatusCode != http.StatusNoContent {
+					t.Errorf("owner %q could not access allowed endpoint: %v", tc.owner, err)
+				}
+			} else if !errors.Is(err, httpclient.ErrPrivateEndpoint) {
+				t.Errorf("owner %q returned %v; want private endpoint rejection", tc.owner, err)
+			}
+		}
+	})
 }

@@ -39,6 +39,40 @@ func TestEndpointMustHaveHTTPAuthority(t *testing.T) {
 	}
 }
 
+func TestCheckURL(t *testing.T) {
+	for _, raw := range []string{"http://example.test", "https://example.test/path", "https://localhost:8443"} {
+		if err := CheckURL(raw); err != nil {
+			t.Errorf("valid URL %q returned %v", raw, err)
+		}
+	}
+	for _, raw := range []string{"ssh://example.test", "https:///path", "/relative", "https://user:pass@example.test"} {
+		if err := CheckURL(raw); !errors.Is(err, ErrInvalidEndpoint) {
+			t.Errorf("invalid URL %q returned %v", raw, err)
+		}
+	}
+}
+
+func TestDirectClient(t *testing.T) {
+	client := Direct()
+	if client == nil {
+		t.Fatal("Direct returned a nil client")
+	}
+	defer client.CloseIdleConnections()
+	transport, ok := client.Transport.(*http.Transport)
+	if !ok || transport == nil {
+		t.Fatalf("unexpected direct transport: %T", client.Transport)
+	}
+	if transport.Proxy != nil || transport.DialContext == nil || !transport.ForceAttemptHTTP2 {
+		t.Fatal("direct client did not configure its own proxy-free transport")
+	}
+	if client.CheckRedirect == nil {
+		t.Fatal("direct client has no redirect policy")
+	}
+	if err := client.CheckRedirect(&http.Request{}, nil); !errors.Is(err, http.ErrUseLastResponse) {
+		t.Fatalf("direct client redirect policy returned %v", err)
+	}
+}
+
 type wrappedModelTransport struct{ http.RoundTripper }
 
 func TestPublicClientUsesItsOwnDialerForHTTPS(t *testing.T) {

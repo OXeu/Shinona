@@ -92,7 +92,7 @@ func (s *Service) recoverRemoteOutcome(ctx context.Context, task pinagent.A2ATas
 	if err != nil {
 		return remoteFailure(err)
 	}
-	return s.pollRemote(ctx, target, task.RemoteTaskID, false)
+	return s.pollRemote(ctx, task.OwnerID, target, task.RemoteTaskID, false)
 }
 
 func (s *Service) watchRecoveredTask(task pinagent.A2ATask, work func(context.Context)) {

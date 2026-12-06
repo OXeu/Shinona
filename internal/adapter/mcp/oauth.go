@@ -48,6 +48,7 @@ type OAuth struct {
 	store          OAuthStore
 	redirect       string
 	clientMetadata string
+	allowPrivate   func(context.Context, string) bool
 	mu             sync.Mutex
 	flows          map[string]*oauthFlow
 	refreshing     singleflight.Group
@@ -67,6 +68,15 @@ func NewOAuth(store OAuthStore, origin string) *OAuth {
 		flow.clientMetadata = origin + OAuthMetadata
 	}
 	return flow
+}
+
+// SetAllowPrivate configures owner-specific endpoint access before OAuth is used.
+func (o *OAuth) SetAllowPrivate(allow func(context.Context, string) bool) {
+	o.allowPrivate = allow
+}
+
+func (o *OAuth) allowsPrivate(ctx context.Context, owner string) bool {
+	return owner != "" && o.allowPrivate != nil && o.allowPrivate(ctx, owner)
 }
 
 func (o *OAuth) ClientMetadata() map[string]any {
@@ -94,7 +104,8 @@ func (o *OAuth) Start(ctx context.Context, owner, name, previous string, lookup 
 	if err != nil {
 		return "", "", err
 	}
-	grant, err := discoverOAuth(ctx, server, o.redirect, o.clientMetadata)
+	allowPrivate := o.allowsPrivate(ctx, owner)
+	grant, err := discoverOAuth(ctx, server, o.redirect, o.clientMetadata, allowPrivate)
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if cause := context.Cause(ctx); cause != nil {
@@ -190,8 +201,9 @@ func (o *OAuth) Finish(ctx context.Context, owner, state, code, issuer string, l
 		((grant.RequireIssuer || issuer != "") && issuer != grant.Issuer) {
 		return ErrOAuthFlow
 	}
+	allowPrivate := o.allowsPrivate(ctx, owner)
 	exchange := timing.Start(ctx, "mcp_oauth_token_exchange")
-	token, err := grant.Config.Exchange(context.WithValue(ctx, oauth2.HTTPClient, oauthHTTP(server.URL)), code,
+	token, err := grant.Config.Exchange(context.WithValue(ctx, oauth2.HTTPClient, oauthHTTP(server.URL, allowPrivate)), code,
 		oauth2.VerifierOption(flow.verifier), oauth2.SetAuthURLParam("resource", grant.Resource))
 	exchange()
 	if cause := context.Cause(ctx); cause != nil {

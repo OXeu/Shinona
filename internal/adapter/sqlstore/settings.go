@@ -135,6 +135,16 @@ func (r *SettingsStore) Policy(ctx context.Context, ownerID string) (sandbox.Pol
 	return sandbox.Policy(policy), err
 }
 
+func (r *SettingsStore) IsActiveAdmin(ctx context.Context, ownerID string) (bool, error) {
+	if ownerID == "" {
+		return false, nil
+	}
+	var count int64
+	err := r.read.WithContext(ctx).Model(&userRow{}).
+		Where("id = ? AND admin = ? AND disabled = ?", ownerID, true, false).Count(&count).Error
+	return count > 0, err
+}
+
 func (r *SettingsStore) SetPolicy(ctx context.Context, ownerID string, choice sandbox.Policy) error {
 	return r.transaction(ctx, func(tx *gorm.DB) error {
 		if err := lockRows(tx).Select("id").Take(&userRow{}, "id = ?", ownerID).Error; err != nil {

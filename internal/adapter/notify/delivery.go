@@ -60,7 +60,7 @@ func (s *Service) deliver(ctx context.Context, ch pinagent.NotificationChannel, 
 }
 
 func (s *Service) post(ctx context.Context, ch pinagent.NotificationChannel, message deliveryMessage) error {
-	target, err := s.endpointURL(ch.Kind, ch.Endpoint)
+	target, err := s.endpointURL(ctx, ch.OwnerID, ch.Kind, ch.Endpoint)
 	if err != nil {
 		return err
 	}
@@ -93,7 +93,7 @@ func (s *Service) post(ctx context.Context, ch pinagent.NotificationChannel, mes
 		req.Header.Set("Authorization", "Bearer "+ch.Secret)
 	}
 
-	response, err := s.deliveryHTTPClient().Do(req)
+	response, err := s.deliveryHTTPClient(ctx, ch.OwnerID).Do(req)
 	if err != nil {
 		return safeDeliveryError(ctx, err)
 	}
@@ -111,8 +111,8 @@ func (s *Service) post(ctx context.Context, ch pinagent.NotificationChannel, mes
 	return checkProviderResponse(ch.Kind, data)
 }
 
-func (s *Service) deliveryHTTPClient() *http.Client {
-	if s.AllowPrivateEndpoints {
+func (s *Service) deliveryHTTPClient(ctx context.Context, owner string) *http.Client {
+	if s.allowsPrivate(ctx, owner) {
 		return privateClient
 	}
 	return publicClient

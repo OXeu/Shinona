@@ -29,22 +29,25 @@ const sshProviderCacheSize = 128
 type personalSSHKey struct{ owner, server string }
 
 type cachedSSHProvider struct {
-	version  [sha256.Size]byte
-	provider *sshsandbox.Provider
+	version      [sha256.Size]byte
+	allowPrivate bool
+	provider     *sshsandbox.Provider
 }
 
 type sshRuntime struct {
-	repo      settings.SSHRepository
-	trusted   map[string]bool
-	container sshsandbox.ContainerConfig
-	cleanup   time.Duration
-	providers *responsecache.Cache[personalSSHKey, cachedSSHProvider]
-	owners    keylock.Locks[string]
+	repo         settings.SSHRepository
+	trusted      map[string]bool
+	container    sshsandbox.ContainerConfig
+	cleanup      time.Duration
+	providers    *responsecache.Cache[personalSSHKey, cachedSSHProvider]
+	owners       keylock.Locks[string]
+	allowPrivate func(context.Context, string) bool
 
-	// The instance provider can dial private networks directly. A matching
-	// personal provider must still go through its own dialing policy.
-	instanceConnections sshsandbox.ProjectConnections
-	personalConnections sshsandbox.ProjectConnections
+	// Isolate connections by dial policy, and keep instance and personal
+	// providers in separate pools.
+	instanceConnections        sshsandbox.ProjectConnections
+	personalConnections        sshsandbox.ProjectConnections
+	personalPrivateConnections sshsandbox.ProjectConnections
 }
 
 func newSSHRuntime(repo settings.SSHRepository, env environment, cleanup time.Duration) (*sshRuntime, error) {
@@ -63,10 +66,15 @@ func newSSHRuntime(repo settings.SSHRepository, env environment, cleanup time.Du
 }
 
 func (r *sshRuntime) Close() error {
-	return errors.Join(r.instanceConnections.Close(), r.personalConnections.Close())
+	return errors.Join(r.instanceConnections.Close(), r.personalConnections.Close(), r.personalPrivateConnections.Close())
 }
 
-func (r *sshRuntime) resolvePersonalSSH(owner string, server settings.SSHServer) (*sshsandbox.Provider, error) {
+func (r *sshRuntime) allowsPrivate(ctx context.Context, owner string) bool {
+	return owner != "" && r.allowPrivate != nil && r.allowPrivate(ctx, owner)
+}
+
+func (r *sshRuntime) resolvePersonalSSH(ctx context.Context, owner string, server settings.SSHServer) (*sshsandbox.Provider, error) {
+	allowPrivate := r.allowsPrivate(ctx, owner)
 	key := personalSSHKey{owner, server.ID}
 	config, err := json.Marshal(server.SSHServerInfo)
 	if err != nil {
@@ -74,14 +82,14 @@ func (r *sshRuntime) resolvePersonalSSH(owner string, server settings.SSHServer)
 	}
 	keyHash := sha256.Sum256([]byte(server.PrivateKey))
 	version := sha256.Sum256(append(config, keyHash[:]...))
-	if cached, ok := r.providers.Get(key); ok && cached.version == version {
+	if cached, ok := r.providers.Get(key); ok && cached.version == version && cached.allowPrivate == allowPrivate {
 		return cached.provider, nil
 	}
-	provider, err := r.personalSSH(server)
+	provider, err := r.personalSSH(server, allowPrivate)
 	if err != nil {
 		return nil, err
 	}
-	r.providers.Put(key, cachedSSHProvider{version, provider}, 1)
+	r.providers.Put(key, cachedSSHProvider{version: version, allowPrivate: allowPrivate, provider: provider}, 1)
 	return provider, nil
 }
 
@@ -97,24 +105,19 @@ func trustedSSHAddresses(raw string) (map[string]bool, error) {
 	return trusted, nil
 }
 
-func (r *sshRuntime) personalSSH(server settings.SSHServer) (*sshsandbox.Provider, error) {
+func (r *sshRuntime) personalSSH(server settings.SSHServer, allowPrivate bool) (*sshsandbox.Provider, error) {
 	config := sshsandbox.Config{
 		Address: server.Address, User: server.User, HostFingerprint: server.HostFingerprint,
 		Template: server.Template, PrivateKey: server.PrivateKey,
-		Container:          r.container,
-		CleanupTimeout:     r.cleanup,
-		ProjectConnections: &r.personalConnections,
+		Container:      r.container,
+		CleanupTimeout: r.cleanup,
 	}
-	if !r.trusted[server.Address] {
-		host, _, err := net.SplitHostPort(server.Address)
-		if err != nil {
-			return nil, sshAddressError()
-		}
-		if err := httpclient.CheckHost(host); err != nil {
-			if errors.Is(err, httpclient.ErrPrivateEndpoint) {
-				return nil, sshPrivateAddressError()
-			}
-			return nil, sshAddressError()
+	if r.trusted[server.Address] || allowPrivate {
+		config.ProjectConnections = &r.personalPrivateConnections
+	} else {
+		config.ProjectConnections = &r.personalConnections
+		if err := checkPersonalSSHHost(server.Address); err != nil {
+			return nil, err
 		}
 		config.DialContext = httpclient.DialPublic
 	}
@@ -130,6 +133,22 @@ func (r *sshRuntime) personalSSH(server settings.SSHServer) (*sshsandbox.Provide
 		return nil, settings.Invalid("INVALID_PERSONAL_SSH", err.Error())
 	}
 	return provider, nil
+}
+
+func checkPersonalSSHHost(address string) error {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return sshAddressError()
+	}
+	err = httpclient.CheckHost(host)
+	switch {
+	case errors.Is(err, httpclient.ErrPrivateEndpoint):
+		return sshPrivateAddressError()
+	case err != nil:
+		return sshAddressError()
+	default:
+		return nil
+	}
 }
 
 func (r *runtime) ResolveForAccount(ctx context.Context, owner, name string) (run.Target, error) {
@@ -170,7 +189,7 @@ func (r *runtime) resolveAccountTarget(ctx context.Context, owner, name string, 
 	target = sshTarget(server.SSHServerInfo)
 	target.ResolveAgent = r.resolveAgent
 	target.ValidateAgent = r.modelRuntime.validateAgent
-	provider, err := r.resolvePersonalSSH(owner, server)
+	provider, err := r.resolvePersonalSSH(ctx, owner, server)
 	if err != nil {
 		return target, err
 	}
@@ -277,7 +296,7 @@ func (r *sshRuntime) SaveSSHServer(ctx context.Context, server settings.SSHServe
 	if create {
 		server.ID = uuid.New().String()
 	}
-	if _, err := r.personalSSH(server); err != nil {
+	if _, err := r.personalSSH(server, r.allowsPrivate(ctx, owner)); err != nil {
 		return settings.SSHServerInfo{}, err
 	}
 	if keepKey {
@@ -299,11 +318,12 @@ func (r *sshRuntime) SaveSSHServer(ctx context.Context, server settings.SSHServe
 func (r *sshRuntime) TestSSHServer(ctx context.Context, server settings.SSHServer) error {
 	// The connection test uses only the SSH fields, including the saved key when omitted.
 	server.Template = settings.DefaultSSHImage
-	server, err := r.sshConnectionSettings(ctx, auth.CurrentUser(ctx).ID, server)
+	owner := auth.CurrentUser(ctx).ID
+	server, err := r.sshConnectionSettings(ctx, owner, server)
 	if err != nil {
 		return err
 	}
-	provider, err := r.personalSSH(server)
+	provider, err := r.personalSSH(server, r.allowsPrivate(ctx, owner))
 	if err != nil {
 		return err
 	}

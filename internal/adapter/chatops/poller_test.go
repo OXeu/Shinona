@@ -15,6 +15,8 @@ import (
 func TestTelegramLongPoll(t *testing.T) {
 	s, runner := newTestService(t)
 	s.EnableLongPoll = true
+	s.AllowPrivateEndpoints = false
+	s.AllowPrivateForOwner = func(_ context.Context, owner string) bool { return owner == testOwner }
 	offsets := make(chan string, 5)
 	replies := make(chan telegramReply, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

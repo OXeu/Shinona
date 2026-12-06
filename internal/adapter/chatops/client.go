@@ -13,19 +13,23 @@ import (
 	"github.com/OXeu/shinona/internal/adapter/httpclient"
 )
 
-func (s *Service) providerClient() *http.Client {
+func (s *Service) providerClient(ctx context.Context, owner string) *http.Client {
 	s.clientOnce.Do(func() {
 		const dialTimeout = 5 * time.Second
-		transport := httpclient.PublicTransport(dialTimeout, false)
-		if s.AllowPrivateEndpoints {
-			transport = httpclient.DirectTransport(dialTimeout)
-		}
-		s.client = httpclient.NoRedirectClient(&http.Client{Transport: transport, Timeout: 15 * time.Second})
+		s.publicClient = httpclient.NoRedirectClient(&http.Client{
+			Transport: httpclient.PublicTransport(dialTimeout, false), Timeout: 15 * time.Second,
+		})
+		s.privateClient = httpclient.NoRedirectClient(&http.Client{
+			Transport: httpclient.DirectTransport(dialTimeout), Timeout: 15 * time.Second,
+		})
 	})
-	return s.client
+	if s.allowsPrivate(ctx, owner) {
+		return s.privateClient
+	}
+	return s.publicClient
 }
 
-func (s *Service) requestJSON(ctx context.Context, method, endpoint, bearer string, body io.Reader, result any) error {
+func (s *Service) requestJSON(ctx context.Context, owner, method, endpoint, bearer string, body io.Reader, result any) error {
 	req, err := http.NewRequestWithContext(ctx, method, endpoint, body)
 	if err != nil || req.URL.User != nil {
 		// Telegram includes the bot token in the URL.
@@ -37,7 +41,7 @@ func (s *Service) requestJSON(ctx context.Context, method, endpoint, bearer stri
 	if bearer != "" {
 		req.Header.Set("Authorization", "Bearer "+bearer)
 	}
-	resp, err := s.providerClient().Do(req)
+	resp, err := s.providerClient(ctx, owner).Do(req)
 	if err != nil {
 		if requestErr, ok := errors.AsType[*url.Error](err); ok {
 			err = requestErr.Err

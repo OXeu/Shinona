@@ -9,6 +9,41 @@ import (
 	"github.com/OXeu/shinona/internal/settings"
 )
 
+func TestSettingsIsActiveAdmin(t *testing.T) {
+	ctx := t.Context()
+	repo, err := Open(ctx, dbtest.DSN(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = repo.Close() })
+	users := []userRow{
+		{ID: "active-admin", Email: "admin@example.test", Admin: true},
+		{ID: "non-admin", Email: "member@example.test"},
+		{ID: "disabled-admin", Email: "disabled@example.test", Admin: true, Disabled: true},
+	}
+	if err := repo.db.WithContext(ctx).Create(&users).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name    string
+		ownerID string
+		want    bool
+	}{
+		{name: "active admin", ownerID: "active-admin", want: true},
+		{name: "non-admin", ownerID: "non-admin"},
+		{name: "disabled admin", ownerID: "disabled-admin"},
+		{name: "unknown user", ownerID: "unknown"},
+		{name: "empty owner ID"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := repo.Settings.IsActiveAdmin(t.Context(), tc.ownerID)
+			if err != nil || got != tc.want {
+				t.Fatalf("IsActiveAdmin(%q) = %t, %v; want %t, nil", tc.ownerID, got, err, tc.want)
+			}
+		})
+	}
+}
+
 func TestInstanceOverrideRevisionAndValuesCommitTogether(t *testing.T) {
 	dbtest.SkipUnlessSQLite(t, "the fixture forces a failure with a SQLite trigger")
 	ctx := t.Context()

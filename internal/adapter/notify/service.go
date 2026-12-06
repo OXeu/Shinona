@@ -40,6 +40,7 @@ type Service struct {
 	VAPIDPrivateKey       string `json:"-"`
 	VAPIDSubject          string
 	AllowPrivateEndpoints bool
+	AllowPrivateForOwner  func(context.Context, string) bool
 	Origin                func() string
 	Now                   func() time.Time
 
@@ -322,4 +323,8 @@ func (s *Service) sessionURL(sessionID string) string {
 		return ""
 	}
 	return origin + "/sessions/" + url.PathEscape(sessionID)
+}
+
+func (s *Service) allowsPrivate(ctx context.Context, owner string) bool {
+	return s.AllowPrivateEndpoints || (owner != "" && s.AllowPrivateForOwner != nil && s.AllowPrivateForOwner(ctx, owner))
 }
