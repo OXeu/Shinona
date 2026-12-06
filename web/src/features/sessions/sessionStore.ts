@@ -12,11 +12,14 @@ import { sessionApi } from './sessionApi'
 import type { Project, SessionSummary } from './sessionModels'
 import type { SessionListSnapshot } from './sessionListApi'
 import { SessionListPolling } from './sessionListPolling'
+import { defaultSessionListView, readSessionListView, writeSessionListView } from './sessionListView'
+import type { SessionListViewOptions } from './sessionListView'
 import { rememberTerminalTab } from '../terminal/terminalPreferences'
 
 export const useSessionStore = defineStore('sessions', () => {
   const recent = ref<SessionSummary[]>([])
   const projects = ref<Project[]>([])
+  const listView = ref<SessionListViewOptions>(readSessionListView())
   const composerSelections = ref(new Map<string | null, ComposerSelection>())
   const projectNames = computed(() => new Map(projects.value.map(({ id, name }) => [id, name])))
   const selectedProject = shallowRef<ProjectScope>(allProjects)
@@ -187,11 +190,26 @@ export const useSessionStore = defineStore('sessions', () => {
     }
   }
 
+  function setListView(patch: Partial<SessionListViewOptions>) {
+    listView.value = { ...listView.value, ...patch }
+    writeSessionListView(listView.value)
+  }
+
+  function resetListViewFilters() {
+    setListView({
+      activityWindow: defaultSessionListView.activityWindow,
+      unreadOnly: defaultSessionListView.unreadOnly,
+      pinnedOnly: defaultSessionListView.pinnedOnly,
+      hideEmpty: defaultSessionListView.hideEmpty,
+    })
+  }
+
   return {
-    account: activeAccount, recent, projects, projectNames, selectedProject, draftProject,
+    account: activeAccount, recent, projects, projectNames, selectedProject, draftProject, listView,
     composerSelection, chooseComposerOptions, moveDraftComposerOptions,
     useAccount, refresh, closePolling, selectProject, selectDraftProject,
     openSession, resolveSessionProject, leaveSession,
     createProject, renameProject, removeProject, upsert, remove, markRead,
+    setListView, resetListViewFilters,
   }
 })

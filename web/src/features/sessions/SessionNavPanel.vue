@@ -4,17 +4,19 @@ import { useRouter } from 'vue-router'
 
 import { usePageWake } from '../../shared/usePageWake'
 import { HttpError } from '../../shared/http'
-import { t } from '../../shared/i18n'
+import { languageTag, t } from '../../shared/i18n'
 import { notify } from '../../shared/notifications'
 import { RetryBackoff } from '../../shared/retryBackoff'
 import UiIcon from '../../shared/ui/UiIcon.vue'
 import UiIconButton from '../../shared/ui/UiIconButton.vue'
 import UiSearchField from '../../shared/ui/UiSearchField.vue'
-import UiSplitPanel from '../../shared/ui/UiSplitPanel.vue'
 import { UiBox, UiButton, UiInline, UiNav } from '../../shared/ui/elements'
 import SessionList from './SessionList.vue'
+import SessionListViewMenu from './SessionListViewMenu.vue'
 import SessionProjectPicker from './SessionProjectPicker.vue'
 import type { SessionAction } from './presentation'
+import { sessionApi } from './sessionApi'
+import { activeSessionFilterCount, buildSessionGroups } from './sessionListView'
 import type { SessionSummary } from './sessionModels'
 import { useSessionStore } from './sessionStore'
 import { sessionPollInterval } from './sessionListWorkerMessages'
@@ -32,15 +34,62 @@ const searchOpen = ref(false)
 const searchId = useId()
 const searchField = useTemplateRef('searchField')
 let searchTrigger: EventTarget | null = null
-const recentOpen = ref(false)
-const topSize = ref(60)
-const ordered = computed(() => props.sessions
-  .toSorted((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt.localeCompare(a.updatedAt)))
-const needsAttention = computed(() => ordered.value.filter((item) => !item.active && (item.unread || item.turnCount === 0)))
-const active = computed(() => ordered.value.filter((item) => item.active))
+const collapsedGroups = ref(new Set<string>())
+const expandedGroups = ref(new Set<string>())
+const markingRead = ref(false)
 const hasActive = computed(() => store.recent.some((item) => item.active))
-const recent = computed(() => ordered.value.filter((item) => !item.active && !item.unread && item.turnCount > 0))
-const visibleRecent = computed(() => recentOpen.value || query.value.trim() ? recent.value : recent.value.slice(0, 5))
+const filterCount = computed(() => activeSessionFilterCount(store.listView))
+const groups = computed(() => buildSessionGroups(props.sessions, store.listView, {
+  now: props.now,
+  language: languageTag(),
+  projectNames: store.projectNames,
+  labels: {
+    active: t('sessions.active'),
+    needsAttention: t('sessions.needsAttention'),
+    recent: t('sessions.recent'),
+    defaultProject: t('projects.default'),
+    unavailable: t('common.unavailable'),
+  },
+}))
+const unreadSessions = computed(() => props.sessions.filter((item) => item.unread && !item.active && item.turnCount > 0))
+const groupLimit = computed(() => store.listView.groupBy === 'none' ? 20 : 8)
+
+function visibleGroupEntries(groupId: string, entries: SessionSummary[]) {
+  if (query.value.trim() || expandedGroups.value.has(groupId)) return entries
+  return entries.slice(0, groupLimit.value)
+}
+
+function toggleGroupCollapsed(groupId: string) {
+  const next = new Set(collapsedGroups.value)
+  if (next.has(groupId)) next.delete(groupId)
+  else next.add(groupId)
+  collapsedGroups.value = next
+}
+
+function toggleGroupExpanded(groupId: string) {
+  const next = new Set(expandedGroups.value)
+  if (next.has(groupId)) next.delete(groupId)
+  else next.add(groupId)
+  expandedGroups.value = next
+}
+
+async function markAllRead() {
+  if (markingRead.value || !unreadSessions.value.length) return
+  markingRead.value = true
+  const controller = new AbortController()
+  try {
+    const targets = [...unreadSessions.value]
+    await Promise.all(targets.map(async (entry) => {
+      await sessionApi.markRead(entry.id, entry.turnCount, '', controller.signal)
+      store.markRead(entry.id, entry.turnCount)
+    }))
+    notify.success(t('sessions.markedAllRead'))
+  } catch {
+    notify.error(t('sessions.markAllReadFailed'))
+  } finally {
+    markingRead.value = false
+  }
+}
 
 let timer: ReturnType<typeof setTimeout> | undefined
 let listing: AbortController | undefined
@@ -151,6 +200,14 @@ onUnmounted(() => {
             :label="t('sessions.refresh')"
             @click="restart"
           />
+          <SessionListViewMenu
+            :options="store.listView"
+            :unread-count="unreadSessions.length"
+            :marking-read="markingRead"
+            @update="store.setListView($event)"
+            @reset-filters="store.resetListViewFilters"
+            @mark-all-read="markAllRead"
+          />
           <UiIconButton
             icon="search-line"
             :label="t('sessions.search')"
@@ -189,54 +246,43 @@ onUnmounted(() => {
       </UiButton>
     </UiBox>
 
-    <UiSplitPanel
-      v-model="topSize"
-      class="session-groups"
-      direction="column"
-      :start-min="90"
-      :end-min="72"
-      :label="t('sessions.resizeRecent')"
-    >
-      <template #start>
-        <UiBox class="session-scroll">
-          <SessionList
-            :label="t('sessions.needsAttention')"
-            :entries="needsAttention"
-            :now="now"
-            :selected-id="selectedId"
-            @select="emit('select')"
-            @action="(action, entry) => emit('action', action, entry)"
-          />
-          <SessionList
-            :label="t('sessions.active')"
-            :entries="active"
-            :now="now"
-            :selected-id="selectedId"
-            @select="emit('select')"
-            @action="(action, entry) => emit('action', action, entry)"
-          />
-        </UiBox>
+    <UiBox v-if="filterCount > 0" class="session-filter-banner">
+      <UiInline class="session-filter-summary">{{ t('sessions.activeFilters', { count: filterCount }) }}</UiInline>
+      <UiButton class="ghost-button session-filter-clear" @click="store.resetListViewFilters">
+        {{ t('sessions.resetFilters') }}
+      </UiButton>
+    </UiBox>
+
+    <UiBox class="session-scroll session-nav-scroll">
+      <template v-for="group in groups" :key="group.id">
+        <SessionList
+          :label="group.label"
+          :entries="visibleGroupEntries(group.id, group.entries)"
+          :now="now"
+          :selected-id="selectedId"
+          :subtitle="store.listView.subtitle"
+          :collapsible="!!group.label"
+          :collapsed="collapsedGroups.has(group.id)"
+          :count="group.entries.length"
+          hide-empty
+          @toggle="toggleGroupCollapsed(group.id)"
+          @select="emit('select')"
+          @action="(action, entry) => emit('action', action, entry)"
+        />
+        <UiButton
+          v-if="!collapsedGroups.has(group.id) && group.entries.length > groupLimit && !query.trim()"
+          class="recent-toggle session-group-more"
+          :aria-expanded="expandedGroups.has(group.id)"
+          @click="toggleGroupExpanded(group.id)"
+        >
+          {{ expandedGroups.has(group.id) ? t('sessions.showFewer') : t('sessions.showAll', { count: group.entries.length }) }}
+        </UiButton>
       </template>
-      <template #end>
-        <UiBox class="session-scroll">
-          <SessionList
-            :label="t('sessions.recent')"
-            :entries="visibleRecent"
-            :now="now"
-            :selected-id="selectedId"
-            @select="emit('select')"
-            @action="(action, entry) => emit('action', action, entry)"
-          />
-          <UiButton
-            v-if="recent.length > 5 && !query.trim()"
-            class="recent-toggle"
-            :aria-expanded="recentOpen"
-            @click="recentOpen = !recentOpen"
-          >
-            {{ recentOpen ? t('sessions.showFewer') : t('sessions.showAll', { count: recent.length }) }}
-          </UiButton>
-        </UiBox>
-      </template>
-    </UiSplitPanel>
+      <UiBox v-if="!groups.length" class="session-empty">
+        <UiInline class="empty-list">
+          {{ t(query.trim() || filterCount > 0 ? 'sessions.noMatchingSessions' : 'sessions.none') }}
+        </UiInline>
+      </UiBox>
+    </UiBox>
   </UiNav>
 </template>

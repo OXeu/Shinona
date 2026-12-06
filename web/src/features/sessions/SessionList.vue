@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import { t } from '../../shared/i18n'
@@ -9,12 +10,27 @@ import UiSpinner from '../../shared/ui/UiSpinner.vue'
 import { UiBox, UiButton, UiInline, UiList, UiListItem, UiSubheading, UiTime } from '../../shared/ui/elements'
 import { sessionTitle } from './presentation'
 import type { SessionAction } from './presentation'
+import type { SessionSubtitleMode } from './sessionListView'
 import type { SessionSummary } from './sessionModels'
 import { useSessionStore } from './sessionStore'
 
-defineProps<{ label: string; entries: SessionSummary[]; now: number; selectedId?: string }>()
-const emit = defineEmits<{ select: []; action: [action: SessionAction, entry: SessionSummary] }>()
+const props = defineProps<{
+  label: string
+  entries: SessionSummary[]
+  now: number
+  selectedId?: string
+  subtitle?: SessionSubtitleMode
+  collapsible?: boolean
+  collapsed?: boolean
+  count?: number
+  hideEmpty?: boolean
+}>()
+const emit = defineEmits<{ select: []; toggle: []; action: [action: SessionAction, entry: SessionSummary] }>()
 const store = useSessionStore()
+const subtitleMode = computed(() => props.subtitle ?? 'both')
+const showProject = computed(() => subtitleMode.value === 'both' || subtitleMode.value === 'project')
+const showTime = computed(() => subtitleMode.value === 'both' || subtitleMode.value === 'time')
+const showSubtitle = computed(() => showProject.value || showTime.value)
 
 function projectName(id: SessionSummary['projectId']) {
   return id ? store.projectNames.get(id) ?? t('common.unavailable') : t('projects.default')
@@ -28,8 +44,18 @@ function chooseAction(action: SessionAction, entry: SessionSummary, close: (rest
 
 <template>
   <UiBox class="session-group">
-    <UiSubheading>{{ label }}</UiSubheading>
-    <UiList class="session-list">
+    <UiButton
+      v-if="label && collapsible"
+      class="session-group-toggle"
+      :aria-expanded="!collapsed"
+      @click="emit('toggle')"
+    >
+      <UiIcon class="session-group-chevron" :name="collapsed ? 'arrow-right-s-line' : 'arrow-down-s-line'" />
+      <UiInline class="session-group-label">{{ label }}</UiInline>
+      <UiInline v-if="count !== undefined" class="session-group-count">{{ count }}</UiInline>
+    </UiButton>
+    <UiSubheading v-else-if="label">{{ label }}</UiSubheading>
+    <UiList v-show="!collapsed" class="session-list">
       <UiListItem
         v-for="entry in entries"
         :key="entry.id"
@@ -46,10 +72,22 @@ function chooseAction(action: SessionAction, entry: SessionSummary, close: (rest
           <UiIcon v-show="!entry.active" name="chat-1-line" />
           <UiInline class="session-item-text">
             <UiInline class="session-name">{{ sessionTitle(entry) }}</UiInline>
-            <UiInline class="session-description">
-              <UiInline class="session-project-name" :title="projectName(entry.projectId)">{{ projectName(entry.projectId) }}</UiInline>
-              <UiInline aria-hidden="true">·</UiInline>
-              <UiTime class="session-updated" :datetime="entry.updatedAt">{{ formatRelativeTime(entry.updatedAt, now) }}</UiTime>
+            <UiInline v-if="showSubtitle" class="session-description">
+              <UiInline
+                v-if="showProject"
+                class="session-project-name"
+                :title="projectName(entry.projectId)"
+              >
+                {{ projectName(entry.projectId) }}
+              </UiInline>
+              <UiInline v-if="showProject && showTime" aria-hidden="true">·</UiInline>
+              <UiTime
+                v-if="showTime"
+                class="session-updated"
+                :datetime="entry.updatedAt"
+              >
+                {{ formatRelativeTime(entry.updatedAt, now) }}
+              </UiTime>
             </UiInline>
           </UiInline>
           <UiIcon v-show="entry.pinned" name="pushpin-2-line" />
@@ -78,6 +116,6 @@ function chooseAction(action: SessionAction, entry: SessionSummary, close: (rest
         </UiMoreMenu>
       </UiListItem>
     </UiList>
-    <UiInline v-show="!entries.length" class="empty-list">{{ t('sessions.none') }}</UiInline>
+    <UiInline v-show="!collapsed && !hideEmpty && !entries.length" class="empty-list">{{ t('sessions.none') }}</UiInline>
   </UiBox>
 </template>

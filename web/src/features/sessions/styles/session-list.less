@@ -1,5 +1,5 @@
 .session-group+.session-group {
-  margin-top: 20px;
+  margin-top: 14px;
 }
 
 .session-group h2 {
@@ -7,6 +7,47 @@
   color: var(--muted);
   font-size: 0.78rem;
   font-weight: 650;
+}
+
+.session-group-toggle {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  margin-bottom: 2px;
+  padding: 3px 6px;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  background: transparent;
+  font-size: 0.76rem;
+  font-weight: 600;
+  text-align: start;
+}
+
+.session-group-toggle:hover:not(:disabled) {
+  color: var(--foreground);
+  background: var(--surface-2);
+}
+
+.session-group-chevron {
+  flex: none;
+  font-size: 0.9rem;
+}
+
+.session-group-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-group-count {
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 
 .session-list {

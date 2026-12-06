@@ -16,6 +16,7 @@ import IconCloseLine from '~icons/ri/close-line'
 import IconDeleteBinLine from '~icons/ri/delete-bin-line'
 import IconDownload2Line from '~icons/ri/download-2-line'
 import IconEditLine from '~icons/ri/edit-line'
+import IconEqualizerLine from '~icons/ri/equalizer-line'
 import IconErrorWarningLine from '~icons/ri/error-warning-line'
 import IconExternalLinkLine from '~icons/ri/external-link-line'
 import IconFileCodeLine from '~icons/ri/file-code-line'
@@ -86,6 +87,7 @@ export const icons = {
   'delete-bin-line': IconDeleteBinLine,
   'download-2-line': IconDownload2Line,
   'edit-line': IconEditLine,
+  'equalizer-line': IconEqualizerLine,
   'error-warning-line': IconErrorWarningLine,
   'external-link-line': IconExternalLinkLine,
   'file-code-line': IconFileCodeLine,

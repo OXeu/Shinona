@@ -114,9 +114,40 @@
   .session-nav-search { transition: none; }
 }
 
-.session-nav>.session-groups {
+.session-filter-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 6px 11px 0;
+  padding: 4px 8px;
+  border-radius: var(--radius-md);
+  background: var(--color-primary-soft);
+}
+
+.session-filter-summary {
+  color: var(--primary);
+  font-size: 0.74rem;
+  font-weight: 550;
+}
+
+.session-filter-clear {
+  padding: 2px 6px;
+  color: var(--primary);
+  font-size: 0.72rem;
+}
+
+.session-nav-scroll {
   flex: 1 1 auto;
   min-height: 0;
+}
+
+.session-group-more {
+  margin-top: 4px;
+}
+
+.session-empty {
+  padding: 12px 4px;
 }
 
 .session-scroll {
