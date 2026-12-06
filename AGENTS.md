@@ -4,6 +4,11 @@
 
 - When the documentation and existing code disagree, follow the code's conventions and list every inconsistency you found in your final reply.
 
+## UI styling rules
+
+- Do not apply a colored single-side border (such as `border-left` / `border-inline-start`) to a card with rounded corners, especially a tinted or colored card. If a card uses a left accent border, do not give it `border-radius`; if a card uses rounded corners, do not add a single-side accent border.
+- Do not add outer borders/strokes or internal divider lines to cards that have a filled or tinted background color—especially gray dividers on light or subtle tinted surfaces, which look muddy. Use background contrast and spacing instead.
+
 ## Temporary files and directories
 
 - Never write to `/tmp` or its descendants, including through tools that default to the system temporary directory.
