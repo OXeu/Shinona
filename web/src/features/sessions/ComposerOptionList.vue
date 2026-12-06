@@ -15,7 +15,7 @@ const props = withDefaults(defineProps<{
   showLabel?: boolean
 }>(), { emptyLabel: '' })
 const emit = defineEmits<{ select: [value: string] }>()
-const query = defineModel<string>('query', { required: true })
+const query = defineModel<string>('query', { default: '' })
 const filtered = computed(() => {
   const term = props.searchable ? query.value.trim().toLocaleLowerCase() : ''
   return term ? props.options.filter((option) => option.label.toLocaleLowerCase().includes(term)) : props.options

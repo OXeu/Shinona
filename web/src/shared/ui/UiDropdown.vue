@@ -256,6 +256,7 @@ onUnmounted(() => {
   border: 0;
   background: transparent;
   box-shadow: none;
+  overflow: visible;
   pointer-events: none;
 }
 .dropdown-content--scroll { max-height: min(18rem, 42dvh); overflow: auto; }
